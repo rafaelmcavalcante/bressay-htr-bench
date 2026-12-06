@@ -1,0 +1,18 @@
+{
+  "tracker": {
+    "kind": "github",
+    "projects": {
+      "enabled": false
+    }
+  },
+  "merge": {
+    "auto": false
+  },
+  "commands": {
+    "install": "uv sync",
+    "test": "uv run pytest -q",
+    "lint": "uv run ruff check .",
+    "format": "uv run ruff format .",
+    "typecheck": "uv run mypy src"
+  }
+}
