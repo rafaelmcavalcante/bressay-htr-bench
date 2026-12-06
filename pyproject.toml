@@ -28,6 +28,9 @@ packages = ["src/htrbench"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+  "gpu: requires a CUDA GPU; excluded from the default test target",
+]
 
 [tool.ruff]
 line-length = 100

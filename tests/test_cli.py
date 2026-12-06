@@ -120,9 +120,7 @@ class TestConfigCheck:
         assert result.returncode == 0, result.stderr
         assert "Traceback" not in result.stdout + result.stderr
 
-    def test_invalid_config_exits_non_zero_names_key_and_no_traceback(
-        self, tmp_path: Path
-    ) -> None:
+    def test_invalid_config_exits_non_zero_names_key_and_no_traceback(self, tmp_path: Path) -> None:
         data = valid_config_data() | {"seed": "not-a-number"}
         path = write_config(tmp_path, data)
 

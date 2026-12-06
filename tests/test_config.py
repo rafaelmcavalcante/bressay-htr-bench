@@ -154,9 +154,7 @@ class TestStructuralErrors:
         with pytest.raises(ConfigError):
             load_config(path)
 
-    def test_malformed_yaml_raises_config_error_not_yaml_exception(
-        self, tmp_path: Path
-    ) -> None:
+    def test_malformed_yaml_raises_config_error_not_yaml_exception(self, tmp_path: Path) -> None:
         path = tmp_path / "config.yaml"
         path.write_text("name: [unclosed\n  seed: not: valid", encoding="utf-8")
 
