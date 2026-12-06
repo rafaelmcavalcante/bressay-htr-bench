@@ -31,8 +31,7 @@ typecheck:
 check: lint format-check typecheck test
 
 data:
-	@echo "make data: not implemented yet (see issue #4)" >&2
-	@exit 1
+	uv run htrbench data fetch
 
 bench:
 	@echo "make bench: not implemented yet (see issue #22)" >&2

@@ -1,6 +1,7 @@
 """Command-line interface for htrbench."""
 
 import argparse
+import json
 import sys
 from collections.abc import Callable
 from importlib.metadata import version
@@ -8,6 +9,7 @@ from pathlib import Path
 from typing import cast
 
 from htrbench.config import ConfigError, load_config
+from htrbench.dataset import DatasetError, compute_stats, fetch
 
 _Handler = Callable[[argparse.Namespace], int]
 
@@ -36,7 +38,42 @@ def _build_parser() -> argparse.ArgumentParser:
 
     subparsers = parser.add_subparsers(dest="command")
 
-    for name in ("data", "metrics", "benchmark"):
+    data_parser = subparsers.add_parser("data", help="Acquire and inspect the BRESSAY dataset.")
+    data_subparsers = data_parser.add_subparsers(dest="data_command")
+    fetch_parser = data_subparsers.add_parser(
+        "fetch", help="Download, validate, extract, and index the dataset."
+    )
+    fetch_parser.add_argument(
+        "--config",
+        type=Path,
+        default=Path("configs/dataset.yaml"),
+        help="Dataset config YAML (default: configs/dataset.yaml).",
+    )
+    fetch_parser.add_argument(
+        "--archive",
+        type=Path,
+        default=None,
+        help="Local zip to use instead of downloading.",
+    )
+    fetch_parser.set_defaults(func=_fetch_data)
+
+    stats_parser = data_subparsers.add_parser(
+        "stats", help="Report indexed sample counts per split and level."
+    )
+    stats_parser.add_argument(
+        "--index",
+        type=Path,
+        default=Path("data/bressay-index.jsonl"),
+        help="JSONL index path (default: data/bressay-index.jsonl).",
+    )
+    stats_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Print a single JSON object instead of a table.",
+    )
+    stats_parser.set_defaults(func=_data_stats)
+
+    for name in ("metrics", "benchmark"):
         subparser = subparsers.add_parser(name, help=f"Skeleton for the {name} workflow.")
         subparser.set_defaults(func=_not_implemented)
 
@@ -47,6 +84,36 @@ def _build_parser() -> argparse.ArgumentParser:
     check_parser.set_defaults(func=_check_config)
 
     return parser
+
+
+def _fetch_data(args: argparse.Namespace) -> int:
+    try:
+        result = fetch(args.config, args.archive)
+    except DatasetError as exc:
+        print(f"htrbench data fetch: {exc}", file=sys.stderr)
+        return 1
+    if result.skipped:
+        print(f"htrbench data fetch: index already present at {result.index}")
+    else:
+        print(f"htrbench data fetch: indexed {result.samples} samples at {result.index}")
+    return 0
+
+
+def _data_stats(args: argparse.Namespace) -> int:
+    try:
+        stats = compute_stats(args.index)
+    except DatasetError as exc:
+        print(f"htrbench data stats: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps({"splits": stats}))
+    else:
+        for split, counts in stats.items():
+            print(
+                f"{split}: words={counts['words']} lines={counts['lines']} "
+                f"paragraphs={counts['paragraphs']} pages={counts['pages']}"
+            )
+    return 0
 
 
 def _not_implemented(args: argparse.Namespace) -> int:
