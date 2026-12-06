@@ -131,10 +131,11 @@ def build_engine(
             use_doc_unwarping=False,
             use_textline_orientation=False,
             device=device,
+            enable_mkldnn=False,
         )
         return _Engine(mode="pipeline", run=lambda path: _pipeline_text(model, path))
 
-    recognizer = module.TextRecognition(model_name=checkpoint, device=device)
+    recognizer = module.TextRecognition(model_name=checkpoint, device=device, enable_mkldnn=False)
     return _Engine(mode="rec", run=lambda path: _recognition_text(recognizer, path))
 
 
