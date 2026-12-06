@@ -1,0 +1,33 @@
+# Dados e artefatos grandes
+data/
+bressay/
+datasets/
+*.zip
+*.pdparams
+*.safetensors
+*.bin
+outputs/
+checkpoints/
+
+# Ambiente
+.venv/
+__pycache__/
+*.py[cod]
+.python-version
+.env
+
+# Notebooks
+__marimo__/session/
+
+# LaTeX
+paper/*.aux
+paper/*.log
+paper/*.fls
+paper/*.fdb_latexmk
+paper/*.synctex.gz
+paper/*.bbl
+paper/*.blg
+
+# Sistema e editores
+.DS_Store
+.scratch/
