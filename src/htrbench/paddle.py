@@ -1,0 +1,469 @@
+"""PaddleOCR benchmark slice: recognizer-only crops and full-page pipeline."""
+
+from __future__ import annotations
+
+import importlib
+import json
+import math
+import random
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any, Protocol
+
+import pyarrow as pa  # type: ignore[import-untyped]
+import pyarrow.parquet as pq  # type: ignore[import-untyped]
+
+from htrbench.cost import (
+    CostError,
+    Measurement,
+    PowerSample,
+    build_manifest,
+    detect_hardware,
+    gpu_memory_used_bytes,
+    load_cost_config,
+    sample_power_watts,
+)
+from htrbench.dataset import _write_text_atomic
+from htrbench.metrics import SampleMetrics, score
+
+PREDICTION_COLUMNS = (
+    "sample_id",
+    "page",
+    "level",
+    "split",
+    "reference",
+    "prediction",
+    "status",
+    "error",
+    "em",
+    "em80",
+    "cer",
+    "wer",
+    "levenshtein",
+    "similarity",
+    "latency_seconds",
+)
+
+_LEVELS = ("words", "lines", "pages")
+_REC_CHECKPOINT = "PP-OCRv6_medium_rec"
+_DEFAULT_SPLIT = "test"
+_DEFAULT_SAMPLES = 20
+_DEFAULT_SEED = 42
+
+_COLUMN_TYPES: dict[str, pa.DataType] = {
+    "sample_id": pa.string(),
+    "page": pa.string(),
+    "level": pa.string(),
+    "split": pa.string(),
+    "reference": pa.string(),
+    "prediction": pa.string(),
+    "status": pa.string(),
+    "error": pa.string(),
+    "em": pa.float64(),
+    "em80": pa.float64(),
+    "cer": pa.float64(),
+    "wer": pa.float64(),
+    "levenshtein": pa.int64(),
+    "similarity": pa.float64(),
+    "latency_seconds": pa.float64(),
+}
+
+_SCHEMA = pa.schema([(name, _COLUMN_TYPES[name]) for name in PREDICTION_COLUMNS])
+
+
+class BenchmarkError(Exception):
+    """Raised when a benchmark run cannot be performed or is invalid."""
+
+
+class _Transcriber(Protocol):
+    def transcribe(self, image_path: Path) -> str: ...
+
+
+@dataclass(frozen=True)
+class BenchmarkResult:
+    """Outcome of a successful ``benchmark`` run."""
+
+    images: int
+    ok: int
+    errors: int
+    output: Path
+    parquet: Path
+
+
+@dataclass(frozen=True)
+class _Engine:
+    mode: str
+    run: Callable[[Path], str]
+
+    def transcribe(self, image_path: str | Path) -> str:
+        return self.run(Path(image_path))
+
+
+def _import_paddleocr() -> Any:
+    """Import paddleocr lazily so it stays an optional dependency."""
+    return importlib.import_module("paddleocr")
+
+
+def build_engine(
+    level: str,
+    *,
+    checkpoint: str,
+    pipeline: bool,
+    device: str,
+    det_checkpoint: str | None = None,
+) -> _Engine:
+    """Build a recognizer-only engine or a full page-level pipeline."""
+    _validate_combination(level, pipeline)
+    try:
+        module = _import_paddleocr()
+    except ImportError as exc:
+        raise BenchmarkError(
+            "paddleocr is not installed; install it with 'pip install paddleocr paddlepaddle'"
+        ) from exc
+
+    if pipeline:
+        model = module.PaddleOCR(
+            text_recognition_model_name=checkpoint,
+            text_detection_model_name=det_checkpoint,
+            use_doc_orientation_classify=False,
+            use_doc_unwarping=False,
+            use_textline_orientation=False,
+            device=device,
+            enable_mkldnn=False,
+        )
+        return _Engine(mode="pipeline", run=lambda path: _pipeline_text(model, path))
+
+    recognizer = module.TextRecognition(model_name=checkpoint, device=device, enable_mkldnn=False)
+    return _Engine(mode="rec", run=lambda path: _recognition_text(recognizer, path))
+
+
+def run_benchmark(
+    index_path: str | Path,
+    root: str | Path,
+    output_dir: str | Path,
+    *,
+    level: str = "lines",
+    samples: int = _DEFAULT_SAMPLES,
+    seed: int = _DEFAULT_SEED,
+    device: str = "cpu",
+    cost_config: str | Path,
+    transcriber: _Transcriber | None = None,
+    pipeline: bool = False,
+    det_checkpoint: str | None = None,
+    checkpoint: str = _REC_CHECKPOINT,
+    split: str = _DEFAULT_SPLIT,
+    crops_per_page: float | None = None,
+) -> BenchmarkResult:
+    """Run predictions over sampled images and write the parquet and manifest."""
+    _validate_combination(level, pipeline)
+    if samples < 1:
+        raise BenchmarkError("samples must be at least 1")
+
+    index = Path(index_path)
+    root_path = Path(root)
+    output = Path(output_dir)
+
+    entries = _read_index(index)
+    selected = _select_entries(entries, split=split, level=level, samples=samples, seed=seed)
+
+    try:
+        config = load_cost_config(cost_config)
+        hardware = detect_hardware(device)
+    except CostError as exc:
+        raise BenchmarkError(str(exc)) from exc
+
+    engine: _Transcriber = (
+        transcriber
+        if transcriber is not None
+        else build_engine(
+            level,
+            checkpoint=checkpoint,
+            pipeline=pipeline,
+            device=device,
+            det_checkpoint=det_checkpoint,
+        )
+    )
+    mode = "pipeline" if pipeline else "rec"
+
+    rows: list[dict[str, Any]] = []
+    latencies: list[float] = []
+    power_samples: list[PowerSample] = []
+    peak_vram: int | None = None
+    ok = 0
+    errors = 0
+    workload_start = time.perf_counter()
+    if hardware.kind == "gpu":
+        power_samples.append(PowerSample(timestamp_seconds=0.0, power_watts=_require_power_watts()))
+
+    for entry in selected:
+        sample_id = _sample_id(entry)
+        image = root_path / str(entry.get("image", ""))
+        start = time.perf_counter()
+        try:
+            if not image.is_file():
+                raise FileNotFoundError(f"image not found: '{image}'")
+            prediction = engine.transcribe(image)
+        except Exception as exc:
+            latency = time.perf_counter() - start
+            latencies.append(latency)
+            errors += 1
+            rows.append(
+                _row(
+                    entry,
+                    sample_id=sample_id,
+                    prediction="",
+                    status="error",
+                    error=_describe_error(sample_id, exc),
+                    latency=latency,
+                )
+            )
+        else:
+            latency = time.perf_counter() - start
+            latencies.append(latency)
+            ok += 1
+            metrics = score(str(entry.get("text", "")), prediction)
+            rows.append(
+                _row(
+                    entry,
+                    sample_id=sample_id,
+                    prediction=prediction,
+                    status="ok",
+                    error="",
+                    latency=latency,
+                    metrics=metrics,
+                )
+            )
+
+        if hardware.kind == "gpu":
+            timestamp = time.perf_counter() - workload_start
+            power = _require_power_watts()
+            if timestamp > power_samples[-1].timestamp_seconds:
+                power_samples.append(PowerSample(timestamp_seconds=timestamp, power_watts=power))
+            used = _require_gpu_memory_used()
+            peak_vram = used if peak_vram is None else max(peak_vram, used)
+
+    total_seconds = time.perf_counter() - workload_start
+    if total_seconds <= 0.0:
+        total_seconds = math.ulp(1.0)
+    if hardware.kind == "gpu" and peak_vram is not None:
+        hardware = replace(hardware, vram_peak_bytes=peak_vram)
+    measurement = Measurement(
+        latencies_seconds=latencies,
+        total_seconds=total_seconds,
+        hardware=hardware,
+        power_samples=tuple(power_samples),
+    )
+    try:
+        cost_manifest = build_manifest(measurement, config, crops_per_page=crops_per_page)
+    except CostError as exc:
+        raise BenchmarkError(str(exc)) from exc
+
+    output.mkdir(parents=True, exist_ok=True)
+    parquet_path = output / "predictions.parquet"
+    pq.write_table(pa.Table.from_pylist(rows, schema=_SCHEMA), parquet_path)
+
+    manifest: dict[str, Any] = {
+        "command": "benchmark",
+        "model": "paddleocr",
+        "checkpoint": checkpoint,
+        "mode": mode,
+        "pipeline": {
+            "detector": pipeline,
+            "recognizer": True,
+            "detector_checkpoint": det_checkpoint if pipeline else None,
+        },
+        "level": level,
+        "split": split,
+        "seed": seed,
+        "samples": samples,
+        "counts": {"total": len(rows), "ok": ok, "errors": errors},
+        "latency": cost_manifest["latency"],
+        "energy": cost_manifest["energy"],
+        "per_1000_pages": cost_manifest["per_1000_pages"],
+        "pricing": cost_manifest["pricing"],
+        "hardware": cost_manifest["hardware"],
+        "artifacts": {"predictions": "predictions.parquet"},
+    }
+    _write_text_atomic(
+        output / "manifest.json",
+        json.dumps(manifest, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True) + "\n",
+    )
+
+    return BenchmarkResult(
+        images=len(rows),
+        ok=ok,
+        errors=errors,
+        output=output,
+        parquet=parquet_path,
+    )
+
+
+def _validate_combination(level: str, pipeline: bool) -> None:
+    if level not in _LEVELS:
+        allowed = ", ".join(_LEVELS)
+        raise BenchmarkError(f"unknown level '{level}'; expected one of: {allowed}")
+    if level == "pages" and not pipeline:
+        raise BenchmarkError(
+            "page level requires the detector + recognizer pipeline; pass --pipeline"
+        )
+    if pipeline and level != "pages":
+        raise BenchmarkError(
+            f"the pipeline (detector + recognizer) is only valid at page level, not '{level}'"
+        )
+
+
+def _read_index(index: Path) -> list[dict[str, Any]]:
+    try:
+        is_file = index.is_file()
+    except OSError as exc:
+        raise BenchmarkError(f"cannot read index '{index}': {exc.strerror or exc}") from exc
+    if not is_file:
+        raise BenchmarkError(f"index not found: '{index}'")
+
+    entries: list[dict[str, Any]] = []
+    try:
+        with index.open("r", encoding="utf-8") as handle:
+            for line_number, raw in enumerate(handle, start=1):
+                line = raw.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise BenchmarkError(
+                        f"invalid JSON on line {line_number} of '{index}'"
+                    ) from exc
+                if not isinstance(entry, dict):
+                    raise BenchmarkError(f"line {line_number} of '{index}' is not an object")
+                entries.append(entry)
+    except OSError as exc:
+        raise BenchmarkError(f"cannot read index '{index}': {exc.strerror or exc}") from exc
+    return entries
+
+
+def _select_entries(
+    entries: Sequence[dict[str, Any]],
+    *,
+    split: str,
+    level: str,
+    samples: int,
+    seed: int,
+) -> list[dict[str, Any]]:
+    matching = [
+        entry for entry in entries if entry.get("split") == split and entry.get("level") == level
+    ]
+    if not matching:
+        raise BenchmarkError(f"no index entries for split '{split}' and level '{level}'")
+    if len(matching) <= samples:
+        return matching
+    return random.Random(seed).sample(matching, samples)
+
+
+def _sample_id(entry: dict[str, Any]) -> str:
+    sample_id = entry.get("sample_id")
+    if isinstance(sample_id, str) and sample_id:
+        return sample_id
+    image = entry.get("image")
+    return Path(str(image)).stem if isinstance(image, str) else "unknown"
+
+
+def _row(
+    entry: dict[str, Any],
+    *,
+    sample_id: str,
+    prediction: str,
+    status: str,
+    error: str,
+    latency: float,
+    metrics: SampleMetrics | None = None,
+) -> dict[str, Any]:
+    values: dict[str, Any] = {
+        "sample_id": sample_id,
+        "page": str(entry.get("page", "")),
+        "level": str(entry.get("level", "")),
+        "split": str(entry.get("split", "")),
+        "reference": str(entry.get("text", "")),
+        "prediction": prediction,
+        "status": status,
+        "error": error,
+        "em": metrics.em if metrics is not None else None,
+        "em80": metrics.em80 if metrics is not None else None,
+        "cer": metrics.cer if metrics is not None else None,
+        "wer": metrics.wer if metrics is not None else None,
+        "levenshtein": metrics.levenshtein if metrics is not None else None,
+        "similarity": metrics.similarity if metrics is not None else None,
+        "latency_seconds": latency,
+    }
+    return {column: values[column] for column in PREDICTION_COLUMNS}
+
+
+def _describe_error(sample_id: str, exc: Exception) -> str:
+    return f"{sample_id}: {type(exc).__name__}: {exc}"
+
+
+def _require_power_watts() -> float:
+    try:
+        return sample_power_watts()
+    except CostError as exc:
+        raise BenchmarkError(str(exc)) from exc
+
+
+def _require_gpu_memory_used() -> int:
+    try:
+        return gpu_memory_used_bytes()
+    except CostError as exc:
+        raise BenchmarkError(str(exc)) from exc
+
+
+def _recognition_text(recognizer: Any, path: Path) -> str:
+    for result in recognizer.predict(input=str(path)) or []:
+        text = _lookup(result, "rec_text")
+        if text is not None:
+            return str(text)
+    return ""
+
+
+def _pipeline_text(model: Any, path: Path) -> str:
+    texts: list[str] = []
+    for result in model.predict(input=str(path)) or []:
+        lines = _lookup(result, "rec_texts")
+        if lines:
+            texts.extend(str(line) for line in lines)
+    return "\n".join(texts)
+
+
+def _lookup(result: Any, field: str) -> Any:
+    payload = _payload(result)
+    if isinstance(payload, dict):
+        return payload.get(field)
+    return getattr(payload, field, None)
+
+
+def _payload(result: Any) -> Any:
+    if isinstance(result, dict):
+        payload: Any = result
+    else:
+        res = getattr(result, "res", None)
+        if res is not None:
+            payload = res
+        else:
+            data = getattr(result, "json", None)
+            if data is None:
+                return result
+            payload = data() if callable(data) else data
+    if isinstance(payload, dict):
+        inner = payload.get("res")
+        if isinstance(inner, dict):
+            return inner
+    return payload
+
+
+__all__ = [
+    "PREDICTION_COLUMNS",
+    "BenchmarkError",
+    "BenchmarkResult",
+    "build_engine",
+    "run_benchmark",
+]

@@ -12,6 +12,7 @@ from htrbench.config import ConfigError, load_config
 from htrbench.cost import CostError, run_cost
 from htrbench.dataset import DatasetError, compute_stats, fetch
 from htrbench.metrics import MetricsError, run_metrics
+from htrbench.paddle import BenchmarkError, run_benchmark
 from htrbench.preprocess import VARIANTS, PreprocessError, run_preprocess, run_report
 from htrbench.sampling import SamplingError, sample
 
@@ -200,9 +201,61 @@ def _build_parser() -> argparse.ArgumentParser:
     preprocess_report_parser.set_defaults(func=_preprocess_report)
 
     benchmark_parser = subparsers.add_parser(
-        "benchmark", help="Skeleton for the benchmark workflow."
+        "benchmark", help="Run PaddleOCR predictions and write metrics artifacts."
     )
-    benchmark_parser.set_defaults(func=_not_implemented)
+    benchmark_parser.add_argument("--index", type=Path, required=True, help="JSONL index path.")
+    benchmark_parser.add_argument(
+        "--root", type=Path, required=True, help="Dataset root directory."
+    )
+    benchmark_parser.add_argument(
+        "--output", type=Path, required=True, help="Directory where artifacts are written."
+    )
+    benchmark_parser.add_argument(
+        "--split", default="test", help="Dataset split to sample (default: test)."
+    )
+    benchmark_parser.add_argument(
+        "--level", default="lines", help="Dataset level to sample (default: lines)."
+    )
+    benchmark_parser.add_argument(
+        "--samples", type=int, default=20, help="Number of images to run (default: 20)."
+    )
+    benchmark_parser.add_argument(
+        "--seed", type=int, default=42, help="Sampling seed (default: 42)."
+    )
+    benchmark_parser.add_argument(
+        "--device",
+        choices=("auto", "cpu", "gpu"),
+        default="auto",
+        help="Device for PaddleOCR; auto prefers a usable NVIDIA GPU (default: auto).",
+    )
+    benchmark_parser.add_argument(
+        "--cost-config",
+        type=Path,
+        default=Path("configs/custo.yaml"),
+        help="Cost config YAML (default: configs/custo.yaml).",
+    )
+    benchmark_parser.add_argument(
+        "--checkpoint",
+        default="PP-OCRv6_medium_rec",
+        help="Recognizer checkpoint (default: PP-OCRv6_medium_rec).",
+    )
+    benchmark_parser.add_argument(
+        "--det-checkpoint",
+        default=None,
+        help="Detector checkpoint used with --pipeline (default: PaddleOCR default).",
+    )
+    benchmark_parser.add_argument(
+        "--pipeline",
+        action="store_true",
+        help="Run the detector + recognizer pipeline (pages level only).",
+    )
+    benchmark_parser.add_argument(
+        "--crops-per-page",
+        type=float,
+        default=None,
+        help="Override the config's crops per page.",
+    )
+    benchmark_parser.set_defaults(func=_benchmark)
 
     config_parser = subparsers.add_parser("config", help="Validate experiment configuration files.")
     config_subparsers = config_parser.add_subparsers(dest="config_command")
@@ -352,9 +405,31 @@ def _preprocess_report(args: argparse.Namespace) -> int:
     return 0
 
 
-def _not_implemented(args: argparse.Namespace) -> int:
-    print(f"htrbench {args.command}: not implemented yet", file=sys.stderr)
-    return 1
+def _benchmark(args: argparse.Namespace) -> int:
+    try:
+        result = run_benchmark(
+            args.index,
+            args.root,
+            args.output,
+            level=args.level,
+            samples=args.samples,
+            seed=args.seed,
+            device=args.device,
+            cost_config=args.cost_config,
+            pipeline=args.pipeline,
+            det_checkpoint=args.det_checkpoint,
+            checkpoint=args.checkpoint,
+            split=args.split,
+            crops_per_page=args.crops_per_page,
+        )
+    except BenchmarkError as exc:
+        print(f"htrbench benchmark: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"htrbench benchmark: {result.images} images ({result.ok} ok, {result.errors} errors), "
+        f"predictions.parquet and manifest.json at {result.output}"
+    )
+    return 0
 
 
 def _check_config(args: argparse.Namespace) -> int:
