@@ -11,8 +11,12 @@
   "commands": {
     "install": "uv sync",
     "test": "uv run pytest -q",
+    "testFile": "uv run pytest -q {file}",
     "lint": "uv run ruff check .",
     "format": "uv run ruff format .",
     "typecheck": "uv run mypy src"
+  },
+  "paths": {
+    "tests": ["tests/**"]
   }
 }
