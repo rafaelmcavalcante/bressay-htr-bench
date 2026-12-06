@@ -1,0 +1,5 @@
+price_per_gpu_hour: 2.19
+currency: USD
+source: "howmanygpus.ai — median on-demand price across 14 providers for NVIDIA RTX PRO 6000 Blackwell 96 GB (molab hardware class)"
+consulted: "2026-12-06"
+crops_per_page: 446.0
