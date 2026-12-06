@@ -296,17 +296,27 @@ def _paired_comparison(
         for record in compare_records
         if normalize_text(record.reference)
     }
+    primary_ids = {record.sample_id for record in evaluated}
+    compare_ids = set(compare_em)
+    if primary_ids != compare_ids:
+        missing = sorted(primary_ids - compare_ids)
+        extra = sorted(compare_ids - primary_ids)
+        details: list[str] = []
+        if missing:
+            details.append(f"{len(missing)} missing from compare file: {_preview_ids(missing)}")
+        if extra:
+            details.append(f"{len(extra)} not present in primary file: {_preview_ids(extra)}")
+        raise MetricsError("prediction files do not match by sample id: " + "; ".join(details))
+
     differences = [
         compare_em[record.sample_id] - score(record.reference, record.prediction).em
         for record in evaluated
-        if record.sample_id in compare_em
     ]
-    if not differences:
-        raise MetricsError("the two prediction files share no sample ids to compare")
 
     result = paired_bootstrap(differences, seed=seed, resamples=resamples, alpha=0.05)
     return {
         "metric": "em",
+        "samples": len(differences),
         "estimate": result.estimate,
         "ci95": [result.ci_low, result.ci_high],
         "p_value": result.p_value,
@@ -349,7 +359,24 @@ def _load_predictions(path: Path) -> list[_Prediction]:
                 )
     except OSError as exc:
         raise MetricsError(f"cannot read predictions: {exc.strerror or exc}") from exc
+
+    seen: dict[str, int] = {}
+    for record in records:
+        seen[record.sample_id] = seen.get(record.sample_id, 0) + 1
+    duplicates = {sample_id: count for sample_id, count in seen.items() if count > 1}
+    if duplicates:
+        sample_id, count = next(iter(duplicates.items()))
+        raise MetricsError(
+            f"duplicate sample id in predictions file '{path}': '{sample_id}' appears {count} times"
+        )
     return records
+
+
+def _preview_ids(sample_ids: Sequence[str], limit: int = 10) -> str:
+    preview = ", ".join(sample_ids[:limit])
+    if len(sample_ids) > limit:
+        preview += f", ... ({len(sample_ids)} total)"
+    return preview
 
 
 def _require_column(columns: dict[str, str], aliases: Sequence[str], label: str) -> str:
