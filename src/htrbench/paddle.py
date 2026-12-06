@@ -52,25 +52,25 @@ _DEFAULT_SPLIT = "test"
 _DEFAULT_SAMPLES = 20
 _DEFAULT_SEED = 42
 
-_SCHEMA = pa.schema(
-    [
-        ("sample_id", pa.string()),
-        ("page", pa.string()),
-        ("level", pa.string()),
-        ("split", pa.string()),
-        ("reference", pa.string()),
-        ("prediction", pa.string()),
-        ("status", pa.string()),
-        ("error", pa.string()),
-        ("em", pa.float64()),
-        ("em80", pa.float64()),
-        ("cer", pa.float64()),
-        ("wer", pa.float64()),
-        ("levenshtein", pa.int64()),
-        ("similarity", pa.float64()),
-        ("latency_seconds", pa.float64()),
-    ]
-)
+_COLUMN_TYPES: dict[str, pa.DataType] = {
+    "sample_id": pa.string(),
+    "page": pa.string(),
+    "level": pa.string(),
+    "split": pa.string(),
+    "reference": pa.string(),
+    "prediction": pa.string(),
+    "status": pa.string(),
+    "error": pa.string(),
+    "em": pa.float64(),
+    "em80": pa.float64(),
+    "cer": pa.float64(),
+    "wer": pa.float64(),
+    "levenshtein": pa.int64(),
+    "similarity": pa.float64(),
+    "latency_seconds": pa.float64(),
+}
+
+_SCHEMA = pa.schema([(name, _COLUMN_TYPES[name]) for name in PREDICTION_COLUMNS])
 
 
 class BenchmarkError(Exception):
@@ -379,7 +379,7 @@ def _row(
     latency: float,
     metrics: SampleMetrics | None = None,
 ) -> dict[str, Any]:
-    return {
+    values: dict[str, Any] = {
         "sample_id": sample_id,
         "page": str(entry.get("page", "")),
         "level": str(entry.get("level", "")),
@@ -396,6 +396,7 @@ def _row(
         "similarity": metrics.similarity if metrics is not None else None,
         "latency_seconds": latency,
     }
+    return {column: values[column] for column in PREDICTION_COLUMNS}
 
 
 def _describe_error(sample_id: str, exc: Exception) -> str:
