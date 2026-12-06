@@ -20,7 +20,9 @@ significado neste projeto.
 - **EM@80%** — proporção de amostras com similaridade de Levenshtein ≥ 80%.
 - **CER** — taxa de erro em caracteres (substituições + inserções + remoções).
 - **WER** — taxa de erro em palavras; pode ultrapassar 100% por inserções.
-- **Similaridade** — `1 - distância / max(len(gabarito), len(predição))`.
+- **Similaridade** — `(len(gabarito) + len(predição) - distância com substituição
+  custando 2) / (len(gabarito) + len(predição))`, a razão do python-Levenshtein.
+  EM@80% usa similaridade ≥ 0.80.
 - **Granularidade N/A** — célula em que o modelo não é avaliado por não ter sido
   treinado para aquele nível. Nunca é preenchida por proxy.
 

@@ -10,7 +10,12 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Rafael Morais Cavalcante" }]
-dependencies = ["pyyaml>=6.0", "gdown>=5.2"]
+dependencies = [
+  "pyyaml>=6.0",
+  "gdown>=5.2",
+  "jiwer>=4.0.0",
+  "python-levenshtein>=0.27.3",
+]
 
 [project.scripts]
 htrbench = "htrbench.cli:main"

@@ -10,6 +10,7 @@ from typing import cast
 
 from htrbench.config import ConfigError, load_config
 from htrbench.dataset import DatasetError, compute_stats, fetch
+from htrbench.metrics import MetricsError, run_metrics
 from htrbench.sampling import SamplingError, sample
 
 _Handler = Callable[[argparse.Namespace], int]
@@ -97,9 +98,45 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     sample_parser.set_defaults(func=_data_sample)
 
-    for name in ("metrics", "benchmark"):
-        subparser = subparsers.add_parser(name, help=f"Skeleton for the {name} workflow.")
-        subparser.set_defaults(func=_not_implemented)
+    metrics_parser = subparsers.add_parser(
+        "metrics", help="Score a prediction CSV and write metrics with confidence intervals."
+    )
+    metrics_parser.add_argument(
+        "--predictions",
+        type=Path,
+        required=True,
+        help="Prediction CSV with reference and prediction columns.",
+    )
+    metrics_parser.add_argument(
+        "--compare",
+        type=Path,
+        default=None,
+        help="Optional second prediction CSV for a paired EM comparison.",
+    )
+    metrics_parser.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="Directory where manifest.json is written.",
+    )
+    metrics_parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Bootstrap random seed (default: 42).",
+    )
+    metrics_parser.add_argument(
+        "--resamples",
+        type=int,
+        default=2000,
+        help="Number of bootstrap resamples (default: 2000).",
+    )
+    metrics_parser.set_defaults(func=_metrics)
+
+    benchmark_parser = subparsers.add_parser(
+        "benchmark", help="Skeleton for the benchmark workflow."
+    )
+    benchmark_parser.set_defaults(func=_not_implemented)
 
     config_parser = subparsers.add_parser("config", help="Validate experiment configuration files.")
     config_subparsers = config_parser.add_subparsers(dest="config_command")
@@ -149,6 +186,25 @@ def _data_sample(args: argparse.Namespace) -> int:
     print(
         f"htrbench data sample: {result.main} main, {result.ablation} ablation, "
         f"{result.pages} pages at {args.output}"
+    )
+    return 0
+
+
+def _metrics(args: argparse.Namespace) -> int:
+    try:
+        result = run_metrics(
+            args.predictions,
+            args.output,
+            compare_path=args.compare,
+            seed=args.seed,
+            resamples=args.resamples,
+        )
+    except MetricsError as exc:
+        print(f"htrbench metrics: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"htrbench metrics: {result.evaluated} evaluated, {result.discarded} discarded, "
+        f"manifest at {result.output / 'manifest.json'}"
     )
     return 0
 
