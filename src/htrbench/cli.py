@@ -10,6 +10,7 @@ from typing import cast
 
 from htrbench.config import ConfigError, load_config
 from htrbench.dataset import DatasetError, compute_stats, fetch
+from htrbench.sampling import SamplingError, sample
 
 _Handler = Callable[[argparse.Namespace], int]
 
@@ -73,6 +74,29 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     stats_parser.set_defaults(func=_data_stats)
 
+    sample_parser = data_subparsers.add_parser(
+        "sample", help="Draw reproducible evaluation samples from the test split."
+    )
+    sample_parser.add_argument(
+        "--index",
+        type=Path,
+        default=Path("data/bressay-index.jsonl"),
+        help="JSONL index path (default: data/bressay-index.jsonl).",
+    )
+    sample_parser.add_argument(
+        "--seed",
+        type=int,
+        required=True,
+        help="Random seed; the same seed always yields the same sets.",
+    )
+    sample_parser.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="Directory where the sets and manifest are written.",
+    )
+    sample_parser.set_defaults(func=_data_sample)
+
     for name in ("metrics", "benchmark"):
         subparser = subparsers.add_parser(name, help=f"Skeleton for the {name} workflow.")
         subparser.set_defaults(func=_not_implemented)
@@ -113,6 +137,19 @@ def _data_stats(args: argparse.Namespace) -> int:
                 f"{split}: words={counts['words']} lines={counts['lines']} "
                 f"paragraphs={counts['paragraphs']} pages={counts['pages']}"
             )
+    return 0
+
+
+def _data_sample(args: argparse.Namespace) -> int:
+    try:
+        result = sample(args.index, args.seed, args.output)
+    except (DatasetError, SamplingError) as exc:
+        print(f"htrbench data sample: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"htrbench data sample: {result.main} main, {result.ablation} ablation, "
+        f"{result.pages} pages at {args.output}"
+    )
     return 0
 
 
