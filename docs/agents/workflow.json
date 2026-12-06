@@ -11,7 +11,7 @@
   "commands": {
     "install": "make install",
     "test": "make test",
-    "testFile": "uv run pytest -q {file}",
+    "testFile": "make test-file FILE={file}",
     "lint": "make lint",
     "format": "make format",
     "formatCheck": "make format-check",

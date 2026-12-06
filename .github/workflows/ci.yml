@@ -24,12 +24,6 @@ jobs:
           python-version: "3.11"
           enable-cache: true
       - name: Install
-        run: uv sync --locked
-      - name: Lint
-        run: make lint
-      - name: Format
-        run: make format-check
-      - name: Typecheck
-        run: make typecheck
-      - name: Test
-        run: make test
+        run: make install
+      - name: Check
+        run: make check

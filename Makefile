@@ -1,10 +1,14 @@
-.PHONY: install test test-all test-gpu lint format format-check typecheck check data bench
+.PHONY: install test test-file test-all test-gpu lint format format-check typecheck check data bench
 
 install:
-	uv sync
+	uv sync --locked
 
 test:
 	uv run pytest -q -m "not gpu"
+
+test-file:
+	@test -n "$(FILE)" || (echo "usage: make test-file FILE=<path>" >&2; exit 1)
+	uv run pytest -q $(FILE)
 
 test-all:
 	uv run pytest -q

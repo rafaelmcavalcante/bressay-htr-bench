@@ -12,12 +12,12 @@ comandos determinísticos em `docs/agents/workflow.json`.
 ## Decisão
 
 - GitHub Actions em `pull_request` e `push` na `main`, CPU-only, Python 3.11 (o
-  piso declarado). O job `check` roda `uv sync --locked`, lint, formatação,
-  `mypy` e testes sem GPU.
-- `Makefile` é a superfície de comando canônica (`install`, `test`, `test-all`,
-  `lint`, `format`, `format-check`, `typecheck`, `check`); `workflow.json`
-  delega para ele. `data` e `bench` falham explicitamente até as issues
-  correspondentes.
+  piso declarado). O job `check` roda `make install` e `make check`, ou seja,
+  lock, lint, formatação, `mypy` e testes sem GPU.
+- `Makefile` é a superfície de comando canônica (`install`, `test`, `test-file`,
+  `test-all`, `test-gpu`, `lint`, `format`, `format-check`, `typecheck`,
+  `check`); `workflow.json` delega para ele. `data` e `bench` falham
+  explicitamente até as issues correspondentes.
 - Stack pesada (torch, paddle, transformers) fica em grupos nomeados (`ml`,
   `paddle`, `analysis`) em `[dependency-groups]`, nunca em `dependencies`; as
   entradas são adicionadas quando a primeira lib chegar. O CI instala só core +
