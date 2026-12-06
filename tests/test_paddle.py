@@ -220,7 +220,9 @@ def make_rec_only_module(calls: dict | None = None, text: str = "FACSIMILE"):
     )
 
 
-def make_pipeline_module(calls: dict | None = None, texts: Sequence[str] = ("linha um", "linha dois")):
+def make_pipeline_module(
+    calls: dict | None = None, texts: Sequence[str] = ("linha um", "linha dois")
+):
     """Fake paddleocr module for page-level pipeline mode: ``PaddleOCR`` records
     its constructor kwargs and returns ``rec_texts`` for each page."""
     calls = {} if calls is None else calls
@@ -320,6 +322,16 @@ def read_manifest(output: Path) -> dict:
     return json.loads((output / "manifest.json").read_text(encoding="utf-8"))
 
 
+def read_marker_classes(marker: Path) -> set[str]:
+    """The fake paddleocr module appends one JSON object per constructor call;
+    return the set of recorded class names."""
+    return {
+        json.loads(line)["class"]
+        for line in marker.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    }
+
+
 def is_number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
@@ -375,9 +387,7 @@ def run_benchmark_cli(
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}
     if pythonpath is not None:
         existing = env.get("PYTHONPATH")
-        env["PYTHONPATH"] = (
-            f"{pythonpath}{os.pathsep}{existing}" if existing else str(pythonpath)
-        )
+        env["PYTHONPATH"] = f"{pythonpath}{os.pathsep}{existing}" if existing else str(pythonpath)
     if marker is not None:
         env["PADDLEFAKE_MARKER"] = str(marker)
     return subprocess.run(
@@ -608,13 +618,13 @@ class TestErrorHandling:
 
 class TestRecOnlyNeverBuildsDetector:
     @pytest.mark.parametrize("level", ["words", "lines"])
-    def test_build_engine_never_constructs_detector(self, tmp_path: Path, monkeypatch, level: str) -> None:
+    def test_build_engine_never_constructs_detector(
+        self, tmp_path: Path, monkeypatch, level: str
+    ) -> None:
         import htrbench.paddle as paddle_module
 
         calls: dict = {}
-        monkeypatch.setattr(
-            paddle_module, "_import_paddleocr", lambda: make_rec_only_module(calls)
-        )
+        monkeypatch.setattr(paddle_module, "_import_paddleocr", lambda: make_rec_only_module(calls))
 
         engine = paddle_module.build_engine(
             level,
@@ -701,7 +711,9 @@ class TestPagePipeline:
         assert "cpu" in str(kwargs.get("device", "")).lower()
         assert [normalize_predict_input(value) for value in calls["predict_inputs"]] == [image]
 
-    def test_run_benchmark_pages_manifest_records_pipeline(self, tmp_path: Path, monkeypatch) -> None:
+    def test_run_benchmark_pages_manifest_records_pipeline(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
         import htrbench.paddle as paddle_module
 
         monkeypatch.setattr(paddle_module, "_import_paddleocr", lambda: make_pipeline_module())
@@ -870,12 +882,16 @@ class TestSeedDeterminism:
                 transcriber=FakeTranscriber(),
             )
 
-        first_ids = pq.read_table(tmp_path / "first" / "predictions.parquet").column(
-            "sample_id"
-        ).to_pylist()
-        second_ids = pq.read_table(tmp_path / "second" / "predictions.parquet").column(
-            "sample_id"
-        ).to_pylist()
+        first_ids = (
+            pq.read_table(tmp_path / "first" / "predictions.parquet")
+            .column("sample_id")
+            .to_pylist()
+        )
+        second_ids = (
+            pq.read_table(tmp_path / "second" / "predictions.parquet")
+            .column("sample_id")
+            .to_pylist()
+        )
         assert first_ids == second_ids, "same seed must select the same samples"
 
     def test_selection_matches_the_repo_seed_convention(self, tmp_path: Path) -> None:
@@ -897,12 +913,12 @@ class TestSeedDeterminism:
         )
 
         matching = [
-            entry
-            for entry in entries
-            if entry["level"] == "lines" and entry["split"] == "test"
+            entry for entry in entries if entry["level"] == "lines" and entry["split"] == "test"
         ]
         expected = [entry["sample_id"] for entry in random.Random(42).sample(matching, 20)]
-        ids = pq.read_table(tmp_path / "out" / "predictions.parquet").column("sample_id").to_pylist()
+        ids = (
+            pq.read_table(tmp_path / "out" / "predictions.parquet").column("sample_id").to_pylist()
+        )
         assert ids == expected
 
     def test_different_seed_can_change_the_selection(self, tmp_path: Path) -> None:
@@ -925,10 +941,14 @@ class TestSeedDeterminism:
             )
 
         ids_42 = set(
-            pq.read_table(tmp_path / "seed-42" / "predictions.parquet").column("sample_id").to_pylist()
+            pq.read_table(tmp_path / "seed-42" / "predictions.parquet")
+            .column("sample_id")
+            .to_pylist()
         )
         ids_43 = set(
-            pq.read_table(tmp_path / "seed-43" / "predictions.parquet").column("sample_id").to_pylist()
+            pq.read_table(tmp_path / "seed-43" / "predictions.parquet")
+            .column("sample_id")
+            .to_pylist()
         )
         assert ids_42 != ids_43, "different seeds must be able to select different samples"
 
@@ -1135,7 +1155,12 @@ class TestBenchmarkCli:
         assert table.num_rows == 20
         assert set(table.column("status").to_pylist()) == {"ok"}
 
-        assert not marker.exists(), "the fake detector was constructed in rec-only mode"
+        assert marker.exists(), "the fake paddleocr recognizer was never constructed"
+        recorded = read_marker_classes(marker)
+        assert recorded == {"TextRecognition"}, (
+            f"the detector must never be constructed in rec-only mode; "
+            f"recorded constructor calls: {sorted(recorded)}"
+        )
 
     def test_pages_pipeline_constructs_detector_and_records_it(self, tmp_path: Path) -> None:
         index, root, _ = build_index(tmp_path, n=0, pages=3)

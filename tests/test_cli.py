@@ -10,7 +10,6 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 
-import pytest
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -98,19 +97,16 @@ class TestHelp:
         assert "usage" in (result.stdout + result.stderr).lower()
 
 
-class TestSkeletonSubcommands:
-    # "data" (issue #4) and "metrics" (issue #6) are fully implemented and no
-    # longer skeletons; metrics behavior is covered in tests/test_metrics.py.
-    @pytest.mark.parametrize("command", ["benchmark"])
-    def test_skeleton_command_exits_non_zero_and_reports_not_implemented(
-        self, command: str
-    ) -> None:
-        result = run_module(command)
+class TestBenchmarkRequiresArguments:
+    def test_benchmark_without_required_arguments_exits_non_zero_and_prints_usage(self) -> None:
+        result = run_module("benchmark")
 
         assert result.returncode != 0
-        combined = (result.stdout + result.stderr).lower()
-        assert "not implemented" in combined
-        assert command in (result.stdout + result.stderr)
+        combined = result.stdout + result.stderr
+        assert "usage" in combined.lower()
+        assert "--index" in combined and "--root" in combined and "--output" in combined
+        assert "not implemented" not in combined.lower()
+        assert "Traceback" not in combined
 
 
 class TestConfigCheck:
