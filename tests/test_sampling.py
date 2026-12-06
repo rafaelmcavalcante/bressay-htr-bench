@@ -312,9 +312,7 @@ class TestManifest:
 
         assert manifest["ablation"]["counts"] == ABLATION_COUNTS
         for level in ABLATION_COUNTS:
-            assert manifest["ablation"]["distinct_pages"][level] == distinct_pages(
-                ablation, level
-            )
+            assert manifest["ablation"]["distinct_pages"][level] == distinct_pages(ablation, level)
 
         n_test_pages = len({e["page"] for e in index_entries if e["split"] == "test"})
         assert manifest["pages"]["count"] == n_test_pages
@@ -355,18 +353,17 @@ class TestSamplingByPage:
 
 
 class TestInsufficientSamples:
-    def test_index_without_enough_samples_fails_with_clear_error(
-        self, tmp_path: Path
-    ) -> None:
-        index = build_index(
-            tmp_path / "small-index.jsonl",
-            {"test": 5, "training": 2},
-        )
+    def test_index_without_enough_samples_fails_with_clear_error(self, tmp_path: Path) -> None:
+        small = tmp_path / "small-index.jsonl"
+        build_index(small, {"test": 5, "training": 2})
         output = tmp_path / "out"
 
-        result = run_sample(index, output, seed=7)
+        result = run_sample(small, output, seed=7)
 
         assert result.returncode != 0
         combined = result.stdout + result.stderr
         assert "Traceback" not in combined
         assert "invalid choice" not in combined, "the 'data sample' subcommand is missing"
+        assert re.search(r"not enough|insufficient|unavailable", combined, re.IGNORECASE), (
+            "error should name the insufficient samples or the requested target"
+        )
