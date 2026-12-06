@@ -251,6 +251,8 @@ def _download_with_gdown(url: str, destination: Path) -> None:
 
 
 def _extract_zip(archive: Path, root: Path) -> None:
+    if root.exists():
+        raise DatasetError(f"dataset root already exists and is not a dataset: '{root}'")
     root.parent.mkdir(parents=True, exist_ok=True)
     temp_root = Path(tempfile.mkdtemp(dir=root.parent, prefix=f".{root.name}.extract."))
     try:
@@ -262,11 +264,6 @@ def _extract_zip(archive: Path, root: Path) -> None:
                     raise DatasetError(f"unsafe path in archive '{archive}': {member.filename}")
             bundle.extractall(temp_root)
         content = _dataset_content_root(temp_root)
-        if root.exists():
-            if root.is_dir():
-                shutil.rmtree(root)
-            else:
-                root.unlink()
         shutil.move(str(content), str(root))
     except BaseException:
         shutil.rmtree(temp_root, ignore_errors=True)
