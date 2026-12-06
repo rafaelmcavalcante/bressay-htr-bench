@@ -12,6 +12,7 @@ from htrbench.config import ConfigError, load_config
 from htrbench.cost import CostError, run_cost
 from htrbench.dataset import DatasetError, compute_stats, fetch
 from htrbench.metrics import MetricsError, run_metrics
+from htrbench.preprocess import VARIANTS, PreprocessError, run_preprocess, run_report
 from htrbench.sampling import SamplingError, sample
 
 _Handler = Callable[[argparse.Namespace], int]
@@ -175,6 +176,29 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     cost_parser.set_defaults(func=_cost)
 
+    preprocess_parser = subparsers.add_parser(
+        "preprocess", help="Apply or visually report the preprocessing variants."
+    )
+    preprocess_subparsers = preprocess_parser.add_subparsers(dest="preprocess_command")
+
+    preprocess_apply_parser = preprocess_subparsers.add_parser(
+        "apply", help="Preprocess sampled images and write a manifest."
+    )
+    _add_preprocess_source_args(preprocess_apply_parser)
+    preprocess_apply_parser.add_argument(
+        "--variant",
+        choices=VARIANTS,
+        required=True,
+        help="Preprocessing variant to apply.",
+    )
+    preprocess_apply_parser.set_defaults(func=_preprocess_apply)
+
+    preprocess_report_parser = preprocess_subparsers.add_parser(
+        "report", help="Render a visual comparison of the preprocessing variants."
+    )
+    _add_preprocess_source_args(preprocess_report_parser)
+    preprocess_report_parser.set_defaults(func=_preprocess_report)
+
     benchmark_parser = subparsers.add_parser(
         "benchmark", help="Skeleton for the benchmark workflow."
     )
@@ -187,6 +211,22 @@ def _build_parser() -> argparse.ArgumentParser:
     check_parser.set_defaults(func=_check_config)
 
     return parser
+
+
+def _add_preprocess_source_args(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--index", type=Path, required=True, help="JSONL index path.")
+    parser.add_argument("--root", type=Path, required=True, help="Dataset root directory.")
+    parser.add_argument(
+        "--output", type=Path, required=True, help="Directory where outputs are written."
+    )
+    parser.add_argument("--split", default="test", help="Dataset split to sample (default: test).")
+    parser.add_argument(
+        "--level", default="lines", help="Dataset level to sample (default: lines)."
+    )
+    parser.add_argument(
+        "--samples", type=int, default=12, help="Number of samples to process (default: 12)."
+    )
+    parser.add_argument("--seed", type=int, default=42, help="Sampling seed (default: 42).")
 
 
 def _fetch_data(args: argparse.Namespace) -> int:
@@ -269,6 +309,46 @@ def _cost(args: argparse.Namespace) -> int:
         f"p95 {result.p95_seconds:.6f}s, USD {result.usd_per_1000_pages:.6f} per "
         f"1000 pages, manifest at {result.output / 'manifest.json'}"
     )
+    return 0
+
+
+def _preprocess_apply(args: argparse.Namespace) -> int:
+    try:
+        result = run_preprocess(
+            args.index,
+            args.root,
+            args.output,
+            variant=args.variant,
+            seed=args.seed,
+            samples=args.samples,
+            split=args.split,
+            level=args.level,
+        )
+    except PreprocessError as exc:
+        print(f"htrbench preprocess apply: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"htrbench preprocess apply: {result.images} images, "
+        f"manifest at {result.output / 'manifest.json'}"
+    )
+    return 0
+
+
+def _preprocess_report(args: argparse.Namespace) -> int:
+    try:
+        result = run_report(
+            args.index,
+            args.root,
+            args.output,
+            seed=args.seed,
+            samples=args.samples,
+            split=args.split,
+            level=args.level,
+        )
+    except PreprocessError as exc:
+        print(f"htrbench preprocess report: {exc}", file=sys.stderr)
+        return 1
+    print(f"htrbench preprocess report: {result.images} images, report at {result.report}")
     return 0
 
 
