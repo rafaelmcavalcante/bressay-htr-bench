@@ -271,30 +271,35 @@ class TestPairedBootstrap:
         paired = read_manifest(output)["paired"]
         assert paired is not None
         assert paired["metric"] == "em"
+        assert paired["samples"] == 2
         assert paired["estimate"] == 0.0
         assert paired["ci95"] == [0.0, 0.0]
         assert paired["p_value"] == 1.0
         assert paired["indistinguishable"] is True
 
     def test_cli_aligns_the_two_files_by_sample_id_not_by_row_order(self, tmp_path: Path) -> None:
-        # Both files have the same sample ids, but file B's predictions are
-        # permuted across ids. Aligned by id, only sample 0101-01 differs
-        # (diff -1, rest 0) -> the paired test cannot reject zero and the
-        # p-value must be exactly 1.0. Positional alignment would instead
-        # compare "e"/"casa amarela" against "bola azul"/"bola" and produce
-        # a different (smaller) p-value.
+        # File B holds the exact same prediction for every sample id as file
+        # A, but its rows are listed in a different order. Aligned by id,
+        # every per-sample EM difference is 0, so the paired bootstrap is
+        # degenerate: estimate 0.0, ci95 [0.0, 0.0], p-value 1.0.
+        # A positional implementation would pair row i of A with row i of B
+        # — unrelated rows, since B is reordered — and get the nonzero
+        # differences [0, -1, +1, 0] for this data (e.g. pairing
+        # "bola azul"/"bola vermelha" with "casa amarela"/"casa amarela").
+        # Those nonzero differences yield a percentile CI that is not
+        # degenerate, so the ci95 == [0.0, 0.0] assertion is what fails.
         header = ["Arquivo", "Gabarito", "Predicao", "Pagina"]
         rows_a = [
             ["0101-01.png", "casa amarela", "casa amarela", "0101"],
-            ["0102-01.png", "bola azul", "bola azul", "0102"],
+            ["0102-01.png", "bola azul", "bola vermelha", "0102"],
             ["0103-01.png", "gato preto", "gato preto", "0103"],
             ["0104-01.png", "dia claro", "noite escura", "0104"],
         ]
         rows_b = [
-            ["0101-01.png", "casa amarela", "noite escura", "0101"],
-            ["0102-01.png", "bola azul", "bola azul", "0102"],
             ["0103-01.png", "gato preto", "gato preto", "0103"],
-            ["0104-01.png", "dia claro", "dia claro", "0104"],
+            ["0101-01.png", "casa amarela", "casa amarela", "0101"],
+            ["0104-01.png", "dia claro", "noite escura", "0104"],
+            ["0102-01.png", "bola azul", "bola vermelha", "0102"],
         ]
         predictions_a = write_predictions(tmp_path / "a.csv", header, rows_a)
         predictions_b = write_predictions(tmp_path / "b.csv", header, rows_b)
@@ -304,6 +309,8 @@ class TestPairedBootstrap:
 
         assert result.returncode == 0, result.stderr
         paired = read_manifest(output)["paired"]
+        assert paired["estimate"] == 0.0
+        assert paired["ci95"] == [0.0, 0.0]
         assert paired["p_value"] == 1.0
         assert paired["indistinguishable"] is True
 
@@ -574,3 +581,56 @@ class TestMetricsCommand:
         assert "Traceback" not in combined
         assert "unrecognized arguments" not in combined
         assert re.search(r"empty|discard|evaluab|no samples", combined, re.IGNORECASE), combined
+
+    def test_duplicate_sample_ids_fail_cleanly(self, tmp_path: Path) -> None:
+        # A duplicated sample id would make pairing ambiguous; the command
+        # must reject the file instead of silently keeping the last row.
+        predictions = write_predictions(
+            tmp_path / "dup-ids.csv",
+            ["Arquivo", "Gabarito", "Predicao"],
+            [
+                ["0101-01.png", "casa amarela", "casa amarela"],
+                ["0101-01.png", "bola azul", "bola vermelha"],
+                ["0102-01.png", "gato preto", "gato preto"],
+            ],
+        )
+        output = tmp_path / "out"
+
+        result = run_metrics(predictions, output, resamples=50, seed=42)
+
+        assert result.returncode != 0
+        combined = result.stdout + result.stderr
+        assert "Traceback" not in combined
+        assert "unrecognized arguments" not in combined
+        assert re.search(r"duplicat|duplicad|repeated|sample.?id", combined, re.IGNORECASE), (
+            combined
+        )
+
+    def test_compare_missing_sample_ids_fail_cleanly(self, tmp_path: Path) -> None:
+        # The compare file must cover every evaluable sample id of the
+        # primary predictions; silently dropping unmatched pairs would bias
+        # the paired test.
+        primary = write_predictions(
+            tmp_path / "primary.csv",
+            ["Arquivo", "Gabarito", "Predicao"],
+            [
+                ["p1", "casa amarela", "casa amarela"],
+                ["p2", "bola azul", "bola azul"],
+            ],
+        )
+        partial = write_predictions(
+            tmp_path / "partial.csv",
+            ["Arquivo", "Gabarito", "Predicao"],
+            [["p1", "casa amarela", "noite escura"]],
+        )
+        output = tmp_path / "out"
+
+        result = run_metrics(primary, output, compare=partial, resamples=50, seed=42)
+
+        assert result.returncode != 0
+        combined = result.stdout + result.stderr
+        assert "Traceback" not in combined
+        assert "unrecognized arguments" not in combined
+        assert re.search(r"match|correspond|align|unmatched|missing", combined, re.IGNORECASE), (
+            combined
+        )
