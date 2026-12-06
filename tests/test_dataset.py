@@ -246,6 +246,27 @@ class TestChecksumRegistration:
         assert not index.exists()
 
 
+class TestExistingRootSafety:
+    def test_fetch_refuses_to_replace_a_root_that_is_not_a_dataset(self, tmp_path: Path) -> None:
+        source, digest = build_dataset_zip(tmp_path)
+        config, _archive, root, index = write_dataset_config(tmp_path, sha256=digest)
+        root.mkdir(parents=True)
+        sentinel = root / "notes.txt"
+        sentinel.write_text("personal notes\n", encoding="utf-8")
+
+        result = run_module("data", "fetch", "--config", str(config), "--archive", str(source))
+
+        assert result.returncode != 0
+        combined = result.stdout + result.stderr
+        assert "Traceback" not in combined
+        # Clear enough to act on: name the root and say it already exists.
+        lowered = combined.lower()
+        assert "root" in lowered
+        assert "exist" in lowered
+        assert sentinel.read_text(encoding="utf-8") == "personal notes\n"
+        assert not index.exists()
+
+
 # ---------------------------------------------------------------------------
 # Index invariants
 # ---------------------------------------------------------------------------
