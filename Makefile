@@ -8,7 +8,7 @@ test:
 
 test-file:
 	@test -n "$(FILE)" || (echo "usage: make test-file FILE=<path>" >&2; exit 1)
-	uv run pytest -q $(FILE)
+	uv run pytest -q "$(FILE)"
 
 test-all:
 	uv run pytest -q
