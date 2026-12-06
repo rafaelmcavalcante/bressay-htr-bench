@@ -40,13 +40,9 @@ def _build_parser() -> argparse.ArgumentParser:
         subparser = subparsers.add_parser(name, help=f"Skeleton for the {name} workflow.")
         subparser.set_defaults(func=_not_implemented)
 
-    config_parser = subparsers.add_parser(
-        "config", help="Validate experiment configuration files."
-    )
+    config_parser = subparsers.add_parser("config", help="Validate experiment configuration files.")
     config_subparsers = config_parser.add_subparsers(dest="config_command")
-    check_parser = config_subparsers.add_parser(
-        "check", help="Validate a YAML experiment config."
-    )
+    check_parser = config_subparsers.add_parser("check", help="Validate a YAML experiment config.")
     check_parser.add_argument("path", type=Path, help="Path to the config file.")
     check_parser.set_defaults(func=_check_config)
 

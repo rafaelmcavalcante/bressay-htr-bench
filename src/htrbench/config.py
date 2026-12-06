@@ -27,9 +27,7 @@ def load_config(path: str | Path) -> dict[str, Any]:
         raise ConfigError(f"invalid YAML in '{config_path}': {exc}") from exc
 
     if not isinstance(data, dict):
-        raise ConfigError(
-            f"config root must be a mapping, got {type(data).__name__}"
-        )
+        raise ConfigError(f"config root must be a mapping, got {type(data).__name__}")
 
     _validate(data)
     return cast("dict[str, Any]", data)
