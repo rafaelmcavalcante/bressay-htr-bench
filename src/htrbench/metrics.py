@@ -1,0 +1,413 @@
+"""Metrics, confidence intervals and paired comparison for HTR predictions."""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import random
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import jiwer
+import Levenshtein
+
+from htrbench.dataset import _write_text_atomic
+
+
+class MetricsError(Exception):
+    """Raised when metrics cannot be computed from the given inputs."""
+
+
+@dataclass(frozen=True)
+class SampleMetrics:
+    """Metrics for one reference/prediction pair."""
+
+    em: float
+    em80: float
+    cer: float
+    wer: float
+    levenshtein: int
+    similarity: float
+
+
+@dataclass(frozen=True)
+class PairedResult:
+    """Outcome of a paired bootstrap comparison."""
+
+    estimate: float
+    ci_low: float
+    ci_high: float
+    p_value: float
+    indistinguishable: bool
+
+
+@dataclass(frozen=True)
+class MetricsResult:
+    """Outcome of a successful ``metrics`` run."""
+
+    evaluated: int
+    discarded: int
+    output: Path
+
+
+@dataclass(frozen=True)
+class _Prediction:
+    sample_id: str
+    page: str
+    reference: str
+    prediction: str
+
+
+_REFERENCE_ALIASES = ("reference", "gabarito", "referencia")
+_PREDICTION_ALIASES = ("prediction", "predicao")
+_PAGE_ALIASES = ("page", "pagina")
+_SAMPLE_ID_ALIASES = ("sample_id", "arquivo", "file", "id")
+_METRIC_KEYS = ("em", "em80", "cer", "wer", "levenshtein", "similarity")
+
+
+def normalize_text(text: str) -> str:
+    """Apply the prior BRESSAY annotation cleanup to a transcription."""
+    cleaned = re.sub(r"##@@\?\?\?@@##", " ", text)
+    cleaned = re.sub(r"\$\$@@\?\?\?@@\$\$", " ", cleaned)
+    cleaned = re.sub(r"@@\?\?\?@@", " ", cleaned)
+    cleaned = re.sub(r"##--.+?--##", " ", cleaned)
+    cleaned = re.sub(r"\$\$--.+?--\$\$", " ", cleaned)
+    cleaned = re.sub(r"--.+?--", " ", cleaned)
+    cleaned = re.sub(r"##([^#]+)##", r"\1", cleaned)
+    cleaned = re.sub(r"\$\$([^$]+)\$\$", r"\1", cleaned)
+    cleaned = re.sub(r"##", " ", cleaned)
+    cleaned = re.sub(r"\$\$", " ", cleaned)
+    cleaned = re.sub(r"--+", " ", cleaned)
+    return " ".join(cleaned.split()).lower()
+
+
+def score(reference: str, prediction: str) -> SampleMetrics:
+    """Score one pair after applying the annotation cleanup."""
+    cleaned_reference = normalize_text(reference)
+    cleaned_prediction = normalize_text(prediction)
+
+    if not cleaned_reference and not cleaned_prediction:
+        return SampleMetrics(
+            em=1.0,
+            em80=1.0,
+            cer=0.0,
+            wer=0.0,
+            levenshtein=0,
+            similarity=1.0,
+        )
+
+    if not cleaned_reference or not cleaned_prediction:
+        longest = max(len(cleaned_reference), len(cleaned_prediction))
+        return SampleMetrics(
+            em=0.0,
+            em80=0.0,
+            cer=1.0,
+            wer=1.0,
+            levenshtein=longest,
+            similarity=0.0,
+        )
+
+    similarity = float(Levenshtein.ratio(cleaned_reference, cleaned_prediction))
+    return SampleMetrics(
+        em=1.0 if cleaned_reference == cleaned_prediction else 0.0,
+        em80=1.0 if similarity >= 0.80 else 0.0,
+        cer=float(jiwer.cer(cleaned_reference, cleaned_prediction)),
+        wer=float(jiwer.wer(cleaned_reference, cleaned_prediction)),
+        levenshtein=int(Levenshtein.distance(cleaned_reference, cleaned_prediction)),
+        similarity=similarity,
+    )
+
+
+def cluster_bootstrap_ci(
+    values: Sequence[float],
+    pages: Sequence[str],
+    *,
+    seed: int,
+    resamples: int,
+    confidence: float = 0.95,
+) -> tuple[float, float]:
+    """Return the percentile CI resampling whole pages with replacement."""
+    if len(values) != len(pages):
+        raise MetricsError("values and pages must have the same length")
+    if not values:
+        raise MetricsError("cannot bootstrap an empty sample")
+    _validate_bootstrap_args(resamples, confidence)
+
+    grouped: dict[str, list[float]] = {}
+    for value, page in zip(values, pages, strict=True):
+        grouped.setdefault(page, []).append(float(value))
+
+    page_ids = list(grouped)
+    rng = random.Random(seed)
+    replicates: list[float] = []
+    for _ in range(resamples):
+        sampled: list[float] = []
+        for _page in range(len(page_ids)):
+            sampled.extend(grouped[rng.choice(page_ids)])
+        replicates.append(sum(sampled) / len(sampled))
+
+    alpha = (1.0 - confidence) / 2.0
+    return _percentile(replicates, alpha), _percentile(replicates, 1.0 - alpha)
+
+
+def naive_bootstrap_ci(
+    values: Sequence[float],
+    *,
+    seed: int,
+    resamples: int,
+    confidence: float = 0.95,
+) -> tuple[float, float]:
+    """Return the percentile CI resampling individual values with replacement."""
+    if not values:
+        raise MetricsError("cannot bootstrap an empty sample")
+    _validate_bootstrap_args(resamples, confidence)
+
+    population = [float(value) for value in values]
+    rng = random.Random(seed)
+    replicates: list[float] = []
+    for _ in range(resamples):
+        sampled = [rng.choice(population) for _ in range(len(population))]
+        replicates.append(sum(sampled) / len(sampled))
+
+    alpha = (1.0 - confidence) / 2.0
+    return _percentile(replicates, alpha), _percentile(replicates, 1.0 - alpha)
+
+
+def paired_bootstrap(
+    differences: Sequence[float],
+    *,
+    seed: int,
+    resamples: int,
+    alpha: float = 0.05,
+) -> PairedResult:
+    """Test whether the mean paired difference is distinguishable from zero."""
+    if not differences:
+        raise MetricsError("cannot test an empty set of differences")
+    if resamples <= 0:
+        raise MetricsError("resamples must be positive")
+    if not 0.0 < alpha < 1.0:
+        raise MetricsError("alpha must be between 0 and 1")
+
+    population = [float(value) for value in differences]
+    estimate = sum(population) / len(population)
+
+    rng = random.Random(seed)
+    replicates: list[float] = []
+    for _ in range(resamples):
+        sampled = [rng.choice(population) for _ in range(len(population))]
+        replicates.append(sum(sampled) / len(sampled))
+
+    lower = _percentile(replicates, alpha / 2.0)
+    upper = _percentile(replicates, 1.0 - alpha / 2.0)
+    not_above = sum(1 for value in replicates if value <= 0.0) / len(replicates)
+    not_below = sum(1 for value in replicates if value >= 0.0) / len(replicates)
+    p_value = min(1.0, 2.0 * min(not_above, not_below))
+
+    return PairedResult(
+        estimate=estimate,
+        ci_low=lower,
+        ci_high=upper,
+        p_value=p_value,
+        indistinguishable=p_value >= alpha,
+    )
+
+
+def run_metrics(
+    predictions_path: str | Path,
+    output_dir: str | Path,
+    *,
+    compare_path: str | Path | None = None,
+    seed: int = 42,
+    resamples: int = 2000,
+) -> MetricsResult:
+    """Score a prediction CSV, write the manifest, and optionally compare a second file."""
+    if resamples <= 0:
+        raise MetricsError("resamples must be positive")
+
+    predictions = Path(predictions_path)
+    records = _load_predictions(predictions)
+    total = len(records)
+    evaluated = [record for record in records if normalize_text(record.reference)]
+    discarded = total - len(evaluated)
+    if not evaluated:
+        raise MetricsError(
+            "no evaluable samples: every reference is empty after annotation cleanup "
+            f"({discarded} discarded)"
+        )
+
+    scored = [score(record.reference, record.prediction) for record in evaluated]
+    values_by_metric: dict[str, list[float]] = {
+        key: [float(getattr(metrics, key)) for metrics in scored] for key in _METRIC_KEYS
+    }
+    pages = [record.page for record in evaluated]
+
+    manifest_metrics: dict[str, Any] = {}
+    for key in _METRIC_KEYS:
+        values = values_by_metric[key]
+        low, high = cluster_bootstrap_ci(
+            values, pages, seed=seed, resamples=resamples, confidence=0.95
+        )
+        manifest_metrics[key] = {
+            "estimate": sum(values) / len(values),
+            "ci95": [low, high],
+        }
+
+    paired: dict[str, Any] | None = None
+    if compare_path is not None:
+        paired = _paired_comparison(Path(compare_path), evaluated, seed=seed, resamples=resamples)
+
+    output = Path(output_dir)
+    manifest: dict[str, Any] = {
+        "command": "metrics",
+        "seed": seed,
+        "resamples": resamples,
+        "bootstrap": "cluster_page",
+        "predictions": str(predictions.resolve()),
+        "compare": str(Path(compare_path).resolve()) if compare_path is not None else None,
+        "counts": {
+            "total": total,
+            "evaluated": len(evaluated),
+            "discarded_empty_reference": discarded,
+        },
+        "metrics": manifest_metrics,
+        "paired": paired,
+    }
+    _write_text_atomic(
+        output / "manifest.json",
+        json.dumps(manifest, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True) + "\n",
+    )
+    return MetricsResult(evaluated=len(evaluated), discarded=discarded, output=output)
+
+
+def _paired_comparison(
+    compare_path: Path,
+    evaluated: Sequence[_Prediction],
+    *,
+    seed: int,
+    resamples: int,
+) -> dict[str, Any]:
+    compare_records = _load_predictions(compare_path)
+    compare_em = {
+        record.sample_id: score(record.reference, record.prediction).em
+        for record in compare_records
+        if normalize_text(record.reference)
+    }
+    differences = [
+        compare_em[record.sample_id] - score(record.reference, record.prediction).em
+        for record in evaluated
+        if record.sample_id in compare_em
+    ]
+    if not differences:
+        raise MetricsError("the two prediction files share no sample ids to compare")
+
+    result = paired_bootstrap(differences, seed=seed, resamples=resamples, alpha=0.05)
+    return {
+        "metric": "em",
+        "estimate": result.estimate,
+        "ci95": [result.ci_low, result.ci_high],
+        "p_value": result.p_value,
+        "indistinguishable": result.indistinguishable,
+    }
+
+
+def _load_predictions(path: Path) -> list[_Prediction]:
+    try:
+        is_file = path.is_file()
+    except OSError as exc:
+        raise MetricsError(f"cannot read predictions: {exc.strerror or exc}") from exc
+    if not is_file:
+        raise MetricsError(f"predictions file not found: '{path}'")
+
+    try:
+        with path.open("r", encoding="utf-8", newline="") as handle:
+            reader = csv.DictReader(handle)
+            if reader.fieldnames is None:
+                raise MetricsError(f"predictions file has no header: '{path}'")
+            columns = {
+                name.strip().lower(): name for name in reader.fieldnames if name and name.strip()
+            }
+            reference_column = _require_column(columns, _REFERENCE_ALIASES, "reference")
+            prediction_column = _require_column(columns, _PREDICTION_ALIASES, "prediction")
+            page_column = _optional_column(columns, _PAGE_ALIASES)
+            sample_column = _optional_column(columns, _SAMPLE_ID_ALIASES)
+
+            records: list[_Prediction] = []
+            for index, row in enumerate(reader):
+                sample_id = _cell(row, sample_column) or str(index)
+                page = _cell(row, page_column) or _page_from_sample_id(sample_id)
+                records.append(
+                    _Prediction(
+                        sample_id=sample_id,
+                        page=page,
+                        reference=_cell(row, reference_column),
+                        prediction=_cell(row, prediction_column),
+                    )
+                )
+    except OSError as exc:
+        raise MetricsError(f"cannot read predictions: {exc.strerror or exc}") from exc
+    return records
+
+
+def _require_column(columns: dict[str, str], aliases: Sequence[str], label: str) -> str:
+    column = _optional_column(columns, aliases)
+    if column is None:
+        accepted = ", ".join(aliases)
+        raise MetricsError(
+            f"predictions file is missing a {label} column (accepted aliases: {accepted})"
+        )
+    return column
+
+
+def _optional_column(columns: dict[str, str], aliases: Sequence[str]) -> str | None:
+    for alias in aliases:
+        if alias in columns:
+            return columns[alias]
+    return None
+
+
+def _cell(row: dict[str, str | None], column: str | None) -> str:
+    if column is None:
+        return ""
+    return row.get(column) or ""
+
+
+def _page_from_sample_id(sample_id: str) -> str:
+    stem = Path(sample_id.replace("\\", "/")).stem
+    parts = stem.split("-")
+    return "-".join(parts[:2]) if len(parts) >= 2 else stem
+
+
+def _validate_bootstrap_args(resamples: int, confidence: float) -> None:
+    if resamples <= 0:
+        raise MetricsError("resamples must be positive")
+    if not 0.0 < confidence < 1.0:
+        raise MetricsError("confidence must be between 0 and 1")
+
+
+def _percentile(values: Sequence[float], quantile: float) -> float:
+    ordered = sorted(values)
+    position = (len(ordered) - 1) * quantile
+    lower = math.floor(position)
+    upper = math.ceil(position)
+    if lower == upper:
+        return ordered[lower]
+    weight = position - lower
+    return ordered[lower] + (ordered[upper] - ordered[lower]) * weight
+
+
+__all__ = [
+    "MetricsError",
+    "MetricsResult",
+    "PairedResult",
+    "SampleMetrics",
+    "cluster_bootstrap_ci",
+    "naive_bootstrap_ci",
+    "normalize_text",
+    "paired_bootstrap",
+    "run_metrics",
+    "score",
+]
