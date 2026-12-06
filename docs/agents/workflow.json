@@ -9,12 +9,14 @@
     "auto": false
   },
   "commands": {
-    "install": "uv sync",
-    "test": "uv run pytest -q",
+    "install": "make install",
+    "test": "make test",
     "testFile": "uv run pytest -q {file}",
-    "lint": "uv run ruff check .",
-    "format": "uv run ruff format .",
-    "typecheck": "uv run mypy src"
+    "lint": "make lint",
+    "format": "make format",
+    "formatCheck": "make format-check",
+    "typecheck": "make typecheck",
+    "check": "make check"
   },
   "paths": {
     "tests": ["tests/**"]

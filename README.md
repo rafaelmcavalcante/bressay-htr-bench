@@ -15,6 +15,17 @@ Plano aprovado; implementação em andamento. O documento de referência é
 [`docs/plano.md`](docs/plano.md); as decisões estão em [`docs/adr/`](docs/adr/) e
 o vocabulário em [`CONTEXT.md`](CONTEXT.md).
 
+## Desenvolvimento
+
+Requer `uv` e Python 3.11+. O `make check` é o gate local; o CI roda o mesmo
+conjunto em cada PR. Testes que exigem GPU usam o marcador `gpu` e ficam fora do
+alvo padrão (`make test-all` inclui).
+
+```bash
+make install   # cria o ambiente com uv
+make check     # lint, formatação, tipos e testes
+```
+
 ## Estrutura planejada
 
 ```
