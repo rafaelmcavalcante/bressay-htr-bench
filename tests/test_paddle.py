@@ -26,7 +26,6 @@ import random
 import re
 import subprocess
 import sys
-import time
 import types
 from collections.abc import Sequence
 from pathlib import Path
@@ -165,19 +164,6 @@ class FakeTranscriber:
             if marker in name:
                 return text
         return self.default
-
-
-class SleepingTranscriber(FakeTranscriber):
-    """A transcriber that burns a fixed wall-clock time per image, so latency
-    measurements are stable enough to check the per-1000-pages arithmetic."""
-
-    def __init__(self, seconds: float, **kwargs: object) -> None:
-        super().__init__(**kwargs)  # type: ignore[arg-type]
-        self.seconds = seconds
-
-    def transcribe(self, image_path: object) -> str:
-        time.sleep(self.seconds)
-        return super().transcribe(image_path)
 
 
 class _FakeResult(dict):
@@ -1053,7 +1039,6 @@ class TestLatencyEnergyCost:
         from htrbench.paddle import run_benchmark
 
         index, root, _ = build_index(tmp_path, n=5)
-        transcriber = SleepingTranscriber(0.005)
 
         def run(crops: float | None, name: str) -> dict:
             cost_path = write_cost_config(tmp_path / f"custo-{name}.yaml", crops_per_page=3.0)
@@ -1068,7 +1053,7 @@ class TestLatencyEnergyCost:
                 seed=42,
                 device="cpu",
                 cost_config=cost_path,
-                transcriber=transcriber,
+                transcriber=FakeTranscriber(),
                 **kwargs,
             )
             return read_manifest(output)
@@ -1079,23 +1064,103 @@ class TestLatencyEnergyCost:
 
         for manifest, crops in ((low, 2.0), (high, 8.0), (fallback, 3.0)):
             per_1000 = manifest["per_1000_pages"]
-            # Each image costs ~5 ms, so per-1000-pages must scale with crops.
-            assert per_1000["seconds"] == pytest.approx(crops * 1000 * 0.005, rel=0.5), (
-                f"per_1000_pages.seconds must follow crops_per_page={crops}"
-            )
+            assert per_1000["seconds"] == pytest.approx(
+                manifest["latency"]["p50_seconds"] * crops * 1000.0, rel=1e-9
+            ), f"per_1000_pages.seconds must be p50 x crops_per_page({crops}) x 1000"
             assert per_1000["usd"] == pytest.approx(
-                per_1000["seconds"] * 2.19 / 3600.0, rel=1e-6
+                per_1000["seconds"] * 2.19 / 3600.0, rel=1e-9
             ), "usd must be seconds priced at the configured GPU-hour rate"
-
-        assert low["per_1000_pages"]["seconds"] == pytest.approx(
-            high["per_1000_pages"]["seconds"] / 4.0, rel=0.3
-        )
 
         pricing = low["pricing"]
         assert pricing["price_per_gpu_hour"] == 2.19
         assert pricing["currency"] == "USD"
         assert pricing["source"] == "test market price"
         assert pricing["consulted"] == "2026-12-06"
+
+
+# ---------------------------------------------------------------------------
+# 9b. GPU branch: energy integrated from injected power readings
+# ---------------------------------------------------------------------------
+
+
+class TestGpuEnergy:
+    def test_gpu_run_measures_energy_from_injected_readings(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        import htrbench.paddle as paddle_module
+        from htrbench.cost import HardwareInfo
+
+        power_readings: list[float] = []
+        memory_readings: list[int] = []
+
+        def fake_power_watts() -> float:
+            value = (100.0, 120.0, 110.0)[len(power_readings) % 3]
+            power_readings.append(value)
+            return value
+
+        def fake_gpu_memory_used_bytes() -> int:
+            value = 1_000_000 * (len(memory_readings) + 1)
+            memory_readings.append(value)
+            return value
+
+        monkeypatch.setattr(
+            paddle_module,
+            "detect_hardware",
+            lambda device: HardwareInfo(
+                kind="gpu",
+                name="Fake GPU",
+                cpu_count=8,
+                ram_peak_bytes=1234,
+                vram_peak_bytes=None,
+            ),
+        )
+        monkeypatch.setattr(paddle_module, "sample_power_watts", fake_power_watts)
+        monkeypatch.setattr(paddle_module, "gpu_memory_used_bytes", fake_gpu_memory_used_bytes)
+
+        index, root, _ = build_index(tmp_path, n=3)
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+
+        result = paddle_module.run_benchmark(
+            index,
+            root,
+            tmp_path / "out",
+            level="lines",
+            samples=3,
+            seed=42,
+            device="gpu",
+            cost_config=cost_path,
+            transcriber=FakeTranscriber(),
+        )
+
+        assert result.ok == 3
+        assert result.errors == 0
+
+        manifest = read_manifest(tmp_path / "out")
+
+        hardware = manifest["hardware"]
+        assert hardware["kind"] == "gpu"
+        assert hardware["name"] == "Fake GPU"
+        assert hardware["cpu_count"] == 8
+        assert hardware["ram_peak_bytes"] == 1234
+        assert memory_readings, "gpu memory must be sampled during the run"
+        assert hardware["vram_peak_bytes"] == max(memory_readings)
+
+        energy = manifest["energy"]
+        assert is_number(energy["j_per_image"]) and energy["j_per_image"] > 0
+        assert is_number(energy["total_joules"]) and energy["total_joules"] > 0
+        assert is_number(energy["average_power_watts"]) and energy["average_power_watts"] > 0
+        assert energy["samples"] >= 2
+
+        power_samples_watts = energy["power_samples_watts"]
+        assert isinstance(power_samples_watts, list)
+        assert len(power_samples_watts) == energy["samples"]
+        injected = {100.0, 120.0, 110.0}
+        assert set(power_samples_watts) <= injected, (
+            f"power_samples_watts must reflect the injected readings, got {power_samples_watts}"
+        )
+
+        per_1000 = manifest["per_1000_pages"]
+        assert is_number(per_1000["energy_joules"]) and per_1000["energy_joules"] > 0
 
 
 # ---------------------------------------------------------------------------
