@@ -486,6 +486,16 @@ def _nvidia_smi_query(*fields: str) -> str:
     return lines[0]
 
 
+def sample_power_watts() -> float:
+    """Read the current GPU power draw in watts via nvidia-smi."""
+    return _sample_power_watts()
+
+
+def gpu_memory_used_bytes() -> int:
+    """Read the current GPU memory usage in bytes via nvidia-smi."""
+    return _gpu_memory_used_bytes()
+
+
 def _sample_power_watts() -> float:
     raw = _nvidia_smi_query("power.draw").strip()
     try:
@@ -547,8 +557,10 @@ __all__ = [
     "build_manifest",
     "cost_per_1000_pages",
     "detect_hardware",
+    "gpu_memory_used_bytes",
     "load_cost_config",
     "run_cost",
+    "sample_power_watts",
     "summarize_energy",
     "summarize_timings",
 ]
