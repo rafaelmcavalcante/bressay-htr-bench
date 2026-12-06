@@ -64,7 +64,7 @@ def build_dataset_tree(base: Path) -> Path:
     sets_dir = root / "sets"
     sets_dir.mkdir(parents=True, exist_ok=True)
     for split in ("training", "validation", "test"):
-        pages = sorted(p for p, s, *_ in PAGE_PLAN.items() if s == split)
+        pages = sorted(p for p, (s, *_) in PAGE_PLAN.items() if s == split)
         (sets_dir / f"{split}.txt").write_text("\n".join(pages) + "\n", encoding="utf-8")
     (root / "README.md").write_text("synthetic BRESSAY\n", encoding="utf-8")
     return root
