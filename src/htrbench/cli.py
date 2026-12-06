@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import cast
 
 from htrbench.config import ConfigError, load_config
+from htrbench.cost import CostError, run_cost
 from htrbench.dataset import DatasetError, compute_stats, fetch
 from htrbench.metrics import MetricsError, run_metrics
 from htrbench.sampling import SamplingError, sample
@@ -133,6 +134,47 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     metrics_parser.set_defaults(func=_metrics)
 
+    cost_parser = subparsers.add_parser(
+        "cost", help="Measure latency, energy, memory, and cost per 1,000 pages."
+    )
+    cost_parser.add_argument(
+        "--config",
+        type=Path,
+        required=True,
+        help="Cost config YAML with the reference GPU-hour price.",
+    )
+    cost_parser.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="Directory where manifest.json is written.",
+    )
+    cost_parser.add_argument(
+        "--images",
+        type=int,
+        default=100,
+        help="Number of synthetic images in the workload (default: 100).",
+    )
+    cost_parser.add_argument(
+        "--per-image-seconds",
+        type=float,
+        default=0.001,
+        help="Synthetic seconds spent per image (default: 0.001).",
+    )
+    cost_parser.add_argument(
+        "--device",
+        choices=("auto", "cpu", "gpu"),
+        default="auto",
+        help="Device to measure; auto prefers a usable NVIDIA GPU (default: auto).",
+    )
+    cost_parser.add_argument(
+        "--crops-per-page",
+        type=float,
+        default=None,
+        help="Override the config's crops per page.",
+    )
+    cost_parser.set_defaults(func=_cost)
+
     benchmark_parser = subparsers.add_parser(
         "benchmark", help="Skeleton for the benchmark workflow."
     )
@@ -205,6 +247,27 @@ def _metrics(args: argparse.Namespace) -> int:
     print(
         f"htrbench metrics: {result.evaluated} evaluated, {result.discarded} discarded, "
         f"manifest at {result.output / 'manifest.json'}"
+    )
+    return 0
+
+
+def _cost(args: argparse.Namespace) -> int:
+    try:
+        result = run_cost(
+            args.config,
+            args.output,
+            images=args.images,
+            per_image_seconds=args.per_image_seconds,
+            device=args.device,
+            crops_per_page=args.crops_per_page,
+        )
+    except CostError as exc:
+        print(f"htrbench cost: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"htrbench cost: {result.images} images, p50 {result.p50_seconds:.6f}s, "
+        f"p95 {result.p95_seconds:.6f}s, USD {result.usd_per_1000_pages:.6f} per "
+        f"1000 pages, manifest at {result.output / 'manifest.json'}"
     )
     return 0
 
