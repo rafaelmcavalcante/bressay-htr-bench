@@ -99,8 +99,9 @@ class TestHelp:
 
 
 class TestSkeletonSubcommands:
-    # "data" is fully implemented (issue #4) and no longer a skeleton.
-    @pytest.mark.parametrize("command", ["metrics", "benchmark"])
+    # "data" (issue #4) and "metrics" (issue #6) are fully implemented and no
+    # longer skeletons; metrics behavior is covered in tests/test_metrics.py.
+    @pytest.mark.parametrize("command", ["benchmark"])
     def test_skeleton_command_exits_non_zero_and_reports_not_implemented(
         self, command: str
     ) -> None:
