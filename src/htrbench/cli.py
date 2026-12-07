@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import cast
 
 from htrbench import qwen, trocr
+from htrbench.collect import CollectError, collect
 from htrbench.config import ConfigError, load_config
 from htrbench.cost import CostError, run_cost
 from htrbench.dataset import DatasetError, compute_stats, fetch
@@ -299,6 +300,35 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     benchmark_parser.set_defaults(func=_benchmark)
 
+    collect_parser = subparsers.add_parser(
+        "collect", help="Bring verified run artifacts from a paired molab notebook."
+    )
+    collect_parser.add_argument("--url", required=True, help="molab session URL.")
+    collect_parser.add_argument("--run-id", required=True, help="Run id under results/.")
+    collect_parser.add_argument(
+        "--notebook",
+        default=None,
+        help="Notebook selector from `marimo pair list` (optional).",
+    )
+    collect_parser.add_argument(
+        "--token-file",
+        type=Path,
+        default=None,
+        help="File holding the ephemeral pairing token (never read into the command).",
+    )
+    collect_parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path("results"),
+        help="Local output root (default: results).",
+    )
+    collect_parser.add_argument(
+        "--remote-root",
+        default="/tmp/bressay-htr-bench",
+        help="Remote repository root (default: /tmp/bressay-htr-bench).",
+    )
+    collect_parser.set_defaults(func=_collect)
+
     config_parser = subparsers.add_parser("config", help="Validate experiment configuration files.")
     config_subparsers = config_parser.add_subparsers(dest="config_command")
     check_parser = config_subparsers.add_parser("check", help="Validate a YAML experiment config.")
@@ -404,6 +434,23 @@ def _cost(args: argparse.Namespace) -> int:
         f"p95 {result.p95_seconds:.6f}s, USD {result.usd_per_1000_pages:.6f} per "
         f"1000 pages, manifest at {result.output / 'manifest.json'}"
     )
+    return 0
+
+
+def _collect(args: argparse.Namespace) -> int:
+    try:
+        result = collect(
+            args.run_id,
+            args.output,
+            url=args.url,
+            notebook=args.notebook,
+            token_file=args.token_file,
+            remote_root=args.remote_root,
+        )
+    except CollectError as exc:
+        print(f"htrbench collect: {exc}", file=sys.stderr)
+        return 1
+    print(f"htrbench collect: {result.run_id}, {len(result.files)} files at {result.output}")
     return 0
 
 

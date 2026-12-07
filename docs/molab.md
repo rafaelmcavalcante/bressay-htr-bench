@@ -2,50 +2,115 @@
 
 O molab é hardware efêmero (ADR 0012), não ambiente de desenvolvimento. A
 integração com o GitHub sincroniza **um arquivo de notebook**, não o
-repositório inteiro. O notebook é o entry point: ele precisa clonar a branch,
-instalar as dependências, obter o dataset e os pesos, e só então rodar o CLI.
+repositório inteiro. O entry point único é
+[`notebooks/molab.py`](../notebooks/molab.py): ele clona a branch, instala as
+dependências, obtém dataset e pesos, e inicia qualquer subcomando do CLI em
+segundo plano. O `manifest.json` e o parquet gerados pelo CLI são a fonte dos
+números publicados; o notebook nunca calcula métricas.
 
-O arquivo de verificação do Qwen é
-[`notebooks/molab_qwen_smoke.py`](../notebooks/molab_qwen_smoke.py). Ele não é
-fonte de número publicado; o `manifest.json` gerado pelo CLI é.
+## O que só o humano faz
 
-## Abrir no molab
+1. Abra o notebook no molab:
+
+   ```text
+   https://molab.marimo.io/github/rafaelmcavalcante/bressay-htr-bench/blob/<branch>/notebooks/molab.py
+   ```
+
+   O molab aceita a URL de um `.py` ou `.ipynb` hospedado no GitHub. Não existe
+   checkout implícito do repositório no sandbox.
+
+2. Anexe a GPU **RTX Pro 6000** no botão de *specs* (o default é 4 CPU e 32 GB
+   de RAM).
+
+3. Abra **Actions → Pair with an agent** e copie a URL da sessão e o token
+   efêmero. Esses dois valores são a credencial do agente; não os cole no chat,
+   na issue ou no notebook.
+
+O repositório precisa continuar **público** para o clone no sandbox. Se ele
+voltar a ser privado, configure `GH_TOKEN` no painel **Secrets** do molab; o
+notebook usa o token só no clone e nunca o imprime.
+
+## Credencial
+
+O token de pareamento é efêmero. Guarde-o fora do repositório, no arquivo:
 
 ```text
-https://molab.marimo.io/github/rafaelmcavalcante/bressay-htr-bench/blob/<branch>/notebooks/molab_qwen_smoke.py
+~/.config/htrbench/molab-token
 ```
 
-O molab aceita a URL de um `.py` ou `.ipynb` hospedado no GitHub. Não existe
-checkout implícito do repositório no sandbox: o notebook clona a branch para
-`/tmp/bressay-htr-bench`.
+com permissão restrita:
 
-## Checklist
+```bash
+mkdir -p ~/.config/htrbench
+umask 077
+printf '%s' '<token>' > ~/.config/htrbench/molab-token
+chmod 600 ~/.config/htrbench/molab-token
+```
 
-1. Anexe a GPU RTX Pro 6000 no botão de *specs* do notebook (o default é 4 CPU
-   e 32 GB de RAM).
-2. Repositório público: o clone funciona direto. Repositório privado: adicione
-   um `GH_TOKEN` no painel **Secrets** do molab; o notebook usa
-   `https://x-access-token:$GH_TOKEN@github.com/...` e não imprime o token.
-3. Dataset: se ele já estiver no sandbox, defina `BRESSAY_INDEX` e
-   `BRESSAY_ROOT`. Se você tiver o zip, defina `BRESSAY_ARCHIVE`. Sem nada
-   disso, o notebook baixa e indexa a fonte oficial (≈13 GB).
-4. Pesos: o notebook roda `hf download <checkpoint>` antes de medir o tempo.
-   O checkpoint default é `Qwen/Qwen3-VL-8B-Instruct`; troque `CHECKPOINT` no
-   notebook para o 4B se o 8B não couber na sessão.
-5. Clique em **1. Preparar ambiente** e espere clone + `uv sync --group ml
-   --locked` + downloads.
-6. Clique em **2. Rodar smoke**. A célula mede só o comando do CLI, com o
-   modelo e o dataset já em cache.
+`~/.config/htrbench/` fica fora do git. A pasta `.secrets/` também está no
+`.gitignore` para quem preferir guardar a credencial dentro do checkout, mas a
+localização recomendada é `~/.config/htrbench/`. O token aparece nos comandos
+apenas como `--token-file <path>`: o conteúdo nunca é lido, impresso ou
+versionado.
+
+## Fluxo do agente
+
+Com URL e token em mãos:
+
+```bash
+marimo pair list --url <url> --token-file ~/.config/htrbench/molab-token
+```
+
+1. Abra o notebook único pela URL da sessão (o `notebook_id` vem do
+   `pair list`).
+2. Rode a célula **1. Preparar ambiente** com os parâmetros default: clone da
+   branch `main`, `uv sync --group ml --locked`, dataset se ausente e download
+   do checkpoint `Qwen/Qwen3-VL-8B-Instruct`. O setup mede e reporta
+   separadamente `clone_seconds`, `deps_seconds`, `dataset_seconds`,
+   `weights_seconds` e o total, em `results/<run_id>/setup.log`.
+3. Rode a célula **2. Rodar**. O default é o smoke de 20 linhas do Qwen na GPU:
+   `benchmark --model qwen --level lines --samples 20 ...`. O processo começa
+   em segundo plano com `start_new_session=True` e devolve o controle na hora.
+   Qualquer subcomando do CLI pode ser usado mudando `command` e `arguments`;
+   os placeholders `{run_id}` e `{repo}` são substituídos sem editar o arquivo.
+4. Acompanhe a célula **Status** (atualização automática): estado
+   (`not started`/`running`/`finished`/`failed`), tempo decorrido, fim do log e
+   erros. O exit code é gravado em `results/<run_id>/run.exit` quando o
+   processo termina.
+5. Traga os artefatos para o checkout versionado:
+
+   ```bash
+   uv run htrbench collect \
+     --url <url> \
+     --token-file ~/.config/htrbench/molab-token \
+     --run-id <run_id>
+   ```
+
+   O coletor executa `marimo pair execute` no kernel pareado, recebe
+   `manifest.json`, `predictions.parquet` e `run.log` em base64, valida o
+   sha256 de cada um e só então escreve em `results/<run_id>/`. Se qualquer
+   checksum divergir, o comando falha e não deixa arquivo parcial.
+
+## Métricas
+
+As métricas são calculadas localmente a partir do parquet coletado:
+
+```bash
+uv run htrbench metrics --predictions results/<run_id>/predictions.parquet \
+  --output results/<run_id>
+```
+
+O notebook não calcula CER, WER, EM nem custo; ele só roda o CLI.
 
 ## O que não persiste
 
 - O notebook é o único arquivo sincronizado; `src/`, `configs/`, `Makefile` e
   `uv.lock` vêm do clone feito pelo notebook.
-- Dataset e pesos não são versionados. O armazenamento persistente do molab é
-  limitado; baixe de novo a cada sessão ou use o HF Hub/Drive.
-- A sessão dura até 12 h e é desligada após 90 min ociosa. Copie o
-  `manifest.json`, o `smoke.log` e o `predictions.parquet` para fora do sandbox
-  (ou para o HF Hub) antes de encerrar.
+- Dataset e pesos não são versionados: continuam vindo da fonte oficial, do HF
+  Hub ou do Drive. O gatilho de decidir por um espelho privado é o tempo de
+  setup medido em `setup.log`.
+- A sessão dura até 12 h e é desligada após 90 min ociosa. Rode o coletor
+  antes de encerrar; os arquivos versionados ficam em `results/<run_id>/`.
 
 ## Dependências e ambiente
 
@@ -55,5 +120,3 @@ checkout implícito do repositório no sandbox: o notebook clona a branch para
 - O `make data` usa a URL oficial do Google Drive. O adapter de download fica
   em `src/htrbench/dataset.py`; se o `gdown` mudar a API outra vez, o teste
   `TestDriveDownload` em `tests/test_dataset.py` deve falhar antes do smoke.
-- O notebook é um entry point de verificação, não um notebook de análise
-  (ADR 0012). Números publicados continuam vindo dos artefatos do CLI.
