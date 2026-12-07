@@ -1,7 +1,33 @@
 {
+  "artifacts": {
+    "manifest": "manifest.json",
+    "samples": "/home/rafael/Documents/tcc/bressay-htr-bench/results/zero-shot/samples.jsonl",
+    "summary": "summary.csv"
+  },
   "bootstrap": "cluster_page",
   "command": "evaluate",
+  "commit": "5a10d262346adf4d9d0a149686d02b45b9983eb6",
+  "config": {
+    "bootstrap": "cluster_page",
+    "confidence": 0.95,
+    "resamples": 2000,
+    "samples": "/home/rafael/Documents/tcc/bressay-htr-bench/results/zero-shot/samples.jsonl"
+  },
   "experiment": "zero-shot",
+  "hardware": {
+    "paddleocr": [
+      "cpu"
+    ],
+    "qwen-4b": [
+      "gpu"
+    ],
+    "qwen-8b": [
+      "gpu"
+    ],
+    "trocr": [
+      "gpu"
+    ]
+  },
   "models": {
     "paddleocr": {
       "checkpoint": "PP-OCRv6_medium_rec",
@@ -123,6 +149,7 @@
           },
           "manifest": "results/zs-paddleocr-words/manifest.json",
           "path": "results/zs-paddleocr-words",
+          "samples": 1000,
           "seed": 42
         },
         {
@@ -145,6 +172,7 @@
           },
           "manifest": "results/zs-paddleocr-lines/manifest.json",
           "path": "results/zs-paddleocr-lines",
+          "samples": 1000,
           "seed": 42
         }
       ]
@@ -319,6 +347,7 @@
           },
           "manifest": "results/zs-qwen-4b-words/manifest.json",
           "path": "results/zs-qwen-4b-words",
+          "samples": 1000,
           "seed": 42
         },
         {
@@ -345,6 +374,7 @@
           },
           "manifest": "results/zs-qwen-4b-lines/manifest.json",
           "path": "results/zs-qwen-4b-lines",
+          "samples": 1000,
           "seed": 42
         },
         {
@@ -371,6 +401,7 @@
           },
           "manifest": "results/zs-qwen-4b-paragraphs/manifest.json",
           "path": "results/zs-qwen-4b-paragraphs",
+          "samples": 400,
           "seed": 42
         }
       ]
@@ -545,6 +576,7 @@
           },
           "manifest": "results/zs-qwen-8b-words/manifest.json",
           "path": "results/zs-qwen-8b-words",
+          "samples": 1000,
           "seed": 42
         },
         {
@@ -571,6 +603,7 @@
           },
           "manifest": "results/zs-qwen-8b-lines/manifest.json",
           "path": "results/zs-qwen-8b-lines",
+          "samples": 1000,
           "seed": 42
         },
         {
@@ -597,6 +630,7 @@
           },
           "manifest": "results/zs-qwen-8b-paragraphs/manifest.json",
           "path": "results/zs-qwen-8b-paragraphs",
+          "samples": 400,
           "seed": 42
         }
       ]
@@ -722,6 +756,7 @@
           },
           "manifest": "results/zs-trocr-words/manifest.json",
           "path": "results/zs-trocr-words",
+          "samples": 1000,
           "seed": 42
         },
         {
@@ -745,6 +780,7 @@
           },
           "manifest": "results/zs-trocr-lines/manifest.json",
           "path": "results/zs-trocr-lines",
+          "samples": 1000,
           "seed": 42
         }
       ]
