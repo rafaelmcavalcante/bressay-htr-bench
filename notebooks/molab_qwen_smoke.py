@@ -34,11 +34,11 @@ def intro(mo):
     ## Antes de rodar
 
     1. Anexe a GPU RTX Pro 6000 no botão de *specs* do notebook.
-    2. Se o repositório continuar privado, adicione um `GH_TOKEN` no painel
-       **Secrets** do molab (não cole o token no código).
+    2. O repositório está público; se ele voltar a ser privado, adicione um
+       `GH_TOKEN` no painel **Secrets** do molab (não cole o token no código).
     3. Opcional: defina `BRESSAY_INDEX` e `BRESSAY_ROOT` se o dataset já
-       estiver no sandbox; senão o setup tenta baixar o dataset oficial
-       (≈13 GB).
+       estiver no sandbox, ou `BRESSAY_ARCHIVE` se você tiver o zip; senão o
+       setup tenta baixar o dataset oficial (≈13 GB).
     4. Clique em **1. Preparar ambiente** e espere. Depois clique em
        **2. Rodar smoke**.
 

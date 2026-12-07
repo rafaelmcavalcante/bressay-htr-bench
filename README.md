@@ -26,6 +26,10 @@ make install   # cria o ambiente com uv
 make check     # lint, formatação, tipos e testes
 ```
 
+Para rodar na GPU do molab, veja [`docs/molab.md`](docs/molab.md). O molab
+sincroniza apenas o arquivo do notebook, então o entry point
+`notebooks/molab_qwen_smoke.py` clona o repositório e prepara o ambiente.
+
 ## Estrutura planejada
 
 ```
