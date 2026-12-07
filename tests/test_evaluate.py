@@ -1,0 +1,960 @@
+"""Black-box tests for the zero-shot evaluation (issue #12).
+
+Three layers are exercised:
+
+- The ``htrbench.evaluate`` public seam (``EvaluateError``, ``EvaluateResult``,
+  ``REQUIRED_MODELS``, ``APPLICABLE_LEVELS``, ``evaluate``) against small
+  synthetic fixtures built at runtime in ``tmp_path``: a samples JSONL with
+  words/lines/paragraphs ids and run directories (``predictions.parquet`` +
+  ``manifest.json``) for the four models (paddle/trocr without paragraphs,
+  qwen with them).
+- The ``htrbench evaluate`` CLI subcommand, run as ``python -m htrbench`` with
+  the same subprocess harness as ``test_cli.py``.
+- The benchmark ``--sample-file`` / ``samples_file`` support and the
+  provenance helper ``htrbench.provenance.current_commit``, tested through the
+  injected-transcriber paths of the three benchmark modules.
+
+The evaluation only needs ``htrbench.metrics`` (score, cluster_bootstrap_ci,
+paired_bootstrap); the tests recompute expected aggregates with those public
+functions instead of reimplementing formulas.
+"""
+
+import csv
+import json
+import math
+import re
+from collections.abc import Sequence
+from pathlib import Path
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pytest
+from test_cli import run_module
+from test_paddle import FakeTranscriber, build_index, write_cost_config
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+CHECKPOINTS = {
+    "paddleocr": "PP-OCRv6_medium_rec",
+    "trocr": "microsoft/trocr-large-handwritten",
+    "qwen-4b": "Qwen/Qwen3-VL-4B-Instruct",
+    "qwen-8b": "Qwen/Qwen3-VL-8B-Instruct",
+}
+
+MODEL_LEVELS = {
+    "paddleocr": ("words", "lines"),
+    "trocr": ("words", "lines"),
+    "qwen-4b": ("words", "lines", "paragraphs"),
+    "qwen-8b": ("words", "lines", "paragraphs"),
+}
+
+SAMPLE_COUNTS = {"words": 3, "lines": 3, "paragraphs": 2}
+TOTAL_SAMPLES = sum(SAMPLE_COUNTS.values())
+LEVEL_ORDER = ("words", "lines", "paragraphs")
+MODEL_ORDER = ("paddleocr", "trocr", "qwen-4b", "qwen-8b")
+
+METRIC_KEYS = ("em", "em80", "cer", "wer", "levenshtein", "similarity")
+
+SUMMARY_HEADER = (
+    "model,level,samples,em,em_ci_low,em_ci_high,em80,em80_ci_low,em80_ci_high,"
+    "cer,cer_ci_low,cer_ci_high,wer,wer_ci_low,wer_ci_high,"
+    "levenshtein,levenshtein_ci_low,levenshtein_ci_high,"
+    "similarity,similarity_ci_low,similarity_ci_high"
+)
+
+PREDICTION_SCHEMA = pa.schema(
+    [
+        ("sample_id", pa.string()),
+        ("page", pa.string()),
+        ("level", pa.string()),
+        ("split", pa.string()),
+        ("reference", pa.string()),
+        ("prediction", pa.string()),
+    ]
+)
+
+# The paddleocr lines run carries one imperfect prediction so the aggregate is
+# not trivially 1.0 everywhere.
+IMPERFECT_SAMPLE = "lines-002"
+IMPERFECT_PREDICTION = "texto de referência lines-002 extra"
+
+
+# ---------------------------------------------------------------------------
+# Synthetic fixtures: samples JSONL and run directories
+# ---------------------------------------------------------------------------
+
+
+def write_samples_jsonl(tmp_path: Path) -> tuple[Path, list[dict]]:
+    """Write the synthetic main sample set; return (path, entries)."""
+    entries: list[dict] = []
+    for level in LEVEL_ORDER:
+        for i in range(1, SAMPLE_COUNTS[level] + 1):
+            sample_id = f"{level}-{i:03d}"
+            entries.append(
+                {
+                    "sample_id": sample_id,
+                    "level": level,
+                    "page": f"page{(i - 1) // 2 + 1:02d}",
+                    "split": "test",
+                    "text": f"texto de referência {sample_id}",
+                }
+            )
+    path = tmp_path / "main-samples.jsonl"
+    path.write_text("\n".join(json.dumps(entry) for entry in entries) + "\n", encoding="utf-8")
+    return path, entries
+
+
+def write_run_dir(
+    path: Path,
+    model: str,
+    level: str,
+    entries: Sequence[dict],
+    *,
+    checkpoint: str | None = None,
+    prediction_for: dict[str, str] | None = None,
+    manifest_overrides: dict | None = None,
+    drop_fields: Sequence[str] = (),
+) -> Path:
+    """Write one run directory (predictions.parquet + manifest.json)."""
+    path.mkdir(parents=True, exist_ok=True)
+    rows = [
+        {
+            "sample_id": entry["sample_id"],
+            "page": entry["page"],
+            "level": entry["level"],
+            "split": entry["split"],
+            "reference": entry["text"],
+            "prediction": (prediction_for or {}).get(entry["sample_id"], entry["text"]),
+        }
+        for entry in entries
+    ]
+    pq.write_table(
+        pa.Table.from_pylist(rows, schema=PREDICTION_SCHEMA), path / "predictions.parquet"
+    )
+
+    manifest: dict = {
+        "model": model,
+        "checkpoint": checkpoint if checkpoint is not None else CHECKPOINTS[model],
+        "level": level,
+        "split": "test",
+        "seed": 42,
+        "commit": "f" * 40,
+        "config": {
+            "cost_config": "configs/custo.yaml",
+            "checkpoint": checkpoint if checkpoint is not None else CHECKPOINTS[model],
+            "level": level,
+            "split": "test",
+            "seed": 42,
+        },
+        "hardware": {"kind": "cpu", "name": "test-cpu", "cpu_count": 4},
+    }
+    manifest.update(manifest_overrides or {})
+    for field in drop_fields:
+        manifest.pop(field, None)
+    (path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+    return path
+
+
+def build_full_fixture(tmp_path: Path) -> tuple[Path, list[dict], dict[str, Path]]:
+    """Build the samples file plus run trees for all four models.
+
+    Returns (samples path, entries, mapping of canonical model id to its run
+    parent directory, whose subdirectories hold one run per level).
+    """
+    samples_path, entries = write_samples_jsonl(tmp_path)
+    by_level = {level: [e for e in entries if e["level"] == level] for level in SAMPLE_COUNTS}
+    runs_root = tmp_path / "runs"
+    run_paths: dict[str, Path] = {}
+    for model, levels in MODEL_LEVELS.items():
+        run_paths[model] = runs_root / model
+        for level in levels:
+            prediction_for = {}
+            if model == "paddleocr" and level == "lines":
+                prediction_for[IMPERFECT_SAMPLE] = IMPERFECT_PREDICTION
+            write_run_dir(
+                runs_root / model / level,
+                model,
+                level,
+                by_level[level],
+                prediction_for=prediction_for,
+            )
+    return samples_path, entries, run_paths
+
+
+def run_manifest(path: Path) -> dict:
+    return json.loads((path / "manifest.json").read_text(encoding="utf-8"))
+
+
+def run_rows(path: Path) -> dict[str, dict]:
+    """Return the run's parquet rows keyed by sample_id."""
+    table = pq.read_table(path / "predictions.parquet")
+    return {row["sample_id"]: row for row in table.to_pylist()}
+
+
+def read_summary(path: Path) -> tuple[list[str], list[list[str]]]:
+    reader = list(csv.reader(path.read_text(encoding="utf-8").splitlines()))
+    return reader[0], reader[1:]
+
+
+def is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+# ---------------------------------------------------------------------------
+# 1. Public seam constants
+# ---------------------------------------------------------------------------
+
+
+class TestSeamConstants:
+    def test_required_models_maps_the_four_canonical_ids_to_their_checkpoints(self) -> None:
+        from htrbench.evaluate import REQUIRED_MODELS
+
+        assert REQUIRED_MODELS == CHECKPOINTS
+
+    def test_applicable_levels_matches_model_granularity(self) -> None:
+        from htrbench.evaluate import APPLICABLE_LEVELS
+
+        assert APPLICABLE_LEVELS == MODEL_LEVELS
+
+    def test_evaluate_error_is_an_exception(self) -> None:
+        from htrbench.evaluate import EvaluateError
+
+        assert issubclass(EvaluateError, Exception)
+
+
+# ---------------------------------------------------------------------------
+# 2. Successful aggregation of four complete model result sets
+# ---------------------------------------------------------------------------
+
+
+class TestEvaluateSuccess:
+    def test_result_fields_and_output_files(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import EvaluateResult, evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+        output = tmp_path / "eval-out"
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            output,
+        )
+
+        assert isinstance(result, EvaluateResult)
+        assert result.models == 4
+        assert result.samples == TOTAL_SAMPLES
+        assert Path(result.output) == output
+        assert Path(result.summary) == output / "summary.csv"
+        assert (output / "manifest.json").exists()
+        assert (output / "summary.csv").exists()
+
+    def test_aggregate_manifest_records_provenance_and_sample_set(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["command"] == "evaluate"
+        assert manifest["experiment"] == "zero-shot"
+        assert manifest["seed"] == 42
+        assert manifest["resamples"] == 2000
+        assert manifest["bootstrap"] == "cluster_page"
+        assert manifest["samples"]["count"] == TOTAL_SAMPLES
+        assert manifest["samples"]["levels"] == SAMPLE_COUNTS
+        assert "main-samples.jsonl" in manifest["samples"]["path"]
+
+    def test_aggregate_manifest_models_carry_source_manifest_provenance(
+        self, tmp_path: Path
+    ) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        assert set(manifest["models"]) == set(CHECKPOINTS)
+        paddle = manifest["models"]["paddleocr"]
+        assert paddle["checkpoint"] == CHECKPOINTS["paddleocr"]
+        run_entry = paddle["runs"][0]
+        for key in ("path", "manifest", "commit", "seed", "config", "hardware"):
+            assert key in run_entry, f"run entry must carry {key!r} from the source manifest"
+        assert run_entry["commit"] == "f" * 40
+        assert run_entry["seed"] == 42
+        assert run_entry["config"]["cost_config"] == "configs/custo.yaml"
+        assert run_entry["hardware"]["kind"] == "cpu"
+
+    def test_aggregate_levels_have_all_six_metrics_with_ci_and_na_for_unsupported(
+        self, tmp_path: Path
+    ) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        for model, levels in MODEL_LEVELS.items():
+            model_entry = manifest["models"][model]
+            for level in levels:
+                level_entry = model_entry["levels"][level]
+                assert level_entry["samples"] == SAMPLE_COUNTS[level]
+                assert set(level_entry["metrics"]) == set(METRIC_KEYS)
+                for metric in METRIC_KEYS:
+                    block = level_entry["metrics"][metric]
+                    assert is_number(block["estimate"])
+                    assert len(block["ci95"]) == 2
+                    assert all(is_number(bound) for bound in block["ci95"])
+                    assert (
+                        block["ci95"][0] <= block["estimate"] <= block["ci95"][1]
+                        or block["ci95"][0] == block["ci95"][1]
+                    ), f"{model}/{level}/{metric}: CI must bracket the estimate or degenerate"
+            for level in ("paragraphs",):
+                if level not in levels:
+                    assert model_entry["levels"][level] == "N/A", (
+                        f"{model} must report the literal 'N/A' for {level}, never 0"
+                    )
+
+    def test_metrics_are_recomputed_from_reference_and_prediction(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+        from htrbench.metrics import cluster_bootstrap_ci, score
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+        seed, resamples = 42, 2000
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+            seed=seed,
+            resamples=resamples,
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+
+        trocr_rows = run_rows(run_paths["trocr"] / "lines")
+        trocr_lines = manifest["models"]["trocr"]["levels"]["lines"]
+        em_values = [score(row["reference"], row["prediction"]).em for row in trocr_rows.values()]
+        pages = [row["page"] for row in trocr_rows.values()]
+        assert trocr_lines["metrics"]["em"]["estimate"] == pytest.approx(
+            sum(em_values) / len(em_values)
+        )
+        low, high = cluster_bootstrap_ci(
+            em_values, pages, seed=seed, resamples=resamples, confidence=0.95
+        )
+        assert trocr_lines["metrics"]["em"]["ci95"] == pytest.approx([low, high])
+
+        paddle_rows = run_rows(run_paths["paddleocr"] / "lines")
+        paddle_lines = manifest["models"]["paddleocr"]["levels"]["lines"]
+        paddle_em = [score(row["reference"], row["prediction"]).em for row in paddle_rows.values()]
+        assert paddle_lines["metrics"]["em"]["estimate"] == pytest.approx(
+            sum(paddle_em) / len(paddle_em)
+        )
+        assert paddle_lines["metrics"]["em"]["estimate"] < 1.0, (
+            "the imperfect prediction must lower the aggregate EM"
+        )
+
+    def test_paired_comparisons_cover_every_comparable_pair(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+        from htrbench.metrics import paired_bootstrap, score
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+        seed, resamples = 42, 2000
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+            seed=seed,
+            resamples=resamples,
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        paired = manifest["paired"]
+        found = {(entry["level"], frozenset((entry["a"], entry["b"]))) for entry in paired}
+        expected: set[tuple[str, frozenset[str]]] = set()
+        for level in LEVEL_ORDER:
+            applicable = [model for model in MODEL_ORDER if level in MODEL_LEVELS[model]]
+            for i, a in enumerate(applicable):
+                for b in applicable[i + 1 :]:
+                    expected.add((level, frozenset((a, b))))
+        assert found == expected, "every applicable model pair needs a paired test per level"
+
+        for entry in paired:
+            assert entry["metric"] == "em"
+            assert entry["samples"] == SAMPLE_COUNTS[entry["level"]]
+            assert is_number(entry["estimate"])
+            assert len(entry["ci95"]) == 2
+            assert all(is_number(bound) for bound in entry["ci95"])
+            assert is_number(entry["p_value"])
+            assert isinstance(entry["indistinguishable"], bool)
+
+        comparison = next(
+            entry
+            for entry in paired
+            if entry["level"] == "lines" and {entry["a"], entry["b"]} == {"paddleocr", "trocr"}
+        )
+        rows_a = run_rows(run_paths[comparison["a"]] / "lines")
+        rows_b = run_rows(run_paths[comparison["b"]] / "lines")
+        differences = [
+            score(rows_b[sample_id]["reference"], rows_b[sample_id]["prediction"]).em
+            - score(rows_a[sample_id]["reference"], rows_a[sample_id]["prediction"]).em
+            for sample_id in rows_a
+        ]
+        expected_result = paired_bootstrap(differences, seed=seed, resamples=resamples)
+        assert comparison["estimate"] == pytest.approx(expected_result.estimate)
+        assert comparison["ci95"] == pytest.approx(
+            [expected_result.ci_low, expected_result.ci_high]
+        )
+        assert comparison["p_value"] == pytest.approx(expected_result.p_value)
+        assert comparison["indistinguishable"] == expected_result.indistinguishable
+
+
+# ---------------------------------------------------------------------------
+# 3. summary.csv
+# ---------------------------------------------------------------------------
+
+
+class TestSummaryCsv:
+    def test_header_and_one_row_per_model_and_level_in_order(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        header, rows = read_summary(result.summary)
+        assert header == SUMMARY_HEADER.split(","), (
+            "the summary header must be exactly the agreed column list"
+        )
+        assert [(row[0], row[1]) for row in rows] == [
+            (model, level) for model in MODEL_ORDER for level in LEVEL_ORDER
+        ]
+
+    def test_na_cells_are_literal_na_and_never_zero(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        _, rows = read_summary(result.summary)
+        by_key = {(row[0], row[1]): row for row in rows}
+        for model in ("paddleocr", "trocr"):
+            row = by_key[(model, "paragraphs")]
+            assert all(cell == "N/A" for cell in row[2:]), (
+                f"{model} paragraphs cells must be exactly 'N/A', got {row!r}"
+            )
+            assert "0" not in row, "N/A cells must never be rendered as zero"
+
+    def test_numeric_cells_match_the_aggregated_metrics(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        _, rows = read_summary(result.summary)
+        by_key = {(row[0], row[1]): row for row in rows}
+
+        trocr_words = by_key[("trocr", "words")]
+        assert trocr_words[2] == str(SAMPLE_COUNTS["words"])
+        assert float(trocr_words[3]) == 1.0, "trocr words predictions are exact matches"
+        for cell in trocr_words[3:5]:
+            assert is_number(float(cell))
+
+        paddle_lines = by_key[("paddleocr", "lines")]
+        assert float(paddle_lines[3]) == pytest.approx(2.0 / 3.0), (
+            "one imperfect prediction among three must give EM 2/3"
+        )
+        for index in (3, 6, 9, 12, 15, 18):
+            assert is_number(float(paddle_lines[index])), (
+                "every metric estimate cell must be a number"
+            )
+            assert is_number(float(paddle_lines[index + 1]))
+            assert is_number(float(paddle_lines[index + 2]))
+
+
+# ---------------------------------------------------------------------------
+# 4. Validation errors
+# ---------------------------------------------------------------------------
+
+
+class TestMissingModel:
+    @pytest.mark.parametrize("model", MODEL_ORDER)
+    def test_missing_canonical_model_raises_naming_it(self, tmp_path: Path, model: str) -> None:
+        from htrbench.evaluate import EvaluateError, evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+        runs = {m: [path] for m, path in run_paths.items() if m != model}
+
+        with pytest.raises(EvaluateError) as excinfo:
+            evaluate(runs, samples_path, tmp_path / "eval-out", resamples=10)
+
+        assert model in str(excinfo.value)
+
+
+class TestCoverageHole:
+    def test_missing_sample_in_a_model_level_raises_naming_model_level_and_count(
+        self, tmp_path: Path
+    ) -> None:
+        from htrbench.evaluate import EvaluateError, evaluate
+
+        samples_path, entries, run_paths = build_full_fixture(tmp_path)
+        words = [entry for entry in entries if entry["level"] == "words"]
+        write_run_dir(
+            run_paths["paddleocr"] / "words",
+            "paddleocr",
+            "words",
+            words[:-1],
+        )
+
+        with pytest.raises(EvaluateError) as excinfo:
+            evaluate(
+                {model: [path] for model, path in run_paths.items()},
+                samples_path,
+                tmp_path / "eval-out",
+                resamples=10,
+            )
+
+        message = str(excinfo.value)
+        assert "paddleocr" in message
+        assert "words" in message
+        assert "1" in message, "the error must report the number of missing samples"
+
+    def test_extra_sample_in_a_model_level_raises(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import EvaluateError, evaluate
+
+        samples_path, entries, run_paths = build_full_fixture(tmp_path)
+        words = [entry for entry in entries if entry["level"] == "words"]
+        extra = dict(words[0], sample_id="words-999", text="texto extra")
+        write_run_dir(
+            run_paths["paddleocr"] / "words",
+            "paddleocr",
+            "words",
+            [*words, extra],
+        )
+
+        with pytest.raises(EvaluateError) as excinfo:
+            evaluate(
+                {model: [path] for model, path in run_paths.items()},
+                samples_path,
+                tmp_path / "eval-out",
+                resamples=10,
+            )
+
+        message = str(excinfo.value)
+        assert "paddleocr" in message
+        assert "words" in message
+
+
+class TestDuplicateSampleId:
+    def test_duplicate_sample_id_across_a_models_runs_raises(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import EvaluateError, evaluate
+
+        samples_path, entries, run_paths = build_full_fixture(tmp_path)
+        words = [entry for entry in entries if entry["level"] == "words"]
+        repeated = write_run_dir(
+            tmp_path / "runs" / "paddleocr-words-repeat",
+            "paddleocr",
+            "words",
+            words,
+        )
+
+        with pytest.raises(EvaluateError) as excinfo:
+            evaluate(
+                {"paddleocr": [run_paths["paddleocr"], repeated]}
+                | {model: [path] for model, path in run_paths.items() if model != "paddleocr"},
+                samples_path,
+                tmp_path / "eval-out",
+                resamples=10,
+            )
+
+        assert "duplicate" in str(excinfo.value).lower()
+
+
+class TestSourceManifestFields:
+    @pytest.mark.parametrize("field", ("commit", "seed", "config", "hardware"))
+    def test_missing_or_empty_source_manifest_field_raises_naming_field_and_file(
+        self, tmp_path: Path, field: str
+    ) -> None:
+        from htrbench.evaluate import EvaluateError, evaluate
+
+        samples_path, entries, run_paths = build_full_fixture(tmp_path)
+        words = [entry for entry in entries if entry["level"] == "words"]
+        write_run_dir(
+            run_paths["qwen-4b"] / "words",
+            "qwen-4b",
+            "words",
+            words,
+            drop_fields=(field,),
+        )
+
+        with pytest.raises(EvaluateError) as excinfo:
+            evaluate(
+                {model: [path] for model, path in run_paths.items()},
+                samples_path,
+                tmp_path / "eval-out",
+                resamples=10,
+            )
+
+        message = str(excinfo.value)
+        assert field in message, "the error must name the offending field"
+        assert "manifest.json" in message, "the error must name the offending file"
+
+
+class TestCheckpointMismatch:
+    def test_run_with_wrong_checkpoint_raises(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import EvaluateError, evaluate
+
+        samples_path, entries, run_paths = build_full_fixture(tmp_path)
+        words = [entry for entry in entries if entry["level"] == "words"]
+        write_run_dir(
+            run_paths["qwen-4b"] / "words",
+            "qwen-4b",
+            "words",
+            words,
+            checkpoint=CHECKPOINTS["qwen-8b"],
+        )
+
+        with pytest.raises(EvaluateError) as excinfo:
+            evaluate(
+                {model: [path] for model, path in run_paths.items()},
+                samples_path,
+                tmp_path / "eval-out",
+                resamples=10,
+            )
+
+        assert CHECKPOINTS["qwen-4b"] in str(excinfo.value)
+
+
+# ---------------------------------------------------------------------------
+# 5. CLI: htrbench evaluate
+# ---------------------------------------------------------------------------
+
+
+class TestCliEvaluate:
+    def test_help_lists_evaluate(self) -> None:
+        result = run_module("--help")
+
+        assert result.returncode == 0, result.stderr
+        assert "evaluate" in result.stdout
+
+    def test_full_evaluation_exits_zero_and_prints_model_and_sample_counts(
+        self, tmp_path: Path
+    ) -> None:
+        from htrbench.evaluate import evaluate as _evaluate  # noqa: F401
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+        output = tmp_path / "eval-out"
+
+        result = run_module(
+            "evaluate",
+            "--samples",
+            str(samples_path),
+            "--output",
+            str(output),
+            "--run",
+            f"paddleocr={run_paths['paddleocr']}",
+            "--run",
+            f"trocr={run_paths['trocr']}",
+            "--run",
+            f"qwen-4b={run_paths['qwen-4b']}",
+            "--run",
+            f"qwen-8b={run_paths['qwen-8b']}",
+        )
+
+        assert result.returncode == 0, result.stderr
+        combined = result.stdout + result.stderr
+        assert "Traceback" not in combined
+        assert re.search(r"\b4\b", result.stdout), "the summary must print the model count"
+        assert re.search(r"\b8\b", result.stdout), "the summary must print the sample count"
+        assert (output / "manifest.json").exists()
+        assert (output / "summary.csv").exists()
+
+    def test_missing_model_exits_one_naming_it_without_traceback(self, tmp_path: Path) -> None:
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = run_module(
+            "evaluate",
+            "--samples",
+            str(samples_path),
+            "--output",
+            str(tmp_path / "eval-out"),
+            "--run",
+            f"paddleocr={run_paths['paddleocr']}",
+            "--run",
+            f"trocr={run_paths['trocr']}",
+            "--run",
+            f"qwen-4b={run_paths['qwen-4b']}",
+        )
+
+        assert result.returncode == 1
+        assert "qwen-8b" in result.stderr
+        assert "Traceback" not in result.stdout + result.stderr
+
+    def test_invalid_run_syntax_exits_non_zero_naming_run_without_traceback(
+        self, tmp_path: Path
+    ) -> None:
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = run_module(
+            "evaluate",
+            "--samples",
+            str(samples_path),
+            "--output",
+            str(tmp_path / "eval-out"),
+            "--run",
+            f"paddleocr={run_paths['paddleocr']}",
+            "--run",
+            str(run_paths["trocr"]),
+        )
+
+        assert result.returncode != 0
+        combined = result.stdout + result.stderr
+        assert "--run" in combined, "the error must name the offending option"
+        assert "Traceback" not in combined
+
+
+# ---------------------------------------------------------------------------
+# 6. Benchmark --sample-file / samples_file support
+# ---------------------------------------------------------------------------
+
+
+def write_sample_file(path: Path, entries: Sequence[dict], indices: Sequence[int]) -> list[dict]:
+    chosen = [entries[index] for index in indices]
+    path.write_text("\n".join(json.dumps(entry) for entry in chosen) + "\n", encoding="utf-8")
+    return chosen
+
+
+class TestPaddleSampleFile:
+    def test_samples_file_selects_file_entries_in_order_and_ignores_samples(
+        self, tmp_path: Path
+    ) -> None:
+        from htrbench.paddle import run_benchmark
+
+        index, root, entries = build_index(tmp_path, n=30, extras=True)
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+        chosen = write_sample_file(tmp_path / "picked.jsonl", entries, (5, 1, 9, 3, 7, 31))
+        assert chosen[-1]["split"] == "training", (
+            "the fixture must include a non-matching split entry to prove filtering"
+        )
+
+        result = run_benchmark(
+            index,
+            root,
+            tmp_path / "out",
+            level="lines",
+            samples=20,
+            seed=42,
+            device="cpu",
+            cost_config=cost_path,
+            transcriber=FakeTranscriber(),
+            samples_file=tmp_path / "picked.jsonl",
+        )
+
+        assert result.images == 5, "--samples must be ignored in favor of the sample file"
+        table = pq.read_table(tmp_path / "out" / "predictions.parquet")
+        ids = table.column("sample_id").to_pylist()
+        assert ids == [entry["sample_id"] for entry in chosen if entry["split"] == "test"]
+
+        manifest = run_manifest(tmp_path / "out")
+        assert str(manifest["config"]["sample_file"]) == str(tmp_path / "picked.jsonl")
+
+    def test_sample_file_without_matching_entries_raises_benchmark_error(
+        self, tmp_path: Path
+    ) -> None:
+        from htrbench.paddle import BenchmarkError, run_benchmark
+
+        index, root, entries = build_index(tmp_path, n=5)
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+        chosen = [entry for entry in entries if entry["level"] == "words"]
+        sample_file = tmp_path / "wrong-level.jsonl"
+        sample_file.write_text(
+            "\n".join(json.dumps(entry) for entry in chosen) + "\n", encoding="utf-8"
+        )
+
+        with pytest.raises(BenchmarkError) as excinfo:
+            run_benchmark(
+                index,
+                root,
+                tmp_path / "out",
+                level="lines",
+                samples=5,
+                seed=42,
+                device="cpu",
+                cost_config=cost_path,
+                transcriber=FakeTranscriber(),
+                samples_file=sample_file,
+            )
+
+        assert "picked" in str(excinfo.value) or "sample file" in str(excinfo.value).lower()
+
+
+class TestTrocrSampleFile:
+    def test_samples_file_selects_file_entries_in_order_and_records_it_in_config(
+        self, tmp_path: Path
+    ) -> None:
+        from htrbench.trocr import run_benchmark
+
+        index, root, entries = build_index(tmp_path, n=10)
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+        chosen = write_sample_file(tmp_path / "picked.jsonl", entries, (7, 2, 4))
+
+        run_benchmark(
+            index,
+            root,
+            tmp_path / "out",
+            level="lines",
+            samples=20,
+            seed=42,
+            device="cpu",
+            cost_config=cost_path,
+            transcriber=FakeTranscriber(),
+            samples_file=tmp_path / "picked.jsonl",
+        )
+
+        ids = (
+            pq.read_table(tmp_path / "out" / "predictions.parquet").column("sample_id").to_pylist()
+        )
+        assert ids == [entry["sample_id"] for entry in chosen]
+        manifest = run_manifest(tmp_path / "out")
+        assert str(manifest["config"]["sample_file"]) == str(tmp_path / "picked.jsonl")
+
+
+class TestQwenSampleFile:
+    def test_samples_file_selects_file_entries_in_order_and_records_it_in_config(
+        self, tmp_path: Path
+    ) -> None:
+        from htrbench.qwen import run_benchmark
+
+        index, root, entries = build_index(tmp_path, n=10)
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+        chosen = write_sample_file(tmp_path / "picked.jsonl", entries, (4, 0, 8))
+
+        run_benchmark(
+            index,
+            root,
+            tmp_path / "out",
+            level="lines",
+            samples=20,
+            seed=42,
+            device="cpu",
+            allow_cpu=True,
+            cost_config=cost_path,
+            transcriber=FakeTranscriber(),
+            samples_file=tmp_path / "picked.jsonl",
+        )
+
+        ids = (
+            pq.read_table(tmp_path / "out" / "predictions.parquet").column("sample_id").to_pylist()
+        )
+        assert ids == [entry["sample_id"] for entry in chosen]
+        manifest = run_manifest(tmp_path / "out")
+        assert str(manifest["config"]["sample_file"]) == str(tmp_path / "picked.jsonl")
+
+
+# ---------------------------------------------------------------------------
+# 7. Provenance: current_commit and manifest provenance
+# ---------------------------------------------------------------------------
+
+
+class TestProvenance:
+    def test_current_commit_returns_a_40_hex_sha_inside_this_repo(self) -> None:
+        from htrbench.provenance import current_commit
+
+        commit = current_commit()
+
+        assert isinstance(commit, str)
+        assert re.fullmatch(r"[0-9a-f]{40}", commit), (
+            f"current_commit must return the 40-char HEAD sha, got {commit!r}"
+        )
+
+    def test_benchmark_manifests_record_commit_and_config(self, tmp_path: Path) -> None:
+        import htrbench.paddle as paddle_module
+        import htrbench.qwen as qwen_module
+        import htrbench.trocr as trocr_module
+        from htrbench.provenance import current_commit
+
+        index, root, _ = build_index(tmp_path, n=3)
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+
+        paddle_module.run_benchmark(
+            index,
+            root,
+            tmp_path / "out-paddle",
+            level="lines",
+            samples=3,
+            seed=42,
+            device="cpu",
+            cost_config=cost_path,
+            transcriber=FakeTranscriber(),
+        )
+        trocr_module.run_benchmark(
+            index,
+            root,
+            tmp_path / "out-trocr",
+            level="lines",
+            samples=3,
+            seed=42,
+            device="cpu",
+            cost_config=cost_path,
+            transcriber=FakeTranscriber(),
+        )
+        qwen_module.run_benchmark(
+            index,
+            root,
+            tmp_path / "out-qwen",
+            level="lines",
+            samples=3,
+            seed=42,
+            device="cpu",
+            allow_cpu=True,
+            cost_config=cost_path,
+            transcriber=FakeTranscriber(),
+        )
+
+        for name, checkpoint in (
+            ("out-paddle", paddle_module._REC_CHECKPOINT),
+            ("out-trocr", trocr_module.TROCR_CHECKPOINT),
+            ("out-qwen", qwen_module.QWEN_CHECKPOINT),
+        ):
+            manifest = run_manifest(tmp_path / name)
+            assert manifest["commit"] == current_commit(), (
+                f"{name} manifest must record the current commit"
+            )
+            config = manifest["config"]
+            assert isinstance(config, dict) and config, "config must be a non-empty dict"
+            assert str(config["cost_config"]) == str(cost_path), (
+                "config must record the cost config argument as given"
+            )
+            assert str(config["checkpoint"]) == checkpoint
+            assert config["level"] == "lines"
+            assert config["split"] == "test"
+            assert config["seed"] == 42
