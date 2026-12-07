@@ -8,15 +8,17 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import cast
 
+from htrbench import trocr
 from htrbench.config import ConfigError, load_config
 from htrbench.cost import CostError, run_cost
 from htrbench.dataset import DatasetError, compute_stats, fetch
 from htrbench.metrics import MetricsError, run_metrics
-from htrbench.paddle import BenchmarkError, run_benchmark
+from htrbench.paddle import BenchmarkError, BenchmarkResult, run_benchmark
 from htrbench.preprocess import VARIANTS, PreprocessError, run_preprocess, run_report
 from htrbench.sampling import SamplingError, sample
 
 _Handler = Callable[[argparse.Namespace], int]
+_PADDLE_CHECKPOINT = "PP-OCRv6_medium_rec"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -201,7 +203,13 @@ def _build_parser() -> argparse.ArgumentParser:
     preprocess_report_parser.set_defaults(func=_preprocess_report)
 
     benchmark_parser = subparsers.add_parser(
-        "benchmark", help="Run PaddleOCR predictions and write metrics artifacts."
+        "benchmark", help="Run model predictions and write metrics artifacts."
+    )
+    benchmark_parser.add_argument(
+        "--model",
+        choices=("paddleocr", "trocr"),
+        default="paddleocr",
+        help="Model family to benchmark (default: paddleocr).",
     )
     benchmark_parser.add_argument("--index", type=Path, required=True, help="JSONL index path.")
     benchmark_parser.add_argument(
@@ -236,8 +244,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     benchmark_parser.add_argument(
         "--checkpoint",
-        default="PP-OCRv6_medium_rec",
-        help="Recognizer checkpoint (default: PP-OCRv6_medium_rec).",
+        default=None,
+        help="Checkpoint override (PaddleOCR or TrOCR, depending on --model).",
     )
     benchmark_parser.add_argument(
         "--det-checkpoint",
@@ -247,7 +255,18 @@ def _build_parser() -> argparse.ArgumentParser:
     benchmark_parser.add_argument(
         "--pipeline",
         action="store_true",
-        help="Run the detector + recognizer pipeline (pages level only).",
+        help="Run the detector + recognizer pipeline (PaddleOCR pages level only).",
+    )
+    benchmark_parser.add_argument(
+        "--legacy",
+        action="store_true",
+        help="Reproduce the previous defective TrOCR config (trocr only).",
+    )
+    benchmark_parser.add_argument(
+        "--baseline",
+        type=Path,
+        default=None,
+        help="Baseline manifest.json to compare TrOCR latency against (trocr only).",
     )
     benchmark_parser.add_argument(
         "--crops-per-page",
@@ -406,25 +425,65 @@ def _preprocess_report(args: argparse.Namespace) -> int:
 
 
 def _benchmark(args: argparse.Namespace) -> int:
-    try:
-        result = run_benchmark(
-            args.index,
-            args.root,
-            args.output,
-            level=args.level,
-            samples=args.samples,
-            seed=args.seed,
-            device=args.device,
-            cost_config=args.cost_config,
-            pipeline=args.pipeline,
-            det_checkpoint=args.det_checkpoint,
-            checkpoint=args.checkpoint,
-            split=args.split,
-            crops_per_page=args.crops_per_page,
-        )
-    except BenchmarkError as exc:
-        print(f"htrbench benchmark: {exc}", file=sys.stderr)
-        return 1
+    if args.model == "paddleocr":
+        if args.legacy:
+            print(
+                "htrbench benchmark: --legacy is only valid with --model trocr",
+                file=sys.stderr,
+            )
+            return 1
+        if args.baseline is not None:
+            print(
+                "htrbench benchmark: --baseline is only valid with --model trocr",
+                file=sys.stderr,
+            )
+            return 1
+        try:
+            result: BenchmarkResult | trocr.BenchmarkResult = run_benchmark(
+                args.index,
+                args.root,
+                args.output,
+                level=args.level,
+                samples=args.samples,
+                seed=args.seed,
+                device=args.device,
+                cost_config=args.cost_config,
+                pipeline=args.pipeline,
+                det_checkpoint=args.det_checkpoint,
+                checkpoint=args.checkpoint or _PADDLE_CHECKPOINT,
+                split=args.split,
+                crops_per_page=args.crops_per_page,
+            )
+        except BenchmarkError as exc:
+            print(f"htrbench benchmark: {exc}", file=sys.stderr)
+            return 1
+    else:
+        if args.pipeline or args.det_checkpoint is not None:
+            print(
+                "htrbench benchmark: --pipeline and --det-checkpoint are only valid "
+                "with --model paddleocr",
+                file=sys.stderr,
+            )
+            return 1
+        try:
+            result = trocr.run_benchmark(
+                args.index,
+                args.root,
+                args.output,
+                level=args.level,
+                samples=args.samples,
+                seed=args.seed,
+                device=args.device,
+                cost_config=args.cost_config,
+                legacy=args.legacy,
+                baseline=args.baseline,
+                checkpoint=args.checkpoint or trocr.TROCR_CHECKPOINT,
+                split=args.split,
+                crops_per_page=args.crops_per_page,
+            )
+        except trocr.BenchmarkError as exc:
+            print(f"htrbench benchmark: {exc}", file=sys.stderr)
+            return 1
     print(
         f"htrbench benchmark: {result.images} images ({result.ok} ok, {result.errors} errors), "
         f"predictions.parquet and manifest.json at {result.output}"
