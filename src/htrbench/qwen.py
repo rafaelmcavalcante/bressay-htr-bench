@@ -34,8 +34,8 @@ from htrbench.metrics import SampleMetrics, score
 from htrbench.paddle import PREDICTION_COLUMNS
 
 QWEN_CHECKPOINT = "Qwen/Qwen3-VL-8B-Instruct"
-DEFAULT_MAX_PIXELS = 16_777_216
-MIN_PIXELS = 65_536
+MIN_PIXELS = 1_024
+MAX_PIXELS = 16_777_216
 MAX_NEW_TOKENS = 256
 SUPPORTED_LEVELS = ("words", "lines", "paragraphs")
 RESOLUTION_SCALES = {"low": 0.25, "default": 1.0, "high": 4.0}
@@ -132,19 +132,55 @@ def _resolve_prompt(prompt: str) -> tuple[str, str, str]:
     return prompt, text, hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _resolve_resolution(resolution: str, max_pixels: int | None) -> tuple[str, int, float]:
+def resolution_target_pixels(
+    width: int,
+    height: int,
+    resolution: str,
+    *,
+    max_pixels: int | None = None,
+) -> int:
+    """Target area for an image: a native-area scale or an absolute cap.
+
+    Named levels multiply the image's native area; ``max_pixels`` is an
+    absolute target that overrides the level. The result is clamped to the
+    global ``[MIN_PIXELS, MAX_PIXELS]`` range.
+    """
     if max_pixels is not None:
-        if isinstance(max_pixels, bool) or max_pixels < 1:
-            raise BenchmarkError("max_pixels must be a positive integer")
-        return "custom", int(max_pixels), int(max_pixels) / DEFAULT_MAX_PIXELS
-    try:
-        scale = RESOLUTION_SCALES[resolution]
-    except KeyError:
-        choices = ", ".join(RESOLUTION_SCALES)
-        raise BenchmarkError(
-            f"unknown resolution '{resolution}'; expected one of: {choices}"
-        ) from None
-    return resolution, int(DEFAULT_MAX_PIXELS * scale), scale
+        target = int(max_pixels)
+    else:
+        try:
+            scale = RESOLUTION_SCALES[resolution]
+        except KeyError:
+            choices = ", ".join(RESOLUTION_SCALES)
+            raise BenchmarkError(
+                f"unknown resolution '{resolution}'; expected one of: {choices}"
+            ) from None
+        target = round(int(width) * int(height) * scale)
+    return min(max(target, MIN_PIXELS), MAX_PIXELS)
+
+
+def preprocess_image(
+    image: npt.NDArray[np.uint8],
+    *,
+    resolution: str = _DEFAULT_RESOLUTION,
+    max_pixels: int | None = None,
+) -> npt.NDArray[np.uint8]:
+    """Resize an image to the target area, preserving its aspect ratio."""
+    height, width = image.shape[:2]
+    if height < 1 or width < 1:
+        raise BenchmarkError("cannot preprocess an empty image")
+
+    target = resolution_target_pixels(width, height, resolution, max_pixels=max_pixels)
+    native_area = height * width
+    if target == native_area:
+        return image
+
+    factor = math.sqrt(target / native_area)
+    new_width = max(1, round(width * factor))
+    new_height = max(1, round(height * factor))
+    interpolation = cv2.INTER_AREA if target < native_area else cv2.INTER_LINEAR
+    resized = cv2.resize(image, (new_width, new_height), interpolation=interpolation)
+    return np.asarray(resized, dtype=np.uint8)
 
 
 def _resolve_config(
@@ -155,16 +191,30 @@ def _resolve_config(
     checkpoint: str,
 ) -> dict[str, Any]:
     prompt_id, prompt_text, prompt_sha256 = _resolve_prompt(prompt)
-    resolution_level, effective_max_pixels, scale = _resolve_resolution(resolution, max_pixels)
+    if max_pixels is not None:
+        resolution_level = "custom"
+        resolution_scale: float | None = None
+        resolution_target = "absolute"
+        custom_max_pixels: int | None = int(max_pixels)
+    else:
+        if resolution not in RESOLUTION_SCALES:
+            choices = ", ".join(RESOLUTION_SCALES)
+            raise BenchmarkError(f"unknown resolution '{resolution}'; expected one of: {choices}")
+        resolution_level = resolution
+        resolution_scale = RESOLUTION_SCALES[resolution]
+        resolution_target = "native_area"
+        custom_max_pixels = None
     return {
         "checkpoint": checkpoint,
         "prompt_id": prompt_id,
         "prompt_text": prompt_text,
         "prompt_sha256": prompt_sha256,
         "resolution": resolution_level,
-        "resolution_scale": scale,
-        "max_pixels": effective_max_pixels,
+        "resolution_scale": resolution_scale,
+        "resolution_target": resolution_target,
         "min_pixels": MIN_PIXELS,
+        "max_pixels": MAX_PIXELS,
+        "custom_max_pixels": custom_max_pixels,
         "max_new_tokens": MAX_NEW_TOKENS,
     }
 
@@ -276,6 +326,7 @@ def run_benchmark(
     rows: list[dict[str, Any]] = []
     latencies: list[float] = []
     power_samples: list[PowerSample] = []
+    effective_targets: list[int] = []
     peak_vram: int | None = None
     ok = 0
     errors = 0
@@ -286,6 +337,9 @@ def run_benchmark(
     for entry in selected:
         sample_id = _sample_id(entry)
         image = root_path / str(entry.get("image", ""))
+        target = _target_for_image(image, engine_config)
+        if target is not None:
+            effective_targets.append(target)
         start = time.perf_counter()
         try:
             if not image.is_file():
@@ -370,9 +424,11 @@ def run_benchmark(
         },
         "resolution": {
             "level": engine_config["resolution"],
-            "max_pixels": engine_config["max_pixels"],
-            "min_pixels": engine_config["min_pixels"],
             "scale": engine_config["resolution_scale"],
+            "target": engine_config["resolution_target"],
+            "min_pixels": engine_config["min_pixels"],
+            "max_pixels": engine_config["max_pixels"],
+            "effective_pixels": _effective_pixels(effective_targets),
         },
         "generation": {"max_new_tokens": engine_config["max_new_tokens"]},
     }
@@ -434,6 +490,49 @@ def _read_image(path: Path) -> npt.NDArray[np.uint8]:
     return np.asarray(rgb, dtype=np.uint8)
 
 
+def _read_dimensions(path: Path) -> tuple[int, int] | None:
+    """Native (width, height) of an image, or ``None`` when unmeasurable."""
+    try:
+        if not path.is_file():
+            return None
+        decoded = cv2.imread(str(path), cv2.IMREAD_GRAYSCALE)
+    except Exception:
+        return None
+    if decoded is None:
+        return None
+    height, width = decoded.shape[:2]
+    if height < 1 or width < 1:
+        return None
+    return width, height
+
+
+def _target_for_image(path: Path, config: dict[str, Any]) -> int | None:
+    dimensions = _read_dimensions(path)
+    if dimensions is None:
+        return None
+    width, height = dimensions
+    return resolution_target_pixels(
+        width,
+        height,
+        config["resolution"],
+        max_pixels=config["custom_max_pixels"],
+    )
+
+
+def _effective_pixels(targets: Sequence[int]) -> dict[str, Any]:
+    if not targets:
+        return {"samples": 0, "min": None, "median": None, "max": None}
+    ordered = sorted(targets)
+    middle = len(ordered) // 2
+    median = ordered[middle] if len(ordered) % 2 else (ordered[middle - 1] + ordered[middle]) // 2
+    return {
+        "samples": len(ordered),
+        "min": ordered[0],
+        "median": median,
+        "max": ordered[-1],
+    }
+
+
 def _trim_generated(generated: Any, prompt_ids: Any) -> Any:
     try:
         prompt_length = int(prompt_ids.shape[-1])
@@ -453,7 +552,11 @@ def _transcribe(
     config: dict[str, Any],
     device: str,
 ) -> str:
-    image = _read_image(path)
+    image = preprocess_image(
+        _read_image(path),
+        resolution=config["resolution"],
+        max_pixels=config["custom_max_pixels"],
+    )
     conversation = [
         {
             "role": "user",
@@ -578,8 +681,8 @@ def _require_gpu_memory_used() -> int:
 
 
 __all__ = [
-    "DEFAULT_MAX_PIXELS",
     "MAX_NEW_TOKENS",
+    "MAX_PIXELS",
     "MIN_PIXELS",
     "PREDICTION_COLUMNS",
     "PROMPTS",
@@ -589,5 +692,7 @@ __all__ = [
     "BenchmarkError",
     "BenchmarkResult",
     "build_engine",
+    "preprocess_image",
+    "resolution_target_pixels",
     "run_benchmark",
 ]

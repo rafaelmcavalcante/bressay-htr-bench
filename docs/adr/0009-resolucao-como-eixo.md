@@ -12,9 +12,23 @@ torna o eixo de trade-off mais informativo do trabalho.
 
 ## Decisão
 
-Avaliar três níveis de `max_pixels` (0,25×, 1× e 4× da área padrão) **apenas na
-inferência**, nos modelos Qwen 4B FT e 8B FT. Não há retreino em resolução
-maior nesta rodada.
+Avaliar três níveis de resolução (0,25×, 1× e 4× da **área nativa de cada
+imagem**) **apenas na inferência**, nos modelos Qwen 4B FT e 8B FT. O alvo de
+área é limitado ao piso global de 1.024 px e ao teto de 16.777.216 px. Não há
+retreino em resolução maior nesta rodada.
+
+## Revisão
+
+A decisão original escalava a área a partir do `max_pixels` padrão de 16 MP.
+A verificação com o processador real mostrou que esses níveis fixos eram
+inertes no BRESSAY: as imagens têm entre ~9 mil e ~0,32 M px e o processador
+não faz upscale acima do tamanho nativo. Por isso os níveis passaram a
+multiplicar a área nativa de cada imagem, com piso de 1.024 px e teto de
+16.777.216 px, e a imagem é redimensionada antes de chegar ao processador.
+A base da verificação foram as contagens de tokens do processador real nos
+níveis baixo/médio/alto: linha 5/15/30, parágrafo 16/68/306 e página
+81/306/1224.
+
 
 ## Consequências
 

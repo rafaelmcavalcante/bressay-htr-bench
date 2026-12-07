@@ -85,5 +85,7 @@ Variantes fixas, aplicadas antes da inferência:
 - **LoRA** — adaptadores de baixo posto nas projeções lineares.
 - **lora_llm** — LoRA no LLM com o ViT treinado em modo completo (`vit_lr`
   separado). Usado apenas na ablação de visão do 4B.
-- **max_pixels / min_pixels** — limites de resolução com que o processador do
-  Qwen redimensiona a imagem. Eixo experimental de acurácia e custo.
+- **max_pixels / min_pixels** — limites de resolução do processador do Qwen,
+  fixados em 16.777.216 / 1.024 px. Os níveis experimentais (0,25×, 1×, 4×)
+  escalam a área nativa de cada imagem; `--max-pixels` define um alvo absoluto.
+  Eixo experimental de acurácia e custo.

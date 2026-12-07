@@ -290,7 +290,7 @@ def _build_parser() -> argparse.ArgumentParser:
         "--max-pixels",
         type=int,
         default=None,
-        help="Qwen custom max pixels, overriding --resolution (qwen only).",
+        help=("Qwen absolute target area for every image, overriding --resolution (qwen only)."),
     )
     benchmark_parser.add_argument(
         "--allow-cpu",
