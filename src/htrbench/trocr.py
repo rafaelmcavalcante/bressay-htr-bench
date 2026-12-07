@@ -144,12 +144,14 @@ def build_engine(
         transformers = _import_transformers()
     except ImportError as exc:
         raise BenchmarkError(
-            "transformers is not installed; install it with 'pip install transformers'"
+            "transformers is not installed; install it with 'uv sync --group ml'"
         ) from exc
     try:
         torch = _import_torch()
     except ImportError as exc:
-        raise BenchmarkError("torch is not installed; install it with 'pip install torch'") from exc
+        raise BenchmarkError(
+            "torch is not installed; install it with 'uv sync --group ml'"
+        ) from exc
 
     processor = transformers.TrOCRProcessor.from_pretrained(checkpoint)
     model = transformers.VisionEncoderDecoderModel.from_pretrained(checkpoint)
@@ -423,14 +425,18 @@ def _to_rgb(image: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
 def _resolve_device(torch: Any, device: str) -> str:
     if device == "cpu":
         return "cpu"
+    cuda = getattr(torch, "cuda", None)
+    is_available = getattr(cuda, "is_available", None)
+    available = bool(callable(is_available) and is_available())
     if device == "gpu":
+        if not available:
+            raise BenchmarkError(
+                "device 'gpu' requested but CUDA is not available; run on a CUDA-capable "
+                "machine or use '--device cpu'"
+            )
         return "cuda"
     if device == "auto":
-        cuda = getattr(torch, "cuda", None)
-        is_available = getattr(cuda, "is_available", None)
-        if callable(is_available) and is_available():
-            return "cuda"
-        return "cpu"
+        return "cuda" if available else "cpu"
     raise BenchmarkError(f"unknown device '{device}'; expected one of: auto, cpu, gpu")
 
 

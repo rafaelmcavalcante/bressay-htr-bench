@@ -30,6 +30,10 @@ dev = [
   "ruff>=0.8",
   "types-pyyaml>=6.0",
 ]
+ml = [
+  "torch>=2.0",
+  "transformers>=4.40",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/htrbench"]
