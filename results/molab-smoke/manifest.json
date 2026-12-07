@@ -1,0 +1,93 @@
+{
+  "artifacts": {
+    "predictions": "predictions.parquet"
+  },
+  "checkpoint": "Qwen/Qwen3-VL-8B-Instruct",
+  "command": "benchmark",
+  "counts": {
+    "errors": 0,
+    "ok": 20,
+    "total": 20
+  },
+  "energy": {
+    "average_power_watts": 164.04665166508198,
+    "j_per_image": 131.1620076209171,
+    "power_samples_watts": [
+      79.89,
+      116.76,
+      165.43,
+      176.31,
+      189.59,
+      179.9,
+      179.77,
+      179.82,
+      184.66,
+      191.84,
+      188.04,
+      190.51,
+      182.56,
+      184.59,
+      181.57,
+      190.28,
+      183.76,
+      185.21,
+      193.34,
+      180.06,
+      179.22
+    ],
+    "samples": 21,
+    "total_joules": 2623.2401524183424
+  },
+  "generation": {
+    "max_new_tokens": 256
+  },
+  "hardware": {
+    "cpu_count": 20,
+    "kind": "gpu",
+    "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "ram_peak_bytes": 653312000,
+    "vram_peak_bytes": 18648924160
+  },
+  "latency": {
+    "p50_seconds": 0.5824025964999464,
+    "p95_seconds": 1.2673372581498614,
+    "samples": 20,
+    "throughput_images_per_second": 1.2457046100240399,
+    "total_seconds": 16.055170575000147
+  },
+  "level": "lines",
+  "mode": "vlm",
+  "model": "qwen",
+  "per_1000_pages": {
+    "energy_joules": 58498255.39892903,
+    "seconds": 259751.5580389761,
+    "usd": 158.0155311403771
+  },
+  "pricing": {
+    "consulted": "2026-12-06",
+    "currency": "USD",
+    "price_per_gpu_hour": 2.19,
+    "source": "howmanygpus.ai — median on-demand price across 14 providers for NVIDIA RTX PRO 6000 Blackwell 96 GB (molab hardware class)"
+  },
+  "prompt": {
+    "id": "faithful",
+    "sha256": "1ccf69a0e11154b004ecfaf3854fe80f53d8e3d4aa5989835335c3c9f5e2ac0d",
+    "text": "Transcreva fielmente o texto manuscrito nesta imagem. É uma redação em português brasileiro (pode ser uma palavra, uma frase ou um parágrafo). Retorne apenas o texto transcrito, sem explicações."
+  },
+  "resolution": {
+    "effective_pixels": {
+      "max": 94423,
+      "median": 11001,
+      "min": 4840,
+      "samples": 20
+    },
+    "level": "default",
+    "max_pixels": 16777216,
+    "min_pixels": 1024,
+    "scale": 1.0,
+    "target": "native_area"
+  },
+  "samples": 20,
+  "seed": 42,
+  "split": "test"
+}
