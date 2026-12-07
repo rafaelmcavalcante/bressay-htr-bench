@@ -1013,7 +1013,13 @@ def _install_paragraph_fakes(monkeypatch, tmp_path: Path, calls: dict, polys: li
     return classifier
 
 
-def run_paragraph_pipeline(tmp_path: Path, monkeypatch, *, extra_kwargs: dict | None = None):
+def run_paragraph_pipeline(
+    tmp_path: Path,
+    monkeypatch,
+    *,
+    extra_kwargs: dict | None = None,
+    device: str = "cpu",
+):
     """Run a two-paragraph TrOCR pipeline benchmark with the fake detector and
     the ink-classifier per-line transcriber; returns (result, calls, entries)."""
     import htrbench.trocr as trocr
@@ -1035,7 +1041,7 @@ def run_paragraph_pipeline(tmp_path: Path, monkeypatch, *, extra_kwargs: dict | 
         det_checkpoint="FAKE-DET",
         samples=2,
         seed=42,
-        device="cpu",
+        device=device,
         cost_config=cost_path,
         transcriber=classifier,
         **(extra_kwargs or {}),
@@ -1090,6 +1096,22 @@ class TestParagraphPipeline:
             "the manifest must register the detector checkpoint"
         )
         assert manifest["counts"] == {"total": 2, "ok": 2, "errors": 0}
+
+    def test_paragraph_detector_can_run_on_its_own_device(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        _result, calls, _entries, output = run_paragraph_pipeline(
+            tmp_path,
+            monkeypatch,
+            device="cpu",
+            extra_kwargs={"det_device": "gpu"},
+        )
+
+        assert calls["detector_kwargs"]["device"] == "gpu", (
+            "the paragraph detector must use det_device, not the recognizer device"
+        )
+        manifest = read_manifest(output)
+        assert manifest["pipeline"]["detector_device"] == "gpu"
 
     def test_paragraph_run_per_1000_pages_is_na_without_paragraphs_per_page(
         self, tmp_path: Path, monkeypatch
