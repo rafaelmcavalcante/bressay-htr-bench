@@ -234,7 +234,14 @@ class _Processor:
                 "image_area": area,
             }
         )
-        return _Inputs({"input_ids": FakeIds(), "pixel_values": _Dummy()})
+        return _Inputs(
+            {
+                "input_ids": FakeIds(),
+                "pixel_values": _Dummy(),
+                "token_type_ids": FakeIds(),
+                "mm_token_type_ids": FakeIds(),
+            }
+        )
 
     def batch_decode(self, sequences=None, skip_special_tokens=True, **kwargs):
         _record({"event": "batch_decode"})
@@ -804,6 +811,31 @@ class TestGenerationContract:
         for event in generate:
             assert event["kwargs"].get("max_new_tokens") == MAX_NEW_TOKENS, (
                 "generate must be capped at max_new_tokens=256"
+            )
+
+    def test_generate_drops_token_type_ids_but_keeps_mm_token_type_ids(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        """The real Qwen3-VL processor can return ``token_type_ids``, which
+        ``model.generate`` must not receive, while Qwen3-VL's forward needs
+        ``mm_token_type_ids``: the engine must drop only the former."""
+        import htrbench.qwen as qwen
+
+        marker = _install_fakes(monkeypatch, tmp_path)
+        image = tmp_path / "crop.png"
+        assert cv2.imwrite(str(image), build_crop(seed=1))
+
+        engine = qwen.build_engine(device="cpu")
+        assert engine.transcribe(image) == "FACSIMILE"
+
+        generate = [event for event in read_events(marker) if event["event"] == "generate"]
+        assert generate, "generate must be called for the crop"
+        for event in generate:
+            assert "token_type_ids" not in event["kwargs"], (
+                "token_type_ids must be dropped before model.generate"
+            )
+            assert "mm_token_type_ids" in event["kwargs"], (
+                "mm_token_type_ids must be forwarded to model.generate"
             )
 
 
