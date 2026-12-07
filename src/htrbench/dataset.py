@@ -247,7 +247,7 @@ def _download_with_gdown(url: str, destination: Path) -> None:
         raise DatasetError(
             "gdown is required to download Google Drive URLs; install project dependencies"
         ) from exc
-    gdown.download(url, str(destination), quiet=True, fuzzy=True)
+    gdown.download(url, str(destination), quiet=True)
 
 
 def _extract_zip(archive: Path, root: Path) -> None:
