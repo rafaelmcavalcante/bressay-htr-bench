@@ -1050,6 +1050,27 @@ def run_paragraph_pipeline(
 
 
 class TestParagraphPipeline:
+    def test_detected_polygons_accepts_numpy_arrays(self) -> None:
+        import htrbench.trocr as trocr
+
+        class Detector:
+            def predict(self, input=None, **kwargs: object):  # noqa: A002
+                return [
+                    {
+                        "dt_polys": np.array(
+                            [
+                                [[10, 10], [100, 10], [100, 30], [10, 30]],
+                                [[10, 50], [100, 50], [100, 70], [10, 70]],
+                            ],
+                            dtype=float,
+                        )
+                    }
+                ]
+
+        polygons = trocr._detected_polygons(Detector(), Path("paragraph.png"))
+
+        assert len(polygons) == 2
+
     def test_paragraph_pipeline_detects_orders_warps_and_transcribes_lines(
         self, tmp_path: Path, monkeypatch
     ) -> None:

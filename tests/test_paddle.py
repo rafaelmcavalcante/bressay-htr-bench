@@ -834,6 +834,28 @@ def paragraph_entries() -> list[tuple[str, np.ndarray]]:
 
 
 class TestParagraphPipeline:
+    def test_pipeline_text_accepts_numpy_rec_polys(self, tmp_path: Path) -> None:
+        import htrbench.paddle as paddle_module
+
+        class Model:
+            def predict(self, input=None, **kwargs: object):  # noqa: A002
+                return [
+                    {
+                        "rec_texts": ["segunda", "primeira"],
+                        "rec_polys": np.array(
+                            [
+                                [[10, 50], [100, 50], [100, 70], [10, 70]],
+                                [[10, 10], [100, 10], [100, 30], [10, 30]],
+                            ],
+                            dtype=float,
+                        ),
+                    }
+                ]
+
+        text = paddle_module._pipeline_text(Model(), tmp_path / "paragraph.png")
+
+        assert text == "primeira\nsegunda"
+
     def test_build_engine_paragraph_pipeline_joins_texts_in_reading_order(
         self, tmp_path: Path, monkeypatch
     ) -> None:
