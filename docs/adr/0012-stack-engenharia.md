@@ -17,8 +17,12 @@ local e o pesquisador puxar para o molab. O molab oferece GPU RTX Pro 6000 de
   com `uv run`; `uv.lock` versionado.
 - marimo permanece apenas para análise e figuras exploratórias, lendo parquet.
 - molab é hardware efêmero: o notebook é o único arquivo sincronizado; ele
-  clona o repositório, roda `uv sync`, obtém dataset/pesos e executa o script,
-  com artefatos para o HF Hub. Não é ambiente de desenvolvimento.
+  clona o repositório, roda `uv sync`, obtém dataset/pesos e executa o script.
+  O controle pelo agente usa `marimo pair` e um único notebook parametrizado
+  (ADR 0015). Não é ambiente de desenvolvimento.
+- Resultados (`manifest.json`, `predictions.parquet`, `run.log`, `setup.log`)
+  são versionados em git em `results/<run_id>/`. Dataset e pesos vivem no HF
+  Hub ou no Drive, fora do repositório.
 - Nenhum notebook é fonte de número publicado.
 
 ## Consequências
@@ -26,8 +30,9 @@ local e o pesquisador puxar para o molab. O molab oferece GPU RTX Pro 6000 de
 - Iteração barata por flags (`--only paddle --limit 50`).
 - O agente trabalha no repositório normal, sem cópia manual entre máquinas.
 - Sessões de 12 h exigem checkpoint frequente e retomada.
-- Só arquivos abaixo de 1 GB persistem no molab; modelos e dataset vivem no HF
-  Hub (privado) e no Drive.
+- Dataset e pesos não são versionados; só arquivos abaixo de 1 GB persistem no
+  molab. Os resultados coletados voltam para `results/<run_id>/` no git, com
+  sha256 validado pelo coletor (ADR 0015).
 
 ## Alternativas descartadas
 

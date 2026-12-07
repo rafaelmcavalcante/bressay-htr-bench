@@ -1,0 +1,13 @@
+{
+  "branch": "main",
+  "checkpoint": "Qwen/Qwen3-VL-8B-Instruct",
+  "clone_seconds": 0.37,
+  "dataset_seconds": 279.16,
+  "deps_seconds": 105.79,
+  "gpu_attached": true,
+  "index": "/tmp/bressay-htr-bench/data/bressay-index.jsonl",
+  "root": "/tmp/bressay-htr-bench/data/bressay",
+  "run_id": "molab-smoke",
+  "total_seconds": 425.46,
+  "weights_seconds": 40.15
+}

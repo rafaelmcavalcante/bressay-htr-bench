@@ -27,8 +27,10 @@ make check     # lint, formatação, tipos e testes
 ```
 
 Para rodar na GPU do molab, veja [`docs/molab.md`](docs/molab.md). O molab
-sincroniza apenas o arquivo do notebook, então o entry point
-`notebooks/molab_qwen_smoke.py` clona o repositório e prepara o ambiente.
+sincroniza apenas o arquivo do notebook, então o entry point único
+`notebooks/molab.py` clona o repositório, prepara o ambiente e inicia qualquer
+subcomando do CLI em segundo plano. Os artefatos voltam com
+`htrbench collect` para `results/<run_id>/`.
 
 ## Estrutura planejada
 

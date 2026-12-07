@@ -7,13 +7,15 @@ import json
 import math
 import random
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import jiwer
 import Levenshtein
+import pyarrow as pa  # type: ignore[import-untyped]
+import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
 from htrbench.dataset import _write_text_atomic
 
@@ -224,7 +226,10 @@ def run_metrics(
     seed: int = 42,
     resamples: int = 2000,
 ) -> MetricsResult:
-    """Score a prediction CSV, write the manifest, and optionally compare a second file."""
+    """Score a prediction CSV or parquet and write the manifest.
+
+    An optional second predictions file is compared with a paired bootstrap.
+    """
     if resamples <= 0:
         raise MetricsError("resamples must be positive")
 
@@ -332,33 +337,10 @@ def _load_predictions(path: Path) -> list[_Prediction]:
     if not is_file:
         raise MetricsError(f"predictions file not found: '{path}'")
 
-    try:
-        with path.open("r", encoding="utf-8", newline="") as handle:
-            reader = csv.DictReader(handle)
-            if reader.fieldnames is None:
-                raise MetricsError(f"predictions file has no header: '{path}'")
-            columns = {
-                name.strip().lower(): name for name in reader.fieldnames if name and name.strip()
-            }
-            reference_column = _require_column(columns, _REFERENCE_ALIASES, "reference")
-            prediction_column = _require_column(columns, _PREDICTION_ALIASES, "prediction")
-            page_column = _optional_column(columns, _PAGE_ALIASES)
-            sample_column = _optional_column(columns, _SAMPLE_ID_ALIASES)
-
-            records: list[_Prediction] = []
-            for index, row in enumerate(reader):
-                sample_id = _cell(row, sample_column) or str(index)
-                page = _cell(row, page_column) or _page_from_sample_id(sample_id)
-                records.append(
-                    _Prediction(
-                        sample_id=sample_id,
-                        page=page,
-                        reference=_cell(row, reference_column),
-                        prediction=_cell(row, prediction_column),
-                    )
-                )
-    except OSError as exc:
-        raise MetricsError(f"cannot read predictions: {exc.strerror or exc}") from exc
+    if path.suffix.lower() == ".parquet":
+        records = _load_parquet_predictions(path)
+    else:
+        records = _load_csv_predictions(path)
 
     seen: dict[str, int] = {}
     for record in records:
@@ -372,6 +354,69 @@ def _load_predictions(path: Path) -> list[_Prediction]:
     return records
 
 
+def _load_csv_predictions(path: Path) -> list[_Prediction]:
+    try:
+        with path.open("r", encoding="utf-8", newline="") as handle:
+            reader = csv.DictReader(handle)
+            if reader.fieldnames is None:
+                raise MetricsError(f"predictions file has no header: '{path}'")
+            columns = _columns_from_names(reader.fieldnames)
+            return _records_from_rows(columns, reader)
+    except OSError as exc:
+        raise MetricsError(f"cannot read predictions: {exc.strerror or exc}") from exc
+
+
+def _load_parquet_predictions(path: Path) -> list[_Prediction]:
+    try:
+        table = pq.read_table(path)
+    except (OSError, pa.ArrowException) as exc:
+        raise MetricsError(f"cannot read predictions: {exc}") from exc
+    columns = _columns_from_names(table.column_names)
+    rows = [
+        {name: _string_cell(row.get(name)) for name in table.column_names}
+        for row in table.to_pylist()
+    ]
+    return _records_from_rows(columns, rows)
+
+
+def _columns_from_names(names: Iterable[str | None]) -> dict[str, str]:
+    columns: dict[str, str] = {}
+    for name in names:
+        if name and name.strip():
+            columns[name.strip().lower()] = name
+    return columns
+
+
+def _records_from_rows(
+    columns: Mapping[str, str],
+    rows: Iterable[Mapping[str, str | None]],
+) -> list[_Prediction]:
+    reference_column = _require_column(columns, _REFERENCE_ALIASES, "reference")
+    prediction_column = _require_column(columns, _PREDICTION_ALIASES, "prediction")
+    page_column = _optional_column(columns, _PAGE_ALIASES)
+    sample_column = _optional_column(columns, _SAMPLE_ID_ALIASES)
+
+    records: list[_Prediction] = []
+    for index, row in enumerate(rows):
+        sample_id = _cell(row, sample_column) or str(index)
+        page = _cell(row, page_column) or _page_from_sample_id(sample_id)
+        records.append(
+            _Prediction(
+                sample_id=sample_id,
+                page=page,
+                reference=_cell(row, reference_column),
+                prediction=_cell(row, prediction_column),
+            )
+        )
+    return records
+
+
+def _string_cell(value: Any) -> str:
+    if value is None:
+        return ""
+    return str(value)
+
+
 def _preview_ids(sample_ids: Sequence[str], limit: int = 10) -> str:
     preview = ", ".join(sample_ids[:limit])
     if len(sample_ids) > limit:
@@ -379,7 +424,7 @@ def _preview_ids(sample_ids: Sequence[str], limit: int = 10) -> str:
     return preview
 
 
-def _require_column(columns: dict[str, str], aliases: Sequence[str], label: str) -> str:
+def _require_column(columns: Mapping[str, str], aliases: Sequence[str], label: str) -> str:
     column = _optional_column(columns, aliases)
     if column is None:
         accepted = ", ".join(aliases)
@@ -389,14 +434,14 @@ def _require_column(columns: dict[str, str], aliases: Sequence[str], label: str)
     return column
 
 
-def _optional_column(columns: dict[str, str], aliases: Sequence[str]) -> str | None:
+def _optional_column(columns: Mapping[str, str], aliases: Sequence[str]) -> str | None:
     for alias in aliases:
         if alias in columns:
             return columns[alias]
     return None
 
 
-def _cell(row: dict[str, str | None], column: str | None) -> str:
+def _cell(row: Mapping[str, str | None], column: str | None) -> str:
     if column is None:
         return ""
     return row.get(column) or ""
