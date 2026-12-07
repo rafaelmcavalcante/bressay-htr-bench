@@ -473,8 +473,10 @@ def _pipeline_text(model: Any, path: Path) -> str:
         lines = _lookup(result, "rec_texts")
         if not lines:
             continue
-        polygons = _lookup(result, "rec_polys") or _lookup(result, "dt_polys")
-        if polygons and len(polygons) == len(lines):
+        polygons = _lookup(result, "rec_polys")
+        if polygons is None or len(polygons) == 0:
+            polygons = _lookup(result, "dt_polys")
+        if polygons is not None and len(polygons) == len(lines):
             order = reading_order(polygons)
             texts.extend(str(lines[index]) for index in order)
         else:

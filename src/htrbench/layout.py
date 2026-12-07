@@ -17,7 +17,7 @@ def reading_order(polygons: Sequence[npt.NDArray[np.floating]]) -> list[int]:
     top to bottom; polygons whose vertical centres fall inside the same
     vertical band are ordered left to right.
     """
-    if not polygons:
+    if polygons is None or len(polygons) == 0:
         return []
 
     points = [np.asarray(polygon, dtype=float) for polygon in polygons]

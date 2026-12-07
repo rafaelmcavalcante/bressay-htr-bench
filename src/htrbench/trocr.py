@@ -561,7 +561,7 @@ def _detected_polygons(detector: Any, path: Path) -> list[npt.NDArray[np.float64
     polygons: list[npt.NDArray[np.float64]] = []
     for result in detector.predict(input=str(path)) or []:
         found = _lookup(result, "dt_polys")
-        if found:
+        if found is not None and len(found) > 0:
             polygons.extend(np.asarray(polygon, dtype=float) for polygon in found)
     return polygons
 
