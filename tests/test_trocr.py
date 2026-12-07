@@ -376,9 +376,8 @@ class TestPublicSurface:
         assert trocr.NOT_APPLICABLE_LEVELS == ("paragraphs", "pages")
 
     def test_prediction_columns_match_paddle_exactly(self) -> None:
-        import htrbench.trocr as trocr
-
         import htrbench.paddle
+        import htrbench.trocr as trocr
 
         assert trocr.PREDICTION_COLUMNS == htrbench.paddle.PREDICTION_COLUMNS
 
