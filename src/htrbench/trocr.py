@@ -196,6 +196,7 @@ def run_benchmark(
     baseline: str | Path | None = None,
     pipeline: bool = False,
     det_checkpoint: str | None = None,
+    det_device: str | None = None,
     checkpoint: str = TROCR_CHECKPOINT,
     split: str = _DEFAULT_SPLIT,
     crops_per_page: float | None = None,
@@ -229,7 +230,10 @@ def run_benchmark(
 
     engine_config = _generation_config(legacy)
     not_applicable = level in NOT_APPLICABLE_LEVELS
+    if det_device is not None and not pipeline:
+        raise BenchmarkError("det_device requires the paragraph pipeline")
     detector_checkpoint = (det_checkpoint or DETECTION_CHECKPOINT) if pipeline else None
+    detector_device = (det_device or device) if pipeline else None
 
     rows: list[dict[str, Any]] = []
     latencies: list[float] = []
@@ -253,7 +257,8 @@ def run_benchmark(
             line_engine = built_engine
             engine_config = dict(built_engine.config)
         if pipeline:
-            detector = _build_detector(device, detector_checkpoint)
+            assert detector_device is not None
+            detector = _build_detector(detector_device, detector_checkpoint)
             engine: _Transcriber = _Engine(
                 mode="pipeline",
                 config=engine_config,
@@ -389,6 +394,7 @@ def run_benchmark(
         "pipeline": {
             "detector": pipeline,
             "detector_checkpoint": detector_checkpoint,
+            "detector_device": detector_device,
             "segmentation": "reading_order+warp" if pipeline else None,
             "recognizer": True,
         },

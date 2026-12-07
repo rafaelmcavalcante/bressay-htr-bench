@@ -273,6 +273,15 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     benchmark_parser.add_argument(
+        "--det-device",
+        choices=("auto", "cpu", "gpu"),
+        default=None,
+        help=(
+            "Device for the TrOCR paragraph detector (default: same as --device); "
+            "useful when PaddlePaddle is CPU-only while TrOCR runs on the GPU."
+        ),
+    )
+    benchmark_parser.add_argument(
         "--legacy",
         action="store_true",
         help="Reproduce the previous defective TrOCR config (trocr only).",
@@ -558,10 +567,12 @@ def _benchmark(args: argparse.Namespace) -> int:
             or args.legacy
             or args.baseline is not None
             or args.paragraphs_per_page is not None
+            or args.det_device is not None
         ):
             print(
-                "htrbench benchmark: --pipeline, --det-checkpoint, --legacy, --baseline "
-                "and --paragraphs-per-page are not valid with --model qwen",
+                "htrbench benchmark: --pipeline, --det-checkpoint, --det-device, "
+                "--legacy, --baseline and --paragraphs-per-page are not valid with "
+                "--model qwen",
                 file=sys.stderr,
             )
             return 1
@@ -626,6 +637,12 @@ def _benchmark(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
+        if args.det_device is not None:
+            print(
+                "htrbench benchmark: --det-device is only valid with --model trocr",
+                file=sys.stderr,
+            )
+            return 1
         try:
             result = run_benchmark(
                 args.index,
@@ -662,6 +679,7 @@ def _benchmark(args: argparse.Namespace) -> int:
                 baseline=args.baseline,
                 pipeline=args.pipeline,
                 det_checkpoint=args.det_checkpoint,
+                det_device=args.det_device,
                 checkpoint=args.checkpoint or trocr.TROCR_CHECKPOINT,
                 split=args.split,
                 crops_per_page=args.crops_per_page,
