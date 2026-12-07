@@ -65,6 +65,9 @@ Treino controlado: os mesmos 30.000 recortes de linha para as três famílias.
 Melhor-esforço: cada família com o máximo de dados que a arquitetura aceita
 (Qwen com dados mistos; Qwen 8B apenas, por orçamento de GPU).
 
+A receita de fine-tuning do Paddle-rec e do TrOCR, com valores e fontes, está em
+[`treino.md`](treino.md); os configs versionados ficam em `configs/treino/`.
+
 ## 5. Experimentos
 
 | Run | Treino | Avaliação | GPU-h (est.) |
@@ -125,7 +128,7 @@ nível parágrafo fica marcado como fora de distribuição.
 
 ## 9. Fora de escopo
 
-Full fine-tuning; modelos 30B/235B; dataset de receitas médicas (fica em
+Full fine-tuning de LLM (Qwen); modelos 30B/235B; dataset de receitas médicas (fica em
 `legacy/`); novos métodos de pré-processamento além das três variantes; extração
 estruturada de campos; página inteira com o Qwen.
 

@@ -1,0 +1,39 @@
+model: trocr
+task: recognition
+base_checkpoint: microsoft/trocr-large-handwritten
+
+data:
+  split: training
+  level: lines
+  samples: 30000
+  seed: 42
+  validation_split: validation
+  label_cleanup: bressay_artifacts
+  max_target_length_rule: p100_tokens
+  max_target_length_margin: 8
+
+training:
+  optimizer: AdamW
+  learning_rate: 0.00005
+  scheduler: cosine
+  warmup_ratio: 0.05
+  epochs: 10
+  batch_size: 16
+  gradient_accumulation_steps: 1
+  precision: bf16
+  image_size: 384
+  image_preprocessing: letterbox
+  eval_every_epochs: 1
+  checkpoint_selection: best_validation_cer
+  early_stopping_patience: 2
+
+pilot:
+  samples: 2000
+  epochs: 1
+  gate_metric: validation_cer
+
+generation:
+  strategy: greedy
+  num_beams: 1
+  max_length_rule: p100_tokens
+  max_length_margin: 8

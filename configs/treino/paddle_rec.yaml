@@ -1,0 +1,30 @@
+model: paddleocr
+task: recognition
+base_checkpoint: PP-OCRv6_medium_rec
+source_config: https://github.com/PaddlePaddle/PaddleOCR/blob/main/configs/rec/PP-OCRv6/PP-OCRv6_medium_rec.yml
+
+data:
+  split: training
+  level: lines
+  samples: 30000
+  seed: 42
+  label_cleanup: bressay_artifacts
+  max_text_length_rule: max_label_length
+  max_text_length_margin: 8
+
+training:
+  optimizer: Adam
+  betas: [0.9, 0.999]
+  learning_rate: 0.0001
+  scheduler: Cosine
+  warmup_epochs: 1
+  epochs: 30
+  batch_size: 64
+  l2_decay: 0.00003
+  input_shape: [3, 48, 320]
+  eval_every_epochs: 1
+  checkpoint_selection: best_validation_accuracy
+  early_stopping_patience: 5
+
+export:
+  format: paddle_inference

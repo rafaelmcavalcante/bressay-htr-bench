@@ -23,6 +23,9 @@ significado neste projeto.
 - **Similaridade** — `(len(gabarito) + len(predição) - distância com substituição
   custando 2) / (len(gabarito) + len(predição))`, a razão do python-Levenshtein.
   EM@80% usa similaridade ≥ 0.80.
+- **Normalização de parágrafo** — além da limpeza de anotações, junta hífen +
+  quebra de linha (`am-\nplamente` → `amplamente`) antes de comparar. Não se
+  aplica a palavra/linha.
 - **Granularidade N/A** — célula em que o modelo não é avaliado por não ter sido
   treinado para aquele nível. Nunca é preenchida por proxy.
 
@@ -46,6 +49,9 @@ significado neste projeto.
   arquitetura aceita. É a base da conclusão de custo-benefício.
 - **Pipeline** — composição detector + reconhecedor (Paddle) ou detector +
   segmentação + TrOCR por linha. Distinto de **modelo isolado**.
+- **Modo** — `isolated` quando o modelo recebe o recorte do seu nível;
+  `pipeline` quando há detector/segmentação antes do recognizer. Parágrafo do
+  Paddle/TrOCR é pipeline; Qwen em parágrafo é isolated.
 - **Página inteira** — experimento end-to-end em que a entrada é a página
   completa, sem recortes fornecidos pelo dataset.
 
