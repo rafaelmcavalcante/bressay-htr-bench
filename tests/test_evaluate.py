@@ -6,8 +6,8 @@ Three layers are exercised:
   ``REQUIRED_MODELS``, ``APPLICABLE_LEVELS``, ``evaluate``) against small
   synthetic fixtures built at runtime in ``tmp_path``: a samples JSONL with
   words/lines/paragraphs ids and run directories (``predictions.parquet`` +
-  ``manifest.json``) for the four models (paddle/trocr without paragraphs,
-  qwen with them).
+  ``manifest.json``) for the four models — since issue #38, paddle/trocr
+  paragraph runs use ``mode=pipeline`` and every model covers all three levels.
 - The ``htrbench evaluate`` CLI subcommand, run as ``python -m htrbench`` with
   the same subprocess harness as ``test_cli.py``.
 - The benchmark ``--sample-file`` / ``samples_file`` support and the
@@ -42,8 +42,8 @@ CHECKPOINTS = {
 }
 
 MODEL_LEVELS = {
-    "paddleocr": ("words", "lines"),
-    "trocr": ("words", "lines"),
+    "paddleocr": ("words", "lines", "paragraphs"),
+    "trocr": ("words", "lines", "paragraphs"),
     "qwen-4b": ("words", "lines", "paragraphs"),
     "qwen-8b": ("words", "lines", "paragraphs"),
 }
@@ -56,7 +56,7 @@ MODEL_ORDER = ("paddleocr", "trocr", "qwen-4b", "qwen-8b")
 METRIC_KEYS = ("em", "em80", "cer", "wer", "levenshtein", "similarity")
 
 SUMMARY_HEADER = (
-    "model,level,samples,em,em_ci_low,em_ci_high,em80,em80_ci_low,em80_ci_high,"
+    "model,level,mode,samples,em,em_ci_low,em_ci_high,em80,em80_ci_low,em80_ci_high,"
     "cer,cer_ci_low,cer_ci_high,wer,wer_ci_low,wer_ci_high,"
     "levenshtein,levenshtein_ci_low,levenshtein_ci_high,"
     "similarity,similarity_ci_low,similarity_ci_high"
@@ -78,6 +78,25 @@ PREDICTION_SCHEMA = pa.schema(
 IMPERFECT_SAMPLE = "lines-002"
 IMPERFECT_PREDICTION = "texto de referência lines-002 extra"
 
+# Paragraph reference with a hyphen + line break, the BRESSAY dehyphenation
+# case (issue #38): scoring it with paragraph=True against a dehyphenated
+# prediction must give EM 1, while the plain word/line score gives 0.
+HYPHEN_REFERENCE = "texto am-\nplamente publicado"
+HYPHEN_SAMPLE = "paragraphs-001"
+
+# Plain (un-dehyphenated) scoring of the paragraph cells: the hyphen sample
+# misses under the raw rule for every model, the other sample matches.
+RAW_PARAGRAPH_EM = 0.5
+
+PARAGRAPH_PREDICTIONS: dict[str, dict[str, str]] = {
+    "paddleocr": {HYPHEN_SAMPLE: "texto amplamente publicado"},
+    "qwen-4b": {HYPHEN_SAMPLE: "texto amplamente publicado"},
+    "qwen-8b": {HYPHEN_SAMPLE: "texto amplamente publicado"},
+    # TrOCR misrecognizes the dehyphenated word, so its normalized paragraph EM
+    # differs from the other models and the paired comparison is non-trivial.
+    "trocr": {HYPHEN_SAMPLE: "texto amplamentemente publicado"},
+}
+
 
 # ---------------------------------------------------------------------------
 # Synthetic fixtures: samples JSONL and run directories
@@ -90,18 +109,30 @@ def write_samples_jsonl(tmp_path: Path) -> tuple[Path, list[dict]]:
     for level in LEVEL_ORDER:
         for i in range(1, SAMPLE_COUNTS[level] + 1):
             sample_id = f"{level}-{i:03d}"
+            text = (
+                HYPHEN_REFERENCE
+                if sample_id == HYPHEN_SAMPLE
+                else f"texto de referência {sample_id}"
+            )
             entries.append(
                 {
                     "sample_id": sample_id,
                     "level": level,
                     "page": f"page{(i - 1) // 2 + 1:02d}",
                     "split": "test",
-                    "text": f"texto de referência {sample_id}",
+                    "text": text,
                 }
             )
     path = tmp_path / "main-samples.jsonl"
     path.write_text("\n".join(json.dumps(entry) for entry in entries) + "\n", encoding="utf-8")
     return path, entries
+
+
+def default_run_mode(model: str, level: str) -> str:
+    """The mode a real benchmark manifest would carry for this cell."""
+    if level == "paragraphs":
+        return "pipeline" if model in ("paddleocr", "trocr") else "vlm"
+    return {"paddleocr": "rec", "trocr": "line"}.get(model, "vlm")
 
 
 def write_run_dir(
@@ -114,6 +145,7 @@ def write_run_dir(
     prediction_for: dict[str, str] | None = None,
     manifest_overrides: dict | None = None,
     drop_fields: Sequence[str] = (),
+    mode: str | None = None,
 ) -> Path:
     """Write one run directory (predictions.parquet + manifest.json)."""
     path.mkdir(parents=True, exist_ok=True)
@@ -135,6 +167,7 @@ def write_run_dir(
     manifest: dict = {
         "model": model,
         "checkpoint": checkpoint if checkpoint is not None else CHECKPOINTS[model],
+        "mode": mode if mode is not None else default_run_mode(model, level),
         "level": level,
         "split": "test",
         "seed": 42,
@@ -168,9 +201,11 @@ def build_full_fixture(tmp_path: Path) -> tuple[Path, list[dict], dict[str, Path
     for model, levels in MODEL_LEVELS.items():
         run_paths[model] = runs_root / model
         for level in levels:
-            prediction_for = {}
+            prediction_for: dict[str, str] = {}
             if model == "paddleocr" and level == "lines":
                 prediction_for[IMPERFECT_SAMPLE] = IMPERFECT_PREDICTION
+            if level == "paragraphs":
+                prediction_for.update(PARAGRAPH_PREDICTIONS[model])
             write_run_dir(
                 runs_root / model / level,
                 model,
@@ -294,7 +329,7 @@ class TestEvaluateSuccess:
         assert run_entry["config"]["cost_config"] == "configs/custo.yaml"
         assert run_entry["hardware"]["kind"] == "cpu"
 
-    def test_aggregate_levels_have_all_six_metrics_with_ci_and_na_for_unsupported(
+    def test_aggregate_levels_have_all_six_metrics_with_ci_for_every_model_level(
         self, tmp_path: Path
     ) -> None:
         from htrbench.evaluate import evaluate
@@ -310,7 +345,10 @@ class TestEvaluateSuccess:
         manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
         for model, levels in MODEL_LEVELS.items():
             model_entry = manifest["models"][model]
-            for level in levels:
+            for level in ("words", "lines", "paragraphs"):
+                assert level in levels, (
+                    f"since issue #38 every model covers {level}; {model} must not be N/A"
+                )
                 level_entry = model_entry["levels"][level]
                 assert level_entry["samples"] == SAMPLE_COUNTS[level]
                 assert set(level_entry["metrics"]) == set(METRIC_KEYS)
@@ -323,11 +361,6 @@ class TestEvaluateSuccess:
                         block["ci95"][0] <= block["estimate"] <= block["ci95"][1]
                         or block["ci95"][0] == block["ci95"][1]
                     ), f"{model}/{level}/{metric}: CI must bracket the estimate or degenerate"
-            for level in ("paragraphs",):
-                if level not in levels:
-                    assert model_entry["levels"][level] == "N/A", (
-                        f"{model} must report the literal 'N/A' for {level}, never 0"
-                    )
 
     def test_metrics_are_recomputed_from_reference_and_prediction(self, tmp_path: Path) -> None:
         from htrbench.evaluate import evaluate
@@ -423,6 +456,37 @@ class TestEvaluateSuccess:
         assert comparison["p_value"] == pytest.approx(expected_result.p_value)
         assert comparison["indistinguishable"] == expected_result.indistinguishable
 
+        paragraph_comparison = next(
+            entry
+            for entry in paired
+            if entry["level"] == "paragraphs" and {entry["a"], entry["b"]} == {"paddleocr", "trocr"}
+        )
+        rows_a = run_rows(run_paths[paragraph_comparison["a"]] / "paragraphs")
+        rows_b = run_rows(run_paths[paragraph_comparison["b"]] / "paragraphs")
+        differences = [
+            score(
+                rows_b[sample_id]["reference"],
+                rows_b[sample_id]["prediction"],
+                paragraph=True,
+            ).em
+            - score(
+                rows_a[sample_id]["reference"],
+                rows_a[sample_id]["prediction"],
+                paragraph=True,
+            ).em
+            for sample_id in rows_a
+        ]
+        expected_result = paired_bootstrap(differences, seed=seed, resamples=resamples)
+        assert paragraph_comparison["estimate"] == pytest.approx(expected_result.estimate), (
+            "paragraph paired comparisons must score both sides with paragraph=True "
+            "(dehyphenation); a plain-scored implementation would differ here"
+        )
+        assert paragraph_comparison["ci95"] == pytest.approx(
+            [expected_result.ci_low, expected_result.ci_high]
+        )
+        assert paragraph_comparison["p_value"] == pytest.approx(expected_result.p_value)
+        assert paragraph_comparison["indistinguishable"] == expected_result.indistinguishable
+
 
 # ---------------------------------------------------------------------------
 # 3. summary.csv
@@ -443,13 +507,58 @@ class TestSummaryCsv:
 
         header, rows = read_summary(result.summary)
         assert header == SUMMARY_HEADER.split(","), (
-            "the summary header must be exactly the agreed column list"
+            "the summary header must be exactly the agreed column list, with 'mode' "
+            "right after 'level'"
         )
         assert [(row[0], row[1]) for row in rows] == [
             (model, level) for model in MODEL_ORDER for level in LEVEL_ORDER
         ]
 
-    def test_na_cells_are_literal_na_and_never_zero(self, tmp_path: Path) -> None:
+    def test_mode_column_distinguishes_isolated_from_pipeline(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        header, rows = read_summary(result.summary)
+        assert header[2] == "mode"
+        mode_by_key = {(row[0], row[1]): row[2] for row in rows}
+        for model in ("paddleocr", "trocr"):
+            assert mode_by_key[(model, "paragraphs")] == "pipeline", (
+                f"{model} paragraphs must be labelled mode=pipeline"
+            )
+            assert mode_by_key[(model, "words")] == "isolated"
+            assert mode_by_key[(model, "lines")] == "isolated"
+        for model in ("qwen-4b", "qwen-8b"):
+            assert mode_by_key[(model, "paragraphs")] == "isolated", (
+                f"{model} paragraphs stay isolated (vlm), never pipeline"
+            )
+            assert mode_by_key[(model, "words")] == "isolated"
+            assert mode_by_key[(model, "lines")] == "isolated"
+
+    def test_no_na_cells_remain(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        _, rows = read_summary(result.summary)
+        for row in rows:
+            assert "N/A" not in row, (
+                f"no cell may remain N/A now that paragraphs are covered: {row!r}"
+            )
+
+    def test_paragraph_cells_are_numeric(self, tmp_path: Path) -> None:
         from htrbench.evaluate import evaluate
 
         samples_path, _, run_paths = build_full_fixture(tmp_path)
@@ -462,12 +571,16 @@ class TestSummaryCsv:
 
         _, rows = read_summary(result.summary)
         by_key = {(row[0], row[1]): row for row in rows}
-        for model in ("paddleocr", "trocr"):
+        for model in MODEL_ORDER:
             row = by_key[(model, "paragraphs")]
-            assert all(cell == "N/A" for cell in row[2:]), (
-                f"{model} paragraphs cells must be exactly 'N/A', got {row!r}"
-            )
-            assert "0" not in row, "N/A cells must never be rendered as zero"
+            assert row[3] == str(SAMPLE_COUNTS["paragraphs"])
+            # Metric estimates sit at every third cell starting at index 4.
+            for index in (4, 7, 10, 13, 16, 19):
+                assert is_number(float(row[index])), (
+                    f"{model} paragraphs metric cell {header_name(index)} must be numeric"
+                )
+                assert is_number(float(row[index + 1])), "CI low must be numeric"
+                assert is_number(float(row[index + 2])), "CI high must be numeric"
 
     def test_numeric_cells_match_the_aggregated_metrics(self, tmp_path: Path) -> None:
         from htrbench.evaluate import evaluate
@@ -484,21 +597,205 @@ class TestSummaryCsv:
         by_key = {(row[0], row[1]): row for row in rows}
 
         trocr_words = by_key[("trocr", "words")]
-        assert trocr_words[2] == str(SAMPLE_COUNTS["words"])
-        assert float(trocr_words[3]) == 1.0, "trocr words predictions are exact matches"
-        for cell in trocr_words[3:5]:
+        assert trocr_words[3] == str(SAMPLE_COUNTS["words"])
+        assert float(trocr_words[4]) == 1.0, "trocr words predictions are exact matches"
+        for cell in trocr_words[4:6]:
             assert is_number(float(cell))
 
         paddle_lines = by_key[("paddleocr", "lines")]
-        assert float(paddle_lines[3]) == pytest.approx(2.0 / 3.0), (
+        assert float(paddle_lines[4]) == pytest.approx(2.0 / 3.0), (
             "one imperfect prediction among three must give EM 2/3"
         )
-        for index in (3, 6, 9, 12, 15, 18):
+        for index in (4, 7, 10, 13, 16, 19):
             assert is_number(float(paddle_lines[index])), (
                 "every metric estimate cell must be a number"
             )
             assert is_number(float(paddle_lines[index + 1]))
             assert is_number(float(paddle_lines[index + 2]))
+
+
+def header_name(index: int) -> str:
+    return SUMMARY_HEADER.split(",")[index]
+
+
+# ---------------------------------------------------------------------------
+# 3b. Paragraph scoring, raw sensitivity and mode validation (issue #38)
+# ---------------------------------------------------------------------------
+
+
+class TestParagraphScoring:
+    def test_paddle_and_trocr_paragraph_metrics_use_dehyphenation(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        for model in ("paddleocr", "trocr"):
+            em = manifest["models"][model]["levels"]["paragraphs"]["metrics"]["em"]
+            assert em["estimate"] == pytest.approx(1.0), (
+                f"{model} paragraph EM must be computed with paragraph=True "
+                f"(dehyphenation), got {em['estimate']!r}"
+            )
+
+    def test_qwen_paragraph_cells_are_rescored_with_paragraph_normalization(
+        self, tmp_path: Path
+    ) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        for model in ("qwen-4b", "qwen-8b"):
+            em = manifest["models"][model]["levels"]["paragraphs"]["metrics"]["em"]
+            assert em["estimate"] == pytest.approx(1.0), (
+                f"{model} paragraph cells must be re-scored with paragraph=True, "
+                f"got {em['estimate']!r}"
+            )
+
+    def test_paragraph_cells_record_the_raw_unnormalized_scores(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        for model in MODEL_ORDER:
+            level_entry = manifest["models"][model]["levels"]["paragraphs"]
+            raw = level_entry.get("raw") or level_entry.get("sensitivity")
+            assert isinstance(raw, dict) and raw, (
+                f"{model} paragraph cell must record the raw/un-normalized scores"
+            )
+            raw_em = raw["em"]
+            assert raw_em["estimate"] == pytest.approx(RAW_PARAGRAPH_EM), (
+                f"{model} raw paragraph EM must reflect the plain (un-dehyphenated) "
+                f"scoring ({RAW_PARAGRAPH_EM}), got {raw_em['estimate']!r}"
+            )
+            assert len(raw_em["ci95"]) == 2
+            assert all(is_number(bound) for bound in raw_em["ci95"])
+
+    def test_word_and_line_cells_keep_the_plain_scoring(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        paddle_lines = manifest["models"]["paddleocr"]["levels"]["lines"]["metrics"]
+        assert paddle_lines["em"]["estimate"] == pytest.approx(2.0 / 3.0), (
+            "word/line cells must keep the plain word/line scoring"
+        )
+
+
+class TestAggregateMode:
+    def test_aggregate_manifest_records_mode_per_cell(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        for model in ("paddleocr", "trocr"):
+            levels = manifest["models"][model]["levels"]
+            assert levels["paragraphs"]["mode"] == "pipeline"
+            assert levels["words"]["mode"] == "isolated"
+            assert levels["lines"]["mode"] == "isolated"
+        for model in ("qwen-4b", "qwen-8b"):
+            levels = manifest["models"][model]["levels"]
+            assert levels["paragraphs"]["mode"] == "isolated"
+            assert levels["words"]["mode"] == "isolated"
+
+
+class TestParagraphModeValidation:
+    @pytest.mark.parametrize("bad_mode", ["rec", "line", "vlm"])
+    def test_paragraph_run_with_a_recognizer_mode_is_rejected(
+        self, tmp_path: Path, bad_mode: str
+    ) -> None:
+        from htrbench.evaluate import EvaluateError, evaluate
+
+        samples_path, entries, run_paths = build_full_fixture(tmp_path)
+        paragraphs = [entry for entry in entries if entry["level"] == "paragraphs"]
+        write_run_dir(
+            run_paths["paddleocr"] / "paragraphs",
+            "paddleocr",
+            "paragraphs",
+            paragraphs,
+            mode=bad_mode,
+        )
+
+        with pytest.raises(EvaluateError) as excinfo:
+            evaluate(
+                {model: [path] for model, path in run_paths.items()},
+                samples_path,
+                tmp_path / "eval-out",
+                resamples=10,
+            )
+
+        message = str(excinfo.value).lower()
+        assert "paddleocr" in message
+        assert "paragraph" in message
+        assert "pipeline" in message, (
+            f"the error must say the paragraph run needs mode=pipeline, got: {excinfo.value}"
+        )
+
+    @pytest.mark.parametrize(
+        ("model", "level"), [("paddleocr", "words"), ("paddleocr", "lines"), ("trocr", "lines")]
+    )
+    def test_word_or_line_run_with_pipeline_mode_is_rejected(
+        self, tmp_path: Path, model: str, level: str
+    ) -> None:
+        from htrbench.evaluate import EvaluateError, evaluate
+
+        samples_path, entries, run_paths = build_full_fixture(tmp_path)
+        level_entries = [entry for entry in entries if entry["level"] == level]
+        write_run_dir(
+            run_paths[model] / level,
+            model,
+            level,
+            level_entries,
+            mode="pipeline",
+        )
+
+        with pytest.raises(EvaluateError) as excinfo:
+            evaluate(
+                {model_name: [path] for model_name, path in run_paths.items()},
+                samples_path,
+                tmp_path / "eval-out",
+                resamples=10,
+            )
+
+        message = str(excinfo.value).lower()
+        assert model in message
+        assert level in message
+        assert "pipeline" in message, (
+            "the error must say the pipeline mode is invalid at word/line level"
+        )
 
 
 # ---------------------------------------------------------------------------
