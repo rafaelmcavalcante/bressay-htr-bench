@@ -32,6 +32,8 @@ from htrbench.cost import (
 from htrbench.dataset import _write_text_atomic
 from htrbench.metrics import SampleMetrics, score
 from htrbench.paddle import PREDICTION_COLUMNS
+from htrbench.provenance import current_commit
+from htrbench.samples import SamplesError, read_sample_file
 
 QWEN_CHECKPOINT = "Qwen/Qwen3-VL-8B-Instruct"
 MIN_PIXELS = 1_024
@@ -282,10 +284,11 @@ def run_benchmark(
     checkpoint: str = QWEN_CHECKPOINT,
     split: str = _DEFAULT_SPLIT,
     crops_per_page: float | None = None,
+    samples_file: str | Path | None = None,
 ) -> BenchmarkResult:
     """Run Qwen3-VL predictions and write the parquet and manifest."""
     _validate_level(level)
-    if samples < 1:
+    if samples_file is None and samples < 1:
         raise BenchmarkError("samples must be at least 1")
 
     engine_config = _resolve_config(
@@ -296,8 +299,14 @@ def run_benchmark(
     root_path = Path(root)
     output = Path(output_dir)
 
-    entries = _read_index(index)
-    selected = _select_entries(entries, split=split, level=level, samples=samples, seed=seed)
+    if samples_file is not None:
+        try:
+            selected = read_sample_file(samples_file, split=split, level=level)
+        except SamplesError as exc:
+            raise BenchmarkError(str(exc)) from exc
+    else:
+        entries = _read_index(index)
+        selected = _select_entries(entries, split=split, level=level, samples=samples, seed=seed)
 
     try:
         config = load_cost_config(cost_config)
@@ -401,11 +410,28 @@ def run_benchmark(
     except CostError as exc:
         raise BenchmarkError(str(exc)) from exc
 
+    run_config: dict[str, Any] = {
+        "cost_config": str(cost_config),
+        "checkpoint": checkpoint,
+        "level": level,
+        "split": split,
+        "seed": seed,
+        "samples": samples,
+        "prompt": engine_config["prompt_id"],
+        "resolution": engine_config["resolution"],
+        "max_pixels": engine_config["custom_max_pixels"],
+        "allow_cpu": allow_cpu,
+    }
+    if samples_file is not None:
+        run_config["sample_file"] = str(samples_file)
+
     manifest: dict[str, Any] = {
         "command": "benchmark",
         "model": "qwen",
         "checkpoint": checkpoint,
         "mode": "vlm",
+        "commit": current_commit(),
+        "config": run_config,
         "level": level,
         "split": split,
         "seed": seed,
