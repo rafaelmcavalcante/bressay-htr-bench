@@ -636,12 +636,21 @@ class TestParagraphScoring:
         )
 
         manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
-        for model in ("paddleocr", "trocr"):
-            em = manifest["models"][model]["levels"]["paragraphs"]["metrics"]["em"]
-            assert em["estimate"] == pytest.approx(1.0), (
-                f"{model} paragraph EM must be computed with paragraph=True "
-                f"(dehyphenation), got {em['estimate']!r}"
-            )
+        # PaddleOCR's paragraph prediction for the hyphen sample is the exact
+        # dehyphenated reference, so paragraph=True gives EM 1.0. TrOCR's
+        # fixture prediction mis-spells the dehyphenated word ("amplamentemente"),
+        # so only the other paragraph sample matches and paragraph=True gives
+        # EM 0.5 — which also keeps the paired comparison non-trivial.
+        paddle_em = manifest["models"]["paddleocr"]["levels"]["paragraphs"]["metrics"]["em"]
+        assert paddle_em["estimate"] == pytest.approx(1.0), (
+            "paddleocr paragraph EM must be computed with paragraph=True "
+            f"(dehyphenation), got {paddle_em['estimate']!r}"
+        )
+        trocr_em = manifest["models"]["trocr"]["levels"]["paragraphs"]["metrics"]["em"]
+        assert trocr_em["estimate"] == pytest.approx(0.5), (
+            "trocr paragraph EM must be computed with paragraph=True: the dehyphenated "
+            f"reference matches only one of two samples, got {trocr_em['estimate']!r}"
+        )
 
     def test_qwen_paragraph_cells_are_rescored_with_paragraph_normalization(
         self, tmp_path: Path

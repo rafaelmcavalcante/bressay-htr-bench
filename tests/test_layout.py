@@ -104,11 +104,8 @@ class TestWarpPolygon:
                 [np.sin(angle), np.cos(angle)],
             ]
         )
-        corners = (
-            center
-            + rotation @ np.array([[-55.0, -35.0], [55.0, -35.0], [55.0, 35.0], [-55.0, 35.0]]).T
-        )
-        polygon = corners.T
+        corners = np.array([[-55.0, -35.0], [55.0, -35.0], [55.0, 35.0], [-55.0, 35.0]]).T
+        polygon = (center[:, None] + rotation @ corners).T
 
         crop = np.asarray(warp_polygon(image, polygon))
 
