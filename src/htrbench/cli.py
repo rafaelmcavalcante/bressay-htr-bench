@@ -105,19 +105,20 @@ def _build_parser() -> argparse.ArgumentParser:
     sample_parser.set_defaults(func=_data_sample)
 
     metrics_parser = subparsers.add_parser(
-        "metrics", help="Score a prediction CSV and write metrics with confidence intervals."
+        "metrics",
+        help="Score a prediction CSV or parquet and write metrics with confidence intervals.",
     )
     metrics_parser.add_argument(
         "--predictions",
         type=Path,
         required=True,
-        help="Prediction CSV with reference and prediction columns.",
+        help="Prediction CSV or parquet with reference and prediction columns.",
     )
     metrics_parser.add_argument(
         "--compare",
         type=Path,
         default=None,
-        help="Optional second prediction CSV for a paired EM comparison.",
+        help="Optional second prediction file (CSV or parquet) for a paired EM comparison.",
     )
     metrics_parser.add_argument(
         "--output",

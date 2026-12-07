@@ -191,7 +191,7 @@ def collect(
     runner: Runner | None = None,
 ) -> CollectResult:
     """Execute the remote bundle request and bring verified artifacts locally."""
-    if not run_id or Path(run_id).name != run_id or "\\" in run_id:
+    if not run_id or run_id in (".", "..") or Path(run_id).name != run_id or "\\" in run_id:
         raise CollectError(f"invalid run id: {run_id!r}")
 
     command = _build_command(
