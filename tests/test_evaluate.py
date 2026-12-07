@@ -786,6 +786,9 @@ class TestPaddleSampleFile:
 
         manifest = run_manifest(tmp_path / "out")
         assert str(manifest["config"]["sample_file"]) == str(tmp_path / "picked.jsonl")
+        assert manifest["config"]["samples"] == 5, (
+            "the config must record the number of selected samples, not the --samples default"
+        )
 
     def test_sample_file_without_matching_entries_raises_benchmark_error(
         self, tmp_path: Path
@@ -846,6 +849,9 @@ class TestTrocrSampleFile:
         assert ids == [entry["sample_id"] for entry in chosen]
         manifest = run_manifest(tmp_path / "out")
         assert str(manifest["config"]["sample_file"]) == str(tmp_path / "picked.jsonl")
+        assert manifest["config"]["samples"] == 3, (
+            "the config must record the number of selected samples, not the --samples default"
+        )
 
 
 class TestQwenSampleFile:
@@ -878,6 +884,9 @@ class TestQwenSampleFile:
         assert ids == [entry["sample_id"] for entry in chosen]
         manifest = run_manifest(tmp_path / "out")
         assert str(manifest["config"]["sample_file"]) == str(tmp_path / "picked.jsonl")
+        assert manifest["config"]["samples"] == 3, (
+            "the config must record the number of selected samples, not the --samples default"
+        )
 
 
 # ---------------------------------------------------------------------------
