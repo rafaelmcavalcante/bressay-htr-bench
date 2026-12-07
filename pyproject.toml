@@ -32,6 +32,7 @@ dev = [
 ]
 ml = [
   "torch>=2.0",
+  "torchvision>=0.28.0",
   "transformers>=4.40",
 ]
 
