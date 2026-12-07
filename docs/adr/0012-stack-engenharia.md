@@ -16,8 +16,9 @@ local e o pesquisador puxar para o molab. O molab oferece GPU RTX Pro 6000 de
 - Núcleo em pacote Python `htrbench` com CLI, configurado por YAML e executado
   com `uv run`; `uv.lock` versionado.
 - marimo permanece apenas para análise e figuras exploratórias, lendo parquet.
-- molab é hardware efêmero: clone do repositório, `uv sync`, executar script,
-  artefatos para o HF Hub. Não é ambiente de desenvolvimento.
+- molab é hardware efêmero: o notebook é o único arquivo sincronizado; ele
+  clona o repositório, roda `uv sync`, obtém dataset/pesos e executa o script,
+  com artefatos para o HF Hub. Não é ambiente de desenvolvimento.
 - Nenhum notebook é fonte de número publicado.
 
 ## Consequências

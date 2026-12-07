@@ -31,8 +31,9 @@ dev = [
   "types-pyyaml>=6.0",
 ]
 ml = [
-  "torch>=2.0",
-  "transformers>=4.40",
+  "torch>=2.14",
+  "torchvision>=0.28.0",
+  "transformers>=4.57",
 ]
 
 [tool.hatch.build.targets.wheel]

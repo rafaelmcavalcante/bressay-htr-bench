@@ -12,12 +12,16 @@ import json
 import os
 import re
 import shutil
+import sys
+import types
 import zipfile
 from pathlib import Path
 
 import pytest
 import yaml
 from test_cli import run_module
+
+from htrbench.dataset import fetch
 
 # page id -> (split, n_words, n_lines, n_paragraphs); every page also gets one
 # "pages"-level sample. Counts differ per page so that a bug mixing samples
@@ -163,6 +167,41 @@ class TestFetchFirstRun:
             for p in (root / "data" / level).rglob("*.txt")
         }
         assert sorted((e["level"], e["sample_id"]) for e in entries) == sorted(expected_samples)
+
+
+class TestDriveDownload:
+    def test_fetch_uses_the_current_gdown_api(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The Google Drive adapter must match the installed gdown signature.
+
+        gdown 6 removed ``fuzzy``; the fake below exposes the 6.x signature, so
+        forwarding ``fuzzy`` fails before the archive is written.
+        """
+        source, digest = build_dataset_zip(tmp_path)
+        url = "https://drive.google.com/file/d/FAKE/view?usp=sharing"
+        config, archive, root, index = write_dataset_config(tmp_path, sha256=digest, url=url)
+        calls: dict[str, object] = {}
+
+        def fake_download(url=None, output=None, quiet=False):
+            calls["url"] = url
+            calls["output"] = output
+            calls["quiet"] = quiet
+            assert output is not None
+            shutil.copyfile(source, output)
+            return output
+
+        monkeypatch.setitem(sys.modules, "gdown", types.SimpleNamespace(download=fake_download))
+
+        result = fetch(config)
+
+        assert result.skipped is False
+        assert archive.is_file()
+        assert (root / "data").is_dir()
+        assert index.is_file()
+        assert calls["url"] == url
+        assert calls["quiet"] is True
+        assert str(calls["output"]).endswith(".part")
 
 
 class TestFetchIdempotence:

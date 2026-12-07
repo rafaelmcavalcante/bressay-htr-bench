@@ -8,7 +8,7 @@ from importlib.metadata import version
 from pathlib import Path
 from typing import cast
 
-from htrbench import trocr
+from htrbench import qwen, trocr
 from htrbench.config import ConfigError, load_config
 from htrbench.cost import CostError, run_cost
 from htrbench.dataset import DatasetError, compute_stats, fetch
@@ -207,7 +207,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     benchmark_parser.add_argument(
         "--model",
-        choices=("paddleocr", "trocr"),
+        choices=("paddleocr", "trocr", "qwen"),
         default="paddleocr",
         help="Model family to benchmark (default: paddleocr).",
     )
@@ -273,6 +273,29 @@ def _build_parser() -> argparse.ArgumentParser:
         type=float,
         default=None,
         help="Override the config's crops per page.",
+    )
+    benchmark_parser.add_argument(
+        "--prompt",
+        choices=tuple(qwen.PROMPTS),
+        default=None,
+        help="Qwen prompt variant (qwen only; default: faithful).",
+    )
+    benchmark_parser.add_argument(
+        "--resolution",
+        choices=tuple(qwen.RESOLUTION_SCALES),
+        default=None,
+        help="Qwen input resolution level (qwen only; default: default).",
+    )
+    benchmark_parser.add_argument(
+        "--max-pixels",
+        type=int,
+        default=None,
+        help=("Qwen absolute target area for every image, overriding --resolution (qwen only)."),
+    )
+    benchmark_parser.add_argument(
+        "--allow-cpu",
+        action="store_true",
+        help="Allow Qwen to run on CPU, which is impractically slow (qwen only).",
     )
     benchmark_parser.set_defaults(func=_benchmark)
 
@@ -425,6 +448,66 @@ def _preprocess_report(args: argparse.Namespace) -> int:
 
 
 def _benchmark(args: argparse.Namespace) -> int:
+    if args.model == "qwen":
+        if (
+            args.pipeline
+            or args.det_checkpoint is not None
+            or args.legacy
+            or args.baseline is not None
+        ):
+            print(
+                "htrbench benchmark: --pipeline, --det-checkpoint, --legacy and --baseline "
+                "are not valid with --model qwen",
+                file=sys.stderr,
+            )
+            return 1
+        try:
+            result: BenchmarkResult | trocr.BenchmarkResult | qwen.BenchmarkResult = (
+                qwen.run_benchmark(
+                    args.index,
+                    args.root,
+                    args.output,
+                    level=args.level,
+                    samples=args.samples,
+                    seed=args.seed,
+                    device=args.device,
+                    cost_config=args.cost_config,
+                    prompt=args.prompt if args.prompt is not None else "faithful",
+                    resolution=(args.resolution if args.resolution is not None else "default"),
+                    max_pixels=args.max_pixels,
+                    allow_cpu=args.allow_cpu,
+                    checkpoint=args.checkpoint or qwen.QWEN_CHECKPOINT,
+                    split=args.split,
+                    crops_per_page=args.crops_per_page,
+                )
+            )
+        except qwen.BenchmarkError as exc:
+            print(f"htrbench benchmark: {exc}", file=sys.stderr)
+            return 1
+        print(
+            f"htrbench benchmark: {result.images} images "
+            f"({result.ok} ok, {result.errors} errors), "
+            f"predictions.parquet and manifest.json at {result.output}"
+        )
+        return 0
+
+    qwen_flags = [
+        flag
+        for flag, used in (
+            ("--prompt", args.prompt is not None),
+            ("--resolution", args.resolution is not None),
+            ("--max-pixels", args.max_pixels is not None),
+            ("--allow-cpu", args.allow_cpu),
+        )
+        if used
+    ]
+    if qwen_flags:
+        print(
+            f"htrbench benchmark: {', '.join(qwen_flags)} only valid with --model qwen",
+            file=sys.stderr,
+        )
+        return 1
+
     if args.model == "paddleocr":
         if args.legacy:
             print(
@@ -439,7 +522,7 @@ def _benchmark(args: argparse.Namespace) -> int:
             )
             return 1
         try:
-            result: BenchmarkResult | trocr.BenchmarkResult = run_benchmark(
+            result = run_benchmark(
                 args.index,
                 args.root,
                 args.output,
