@@ -31,15 +31,17 @@ from htrbench.cost import (
     sample_power_watts,
 )
 from htrbench.dataset import _write_text_atomic
+from htrbench.layout import reading_order, warp_polygon
 from htrbench.metrics import SampleMetrics, score
-from htrbench.paddle import PREDICTION_COLUMNS
+from htrbench.paddle import PREDICTION_COLUMNS, _lookup
 from htrbench.provenance import current_commit
 from htrbench.samples import SamplesError, read_sample_file
 
 TROCR_CHECKPOINT = "microsoft/trocr-large-handwritten"
+DETECTION_CHECKPOINT = "PP-OCRv6_medium_det"
 IMAGE_SIZE = 384
-SUPPORTED_LEVELS = ("words", "lines")
-NOT_APPLICABLE_LEVELS = ("paragraphs", "pages")
+SUPPORTED_LEVELS = ("words", "lines", "paragraphs")
+NOT_APPLICABLE_LEVELS = ("pages",)
 
 _DEFAULT_SPLIT = "test"
 _DEFAULT_SAMPLES = 20
@@ -47,8 +49,9 @@ _DEFAULT_SEED = 42
 _NATIVE_MAX_LENGTH = 20
 _LEGACY_MAX_LENGTH = 256
 _NOT_APPLICABLE_REASON = (
-    "TrOCR is a line-level recognizer; paragraph and page levels are not "
-    "supported by this architecture."
+    "TrOCR is a line-level recognizer; pages are not supported by this "
+    "architecture. Paragraphs are only supported through the detector + TrOCR "
+    "pipeline."
 )
 
 _COLUMN_TYPES: dict[str, pa.DataType] = {
@@ -77,7 +80,7 @@ class BenchmarkError(Exception):
 
 
 class _Transcriber(Protocol):
-    def transcribe(self, image_path: Path) -> str: ...
+    def transcribe(self, source: object) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -96,10 +99,15 @@ class BenchmarkResult:
 class _Engine:
     mode: str
     config: dict[str, Any]
-    run: Callable[[Path], str]
+    run: Callable[[object], str]
 
-    def transcribe(self, image_path: str | Path) -> str:
-        return self.run(Path(image_path))
+    def transcribe(self, source: object) -> str:
+        return self.run(source)
+
+
+def _import_paddleocr() -> Any:
+    """Import paddleocr lazily so it stays an optional dependency."""
+    return importlib.import_module("paddleocr")
 
 
 def _import_transformers() -> Any:
@@ -186,13 +194,17 @@ def run_benchmark(
     transcriber: _Transcriber | None = None,
     legacy: bool = False,
     baseline: str | Path | None = None,
+    pipeline: bool = False,
+    det_checkpoint: str | None = None,
     checkpoint: str = TROCR_CHECKPOINT,
     split: str = _DEFAULT_SPLIT,
     crops_per_page: float | None = None,
+    paragraphs_per_page: float | None = None,
     samples_file: str | Path | None = None,
 ) -> BenchmarkResult:
-    """Run line-level predictions and write the parquet and manifest."""
+    """Run line-level predictions (or a paragraph detector+TrOCR pipeline)."""
     _validate_level(level)
+    _validate_combination(level, pipeline)
     if samples_file is None and samples < 1:
         raise BenchmarkError("samples must be at least 1")
 
@@ -217,6 +229,7 @@ def run_benchmark(
 
     engine_config = _generation_config(legacy)
     not_applicable = level in NOT_APPLICABLE_LEVELS
+    detector_checkpoint = (det_checkpoint or DETECTION_CHECKPOINT) if pipeline else None
 
     rows: list[dict[str, Any]] = []
     latencies: list[float] = []
@@ -234,11 +247,20 @@ def run_benchmark(
         total_seconds = time.perf_counter() - workload_start
     else:
         if transcriber is not None:
-            engine: _Transcriber = transcriber
+            line_engine: _Transcriber = transcriber
         else:
             built_engine = build_engine(device=device, legacy=legacy, checkpoint=checkpoint)
-            engine = built_engine
+            line_engine = built_engine
             engine_config = dict(built_engine.config)
+        if pipeline:
+            detector = _build_detector(device, detector_checkpoint)
+            engine: _Transcriber = _Engine(
+                mode="pipeline",
+                config=engine_config,
+                run=lambda source: _paragraph_text(detector, line_engine, source),
+            )
+        else:
+            engine = line_engine
         workload_start = time.perf_counter()
         if hardware.kind == "gpu":
             power_samples.append(
@@ -312,13 +334,18 @@ def run_benchmark(
             hardware=hardware,
             power_samples=tuple(power_samples),
         )
+        per_page = paragraphs_per_page if level == "paragraphs" else crops_per_page
+        if level == "paragraphs" and per_page is None:
+            per_page = 1.0
         try:
-            cost_manifest = build_manifest(measurement, config, crops_per_page=crops_per_page)
+            cost_manifest = build_manifest(measurement, config, crops_per_page=per_page)
         except CostError as exc:
             raise BenchmarkError(str(exc)) from exc
         latency = dict(cost_manifest["latency"])
         energy = cost_manifest["energy"]
         per_1000 = cost_manifest["per_1000_pages"]
+        if level == "paragraphs" and paragraphs_per_page is None:
+            per_1000 = {"seconds": "N/A", "usd": "N/A", "energy_joules": "N/A"}
         pricing = cost_manifest["pricing"]
         hardware_block = cost_manifest["hardware"]
     latency["mean_seconds"] = "N/A" if not_applicable else mean_seconds
@@ -338,16 +365,33 @@ def run_benchmark(
         "samples": len(selected),
         "legacy": legacy,
     }
+    if level == "paragraphs":
+        run_config["paragraphs_per_page"] = paragraphs_per_page
     if samples_file is not None:
         run_config["sample_file"] = str(samples_file)
+
+    supported_levels: tuple[str, ...]
+    not_applicable_levels: tuple[str, ...]
+    if pipeline:
+        supported_levels = ("paragraphs",)
+        not_applicable_levels = ("words", "lines", "pages")
+    else:
+        supported_levels = ("words", "lines")
+        not_applicable_levels = ("paragraphs", "pages")
 
     manifest: dict[str, Any] = {
         "command": "benchmark",
         "model": "trocr",
         "checkpoint": checkpoint,
-        "mode": "line",
+        "mode": "pipeline" if pipeline else "line",
         "commit": current_commit(),
         "config": run_config,
+        "pipeline": {
+            "detector": pipeline,
+            "detector_checkpoint": detector_checkpoint,
+            "segmentation": "reading_order+warp" if pipeline else None,
+            "recognizer": True,
+        },
         "level": level,
         "split": split,
         "seed": seed,
@@ -356,6 +400,7 @@ def run_benchmark(
         "latency": latency,
         "energy": energy,
         "per_1000_pages": per_1000,
+        "paragraphs_per_page": (paragraphs_per_page if level == "paragraphs" else "N/A"),
         "pricing": pricing,
         "hardware": hardware_block,
         "artifacts": {"predictions": "predictions.parquet"},
@@ -369,8 +414,8 @@ def run_benchmark(
             "max_length": engine_config["max_length"],
         },
         "levels": {
-            "supported": list(SUPPORTED_LEVELS),
-            "not_applicable": list(NOT_APPLICABLE_LEVELS),
+            "supported": list(supported_levels),
+            "not_applicable": list(not_applicable_levels),
             "not_applicable_reason": _NOT_APPLICABLE_REASON,
         },
     }
@@ -492,15 +537,57 @@ def _prepare_image(image: npt.NDArray[np.uint8], config: dict[str, Any]) -> npt.
     return preprocess_image(image)
 
 
+def _build_detector(device: str, det_checkpoint: str | None) -> Any:
+    try:
+        module = _import_paddleocr()
+    except ImportError as exc:
+        raise BenchmarkError(
+            "paddleocr is not installed; install it with 'pip install paddleocr paddlepaddle'"
+        ) from exc
+    return module.TextDetection(
+        model_name=det_checkpoint,
+        device=device,
+        enable_mkldnn=False,
+    )
+
+
+def _detected_polygons(detector: Any, path: Path) -> list[npt.NDArray[np.float64]]:
+    polygons: list[npt.NDArray[np.float64]] = []
+    for result in detector.predict(input=str(path)) or []:
+        found = _lookup(result, "dt_polys")
+        if found:
+            polygons.extend(np.asarray(polygon, dtype=float) for polygon in found)
+    return polygons
+
+
+def _paragraph_text(detector: Any, line_engine: _Transcriber, source: object) -> str:
+    path = Path(source) if isinstance(source, (str, Path)) else None
+    if path is None:
+        raise BenchmarkError("the paragraph pipeline needs an image path")
+    image = _read_image(path)
+
+    polygons = _detected_polygons(detector, path)
+    parts: list[str] = []
+    for index in reading_order(polygons):
+        crop = warp_polygon(image, polygons[index])
+        text = line_engine.transcribe(crop)
+        if text:
+            parts.append(str(text))
+    return "\n".join(parts)
+
+
 def _transcribe(
     processor: Any,
     model: Any,
     torch: Any,
-    path: Path,
+    source: object,
     config: dict[str, Any],
     device: str,
 ) -> str:
-    image = _read_image(path)
+    if isinstance(source, (str, Path)):
+        image = _read_image(Path(source))
+    else:
+        image = np.asarray(source, dtype=np.uint8)
     prepared = _to_rgb(_prepare_image(image, config))
     inputs = processor(images=prepared, do_resize=False, return_tensors="pt")
     pixel_values = _move_to(inputs.pixel_values, device)
@@ -522,6 +609,20 @@ def _validate_level(level: str) -> None:
         return
     allowed = ", ".join((*SUPPORTED_LEVELS, *NOT_APPLICABLE_LEVELS))
     raise BenchmarkError(f"unknown level '{level}'; expected one of: {allowed}")
+
+
+def _validate_combination(level: str, pipeline: bool) -> None:
+    if level == "paragraphs" and not pipeline:
+        raise BenchmarkError(
+            "TrOCR paragraph level requires the detector + segmentation + "
+            "line recognizer pipeline; pass --pipeline instead of sending the "
+            "paragraph crop directly to the line recognizer"
+        )
+    if pipeline and level in ("words", "lines"):
+        raise BenchmarkError(
+            f"the paragraph pipeline (detector + segmentation + TrOCR per line) "
+            f"is only valid at paragraph level, not '{level}'"
+        )
 
 
 def _read_index(index: Path) -> list[dict[str, Any]]:

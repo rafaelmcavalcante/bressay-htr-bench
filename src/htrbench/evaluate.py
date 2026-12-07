@@ -25,8 +25,8 @@ REQUIRED_MODELS = {
 }
 
 APPLICABLE_LEVELS = {
-    "paddleocr": ("words", "lines"),
-    "trocr": ("words", "lines"),
+    "paddleocr": ("words", "lines", "paragraphs"),
+    "trocr": ("words", "lines", "paragraphs"),
     "qwen-4b": ("words", "lines", "paragraphs"),
     "qwen-8b": ("words", "lines", "paragraphs"),
 }
@@ -38,6 +38,7 @@ _PROVENANCE_FIELDS = ("commit", "seed", "config", "hardware")
 _SUMMARY_COLUMNS = (
     "model",
     "level",
+    "mode",
     "samples",
     "em",
     "em_ci_low",
@@ -120,11 +121,13 @@ def evaluate(
 
         runs_entries: list[dict[str, Any]] = []
         per_level: dict[str, list[_Prediction]] = {level: [] for level in APPLICABLE_LEVELS[model]}
+        mode_by_level: dict[str, str] = {}
         for run_dir in run_dirs:
             run_manifest = _load_manifest(run_dir)
-            level = _validate_source_manifest(model, run_dir, run_manifest)
+            level, run_mode = _validate_source_manifest(model, run_dir, run_manifest)
             run_rows = _load_predictions(run_dir)
             per_level[level].extend(run_rows)
+            mode_by_level[level] = run_mode
             runs_entries.append(
                 {
                     "path": str(run_dir),
@@ -145,11 +148,17 @@ def evaluate(
             rows = per_level[level]
             _validate_level_rows(model, level, rows, ids_by_level[level])
             predictions[(model, level)] = rows
-            scored = [score(row.reference, row.prediction) for row in rows]
-            levels[level] = {
+            paragraph = level == "paragraphs"
+            scored = [score(row.reference, row.prediction, paragraph=paragraph) for row in rows]
+            entry: dict[str, Any] = {
+                "mode": "pipeline" if mode_by_level.get(level) == "pipeline" else "isolated",
                 "samples": len(rows),
                 "metrics": _metric_blocks(scored, rows, seed=seed, resamples=resamples),
             }
+            if paragraph:
+                raw_scored = [score(row.reference, row.prediction, paragraph=False) for row in rows]
+                entry["raw"] = _metric_blocks(raw_scored, rows, seed=seed, resamples=resamples)
+            levels[level] = entry
 
         models[model] = {
             "checkpoint": REQUIRED_MODELS[model],
@@ -300,7 +309,9 @@ def _load_manifest(run_dir: Path) -> dict[str, Any]:
     return cast("dict[str, Any]", raw)
 
 
-def _validate_source_manifest(model: str, run_dir: Path, manifest: Mapping[str, Any]) -> str:
+def _validate_source_manifest(
+    model: str, run_dir: Path, manifest: Mapping[str, Any]
+) -> tuple[str, str]:
     manifest_path = run_dir / "manifest.json"
     for field in _PROVENANCE_FIELDS:
         if _is_empty(manifest.get(field)):
@@ -321,7 +332,22 @@ def _validate_source_manifest(model: str, run_dir: Path, manifest: Mapping[str, 
         raise EvaluateError(f"run manifest '{manifest_path}' has no level")
     if level not in APPLICABLE_LEVELS[model]:
         raise EvaluateError(f"{model} does not support level '{level}' from '{manifest_path}'")
-    return level
+
+    mode = manifest.get("mode")
+    if not isinstance(mode, str) or not mode:
+        raise EvaluateError(f"run manifest '{manifest_path}' has no mode")
+    if level == "paragraphs":
+        if model in ("paddleocr", "trocr") and mode != "pipeline":
+            raise EvaluateError(
+                f"{model} paragraph run '{manifest_path}' has mode '{mode}'; "
+                "paragraph runs require mode=pipeline"
+            )
+    elif mode == "pipeline":
+        raise EvaluateError(
+            f"{model} {level} run '{manifest_path}' has mode=pipeline; the pipeline "
+            "is only valid at paragraph level"
+        )
+    return level, mode
 
 
 def _is_empty(value: Any) -> bool:
@@ -422,16 +448,19 @@ def _paired_comparisons(
 ) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for level in _LEVELS:
+        paragraph = level == "paragraphs"
         applicable = [model for model in _MODEL_ORDER if level in APPLICABLE_LEVELS[model]]
         for index, first in enumerate(applicable):
             for second in applicable[index + 1 :]:
                 rows_first = predictions[(first, level)]
                 rows_second = predictions[(second, level)]
                 second_em = {
-                    row.sample_id: score(row.reference, row.prediction).em for row in rows_second
+                    row.sample_id: score(row.reference, row.prediction, paragraph=paragraph).em
+                    for row in rows_second
                 }
                 differences = [
-                    second_em[row.sample_id] - score(row.reference, row.prediction).em
+                    second_em[row.sample_id]
+                    - score(row.reference, row.prediction, paragraph=paragraph).em
                     for row in rows_first
                 ]
                 result = paired_bootstrap(differences, seed=seed, resamples=resamples)
@@ -460,7 +489,7 @@ def _summary_text(models: Mapping[str, Any]) -> str:
             if block == "N/A":
                 rows.append([model, level, *(["N/A"] * (len(_SUMMARY_COLUMNS) - 2))])
                 continue
-            cells = [model, level, str(block["samples"])]
+            cells = [model, level, str(block["mode"]), str(block["samples"])]
             metrics = block["metrics"]
             for key in _METRIC_KEYS:
                 metric = metrics[key]

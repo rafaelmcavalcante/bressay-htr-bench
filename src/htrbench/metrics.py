@@ -87,10 +87,21 @@ def normalize_text(text: str) -> str:
     return " ".join(cleaned.split()).lower()
 
 
-def score(reference: str, prediction: str) -> SampleMetrics:
-    """Score one pair after applying the annotation cleanup."""
-    cleaned_reference = normalize_text(reference)
-    cleaned_prediction = normalize_text(prediction)
+def normalize_paragraph_text(text: str) -> str:
+    """Apply the annotation cleanup plus BRESSAY paragraph dehyphenation."""
+    dehyphenated = re.sub(r"(\w)-\s+", r"\1", text)
+    return normalize_text(dehyphenated)
+
+
+def score(reference: str, prediction: str, *, paragraph: bool = False) -> SampleMetrics:
+    """Score one pair after applying the annotation cleanup.
+
+    ``paragraph=True`` also dehyphenates words split by a line break, the
+    BRESSAY paragraph convention; word and line scoring stays unchanged.
+    """
+    normalizer = normalize_paragraph_text if paragraph else normalize_text
+    cleaned_reference = normalizer(reference)
+    cleaned_prediction = normalizer(prediction)
 
     if not cleaned_reference and not cleaned_prediction:
         return SampleMetrics(
@@ -478,6 +489,7 @@ __all__ = [
     "SampleMetrics",
     "cluster_bootstrap_ci",
     "naive_bootstrap_ci",
+    "normalize_paragraph_text",
     "normalize_text",
     "paired_bootstrap",
     "run_metrics",

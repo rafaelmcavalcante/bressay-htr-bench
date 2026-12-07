@@ -46,3 +46,13 @@ recortes de palavra — o detector erra ou devolve vazio nesse cenário.
   mudam.
 - O custo de um run de parágrafo não usa `crops_per_page` de linhas; reporta
   `per_1000_pages` como `N/A` ou usa um `paragraphs_per_page` explícito.
+
+| Modelo | Palavra/linha | Parágrafo | Rótulo no agregado |
+| --- | --- | --- | --- |
+| PaddleOCR | recognizer isolado | pipeline detector + recognizer | `isolated` / `pipeline` |
+| TrOCR | TrOCR isolado | detector Paddle + ordem de leitura + warp + TrOCR por linha | `isolated` / `pipeline` |
+| Qwen 4B/8B | VLM isolado | VLM isolado | `isolated` |
+
+O agregado zero-shot distingue `mode=isolated` de `mode=pipeline` no
+`summary.csv` e no manifest; a versão crua (sem dehyphenation) dos parágrafos
+fica registrada como sensibilidade, ao lado da versão normalizada.
