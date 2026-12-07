@@ -279,7 +279,7 @@ def run_benchmark(
         "level": level,
         "split": split,
         "seed": seed,
-        "samples": samples,
+        "samples": len(selected),
     }
     if samples_file is not None:
         run_config["sample_file"] = str(samples_file)

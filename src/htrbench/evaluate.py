@@ -15,6 +15,7 @@ import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
 from htrbench.dataset import _write_text_atomic
 from htrbench.metrics import SampleMetrics, cluster_bootstrap_ci, paired_bootstrap, score
+from htrbench.provenance import current_commit
 
 REQUIRED_MODELS = {
     "paddleocr": "PP-OCRv6_medium_rec",
@@ -122,11 +123,13 @@ def evaluate(
         for run_dir in run_dirs:
             run_manifest = _load_manifest(run_dir)
             level = _validate_source_manifest(model, run_dir, run_manifest)
-            per_level[level].extend(_load_predictions(run_dir))
+            run_rows = _load_predictions(run_dir)
+            per_level[level].extend(run_rows)
             runs_entries.append(
                 {
                     "path": str(run_dir),
                     "manifest": str(run_dir / "manifest.json"),
+                    "samples": len(run_rows),
                     "commit": run_manifest["commit"],
                     "seed": run_manifest["seed"],
                     "config": run_manifest["config"],
@@ -155,16 +158,34 @@ def evaluate(
         }
 
     output = Path(output_dir)
+    samples_reference = str(Path(samples_path).resolve())
+    hardware = {
+        model: sorted({_hardware_kind(run["hardware"]) for run in model_entry["runs"]})
+        for model, model_entry in models.items()
+    }
     manifest: dict[str, Any] = {
         "command": "evaluate",
         "experiment": "zero-shot",
+        "commit": current_commit(),
+        "config": {
+            "bootstrap": "cluster_page",
+            "confidence": 0.95,
+            "resamples": resamples,
+            "samples": samples_reference,
+        },
         "seed": seed,
         "resamples": resamples,
         "bootstrap": "cluster_page",
+        "hardware": hardware,
+        "artifacts": {
+            "manifest": "manifest.json",
+            "samples": samples_reference,
+            "summary": "summary.csv",
+        },
         "samples": {
             "count": len(samples),
             "levels": counts,
-            "path": str(Path(samples_path).resolve()),
+            "path": samples_reference,
         },
         "models": models,
         "paired": _paired_comparisons(predictions, seed=seed, resamples=resamples),
@@ -332,6 +353,14 @@ def _load_predictions(run_dir: Path) -> list[_Prediction]:
 
 def _as_text(value: object) -> str:
     return "" if value is None else str(value)
+
+
+def _hardware_kind(hardware: object) -> str:
+    if isinstance(hardware, Mapping):
+        kind = hardware.get("kind")
+        if isinstance(kind, str) and kind:
+            return kind
+    return "unknown"
 
 
 def _validate_level_rows(

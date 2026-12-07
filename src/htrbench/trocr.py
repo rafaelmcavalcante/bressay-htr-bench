@@ -335,7 +335,7 @@ def run_benchmark(
         "level": level,
         "split": split,
         "seed": seed,
-        "samples": samples,
+        "samples": len(selected),
         "legacy": legacy,
     }
     if samples_file is not None:

@@ -416,7 +416,7 @@ def run_benchmark(
         "level": level,
         "split": split,
         "seed": seed,
-        "samples": samples,
+        "samples": len(selected),
         "prompt": engine_config["prompt_id"],
         "resolution": engine_config["resolution"],
         "max_pixels": engine_config["custom_max_pixels"],
