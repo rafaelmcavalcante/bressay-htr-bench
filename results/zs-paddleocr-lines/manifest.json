@@ -1,0 +1,65 @@
+{
+  "artifacts": {
+    "predictions": "predictions.parquet"
+  },
+  "checkpoint": "PP-OCRv6_medium_rec",
+  "command": "benchmark",
+  "commit": "c4806b96e90d046a4a00a2e70249c7880c911890",
+  "config": {
+    "checkpoint": "PP-OCRv6_medium_rec",
+    "cost_config": "configs/custo.yaml",
+    "level": "lines",
+    "sample_file": "data/eval/main.jsonl",
+    "samples": 20,
+    "seed": 42,
+    "split": "test"
+  },
+  "counts": {
+    "errors": 0,
+    "ok": 1000,
+    "total": 1000
+  },
+  "energy": {
+    "average_power_watts": "N/A",
+    "j_per_image": "N/A",
+    "power_samples_watts": "N/A",
+    "samples": 0,
+    "total_joules": "N/A"
+  },
+  "hardware": {
+    "cpu_count": 20,
+    "kind": "cpu",
+    "name": "x86_64",
+    "ram_peak_bytes": 208228352,
+    "vram_peak_bytes": "N/A"
+  },
+  "latency": {
+    "p50_seconds": 0.17371444000036718,
+    "p95_seconds": 0.25701646680040535,
+    "samples": 1000,
+    "throughput_images_per_second": 5.654335248589235,
+    "total_seconds": 176.85544914399998
+  },
+  "level": "lines",
+  "mode": "rec",
+  "model": "paddleocr",
+  "per_1000_pages": {
+    "energy_joules": "N/A",
+    "seconds": 77476.64024016376,
+    "usd": 47.13162281276628
+  },
+  "pipeline": {
+    "detector": false,
+    "detector_checkpoint": null,
+    "recognizer": true
+  },
+  "pricing": {
+    "consulted": "2026-12-06",
+    "currency": "USD",
+    "price_per_gpu_hour": 2.19,
+    "source": "howmanygpus.ai — median on-demand price across 14 providers for NVIDIA RTX PRO 6000 Blackwell 96 GB (molab hardware class)"
+  },
+  "samples": 20,
+  "seed": 42,
+  "split": "test"
+}
