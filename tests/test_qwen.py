@@ -3,11 +3,11 @@
 Same two layers as ``tests/test_paddle.py`` and ``tests/test_trocr.py``:
 
 - Unit tests against the ``htrbench.qwen`` public seam (``QWEN_CHECKPOINT``,
-  ``SUPPORTED_LEVELS``, ``PROMPTS``, ``RESOLUTION_SCALES``, ``DEFAULT_MAX_PIXELS``,
-  ``MIN_PIXELS``, ``MAX_NEW_TOKENS``, ``PREDICTION_COLUMNS``, ``BenchmarkError``,
-  ``BenchmarkResult``, ``build_engine``, ``run_benchmark``). These fail with
-  ``ModuleNotFoundError`` while the module does not exist — the expected failure
-  for this phase.
+  ``SUPPORTED_LEVELS``, ``PROMPTS``, ``RESOLUTION_SCALES``, ``MIN_PIXELS``,
+  ``MAX_PIXELS``, ``MAX_NEW_TOKENS``, ``PREDICTION_COLUMNS``, ``BenchmarkError``,
+  ``BenchmarkResult``, ``resolution_target_pixels``, ``preprocess_image``,
+  ``build_engine``, ``run_benchmark``). These fail with ``ModuleNotFoundError``
+  while the module does not exist — the expected failure for this phase.
 - CLI tests running ``python -m htrbench benchmark --model qwen`` as a subprocess
   (same harness as ``test_cli.py``) against a synthetic JSONL index built at
   runtime in ``tmp_path``.
@@ -18,10 +18,18 @@ either through an injected ``transcriber`` or through fake ``transformers``/
 ``torch`` modules returned by monkeypatched ``_import_transformers``/
 ``_import_torch`` (in-process) or placed on ``PYTHONPATH`` (subprocess). The
 fake ``transformers`` module records ``from_pretrained`` kwargs (especially
-``max_pixels``/``min_pixels``), records the prompt text in
-``apply_chat_template`` and the ``generate`` kwargs, returns fixed padded text
-(so stripping is observable), and can sleep proportionally to ``max_pixels`` so
-the cost-per-resolution direction is measurable offline.
+``max_pixels``/``min_pixels``), records the area of the image it receives in
+``__call__``, records the prompt text in ``apply_chat_template`` and the
+``generate`` kwargs, returns fixed padded text (so stripping is observable),
+and can sleep proportionally to the received image area (env
+``QWENFAKE_SLEEP_MS_AT_BASE``) so the cost-per-resolution direction is
+measurable offline.
+
+Resolution contract (issue #11 revision): the levels 0.25x/1x/4x scale each
+image's native area — the engine resizes the image with ``preprocess_image``
+before the processor — clamped to the global floor ``MIN_PIXELS`` (1,024) and
+ceiling ``MAX_PIXELS`` (16,777,216). ``max_pixels`` selects an absolute custom
+target for every image instead of a level.
 """
 
 import dataclasses
@@ -34,10 +42,13 @@ import sys
 from pathlib import Path
 
 import cv2
+import numpy as np
 import pyarrow.parquet as pq
 import pytest
 from test_cli import run_module
 from test_paddle import (
+    HEIGHT,
+    WIDTH,
     FakeTranscriber,
     build_crop,
     build_index,
@@ -69,10 +80,12 @@ QWEN_PROMPTS = {
     ),
 }
 
-DEFAULT_MAX_PIXELS = 16_777_216
-MIN_PIXELS = 65_536
+MAX_PIXELS = 16_777_216
+MIN_PIXELS = 1_024
 MAX_NEW_TOKENS = 256
-EXPECTED_MAX_PIXELS = {"low": 4_194_304, "default": 16_777_216, "high": 67_108_864}
+CUSTOM_MAX_PIXELS = 8_388_608
+# Targets for the synthetic 240x80 crops (native area 19,200 px).
+EXPECTED_TARGETS = {"low": 4_800, "default": 19_200, "high": 76_800}
 
 QWEN_REQUIRED_MANIFEST_KEYS = (
     "command",
@@ -170,6 +183,28 @@ class _Inputs(dict):
             raise AttributeError(name) from exc
 
 
+def _image_area(image) -> int | None:
+    shape = getattr(image, "shape", None)
+    if not isinstance(shape, (tuple, list)) or len(shape) < 2:
+        return None
+    try:
+        return int(shape[0]) * int(shape[1])
+    except (TypeError, ValueError):
+        return None
+
+
+def _first_images(args, kwargs):
+    """The images argument, whether passed by keyword or positionally."""
+    for candidate in [kwargs.get("images"), *args]:
+        if (
+            isinstance(candidate, (list, tuple))
+            and candidate
+            and _image_area(candidate[0]) is not None
+        ):
+            return candidate
+    return None
+
+
 class _Processor:
     def __init__(self, **kwargs):
         self.kwargs = dict(kwargs)
@@ -185,15 +220,20 @@ class _Processor:
         return "CHAT-TEMPLATE-TEXT"
 
     def __call__(self, *args, **kwargs):
-        max_pixels = self.kwargs.get("max_pixels")
-        factor = float(os.environ.get("QWENFAKE_SLEEP_MS_AT_DEFAULT", "0") or 0)
-        if (
-            factor > 0
-            and isinstance(max_pixels, (int, float))
-            and not isinstance(max_pixels, bool)
-        ):
-            time.sleep(max_pixels / 16777216.0 * factor / 1000.0)
-        _record({"event": "process", "kwargs": _serialize_kwargs(kwargs)})
+        images = _first_images(args, kwargs)
+        area = _image_area(images[0]) if images else None
+        factor = float(os.environ.get("QWENFAKE_SLEEP_MS_AT_BASE", "0") or 0)
+        if factor > 0 and area:
+            # Sleep proportional to the received image area; the base is one
+            # 240x80 crop (19,200 px) so the factor is milliseconds per crop.
+            time.sleep(area / 19200.0 * factor / 1000.0)
+        _record(
+            {
+                "event": "process",
+                "kwargs": _serialize_kwargs(kwargs),
+                "image_area": area,
+            }
+        )
         return _Inputs({"input_ids": FakeIds(), "pixel_values": _Dummy()})
 
     def batch_decode(self, sequences=None, skip_special_tokens=True, **kwargs):
@@ -405,7 +445,7 @@ class TestPublicSurface:
         import htrbench.qwen as qwen
 
         assert qwen.QWEN_CHECKPOINT == QWEN_CHECKPOINT
-        assert qwen.DEFAULT_MAX_PIXELS == DEFAULT_MAX_PIXELS
+        assert qwen.MAX_PIXELS == MAX_PIXELS
         assert qwen.MIN_PIXELS == MIN_PIXELS
         assert qwen.MAX_NEW_TOKENS == MAX_NEW_TOKENS
 
@@ -429,9 +469,8 @@ class TestPublicSurface:
         assert qwen.RESOLUTION_SCALES == {"low": 0.25, "default": 1.0, "high": 4.0}
 
     def test_prediction_columns_match_paddle_exactly(self) -> None:
-        import htrbench.qwen as qwen
-
         import htrbench.paddle
+        import htrbench.qwen as qwen
 
         assert qwen.PREDICTION_COLUMNS == htrbench.paddle.PREDICTION_COLUMNS
 
@@ -465,7 +504,91 @@ class TestPublicSurface:
 
 
 # ---------------------------------------------------------------------------
-# 2. build_engine: config, resolution -> exact max_pixels, invalid inputs,
+# 2. resolution_target_pixels / preprocess_image: native-area scaling
+# ---------------------------------------------------------------------------
+
+
+class TestPreprocessImage:
+    @pytest.mark.parametrize(
+        ("resolution", "target"),
+        [("low", 4_800), ("default", 19_200), ("high", 76_800)],
+    )
+    def test_resolution_target_pixels_scales_the_native_area(
+        self, resolution: str, target: int
+    ) -> None:
+        import htrbench.qwen as qwen
+
+        assert qwen.resolution_target_pixels(WIDTH, HEIGHT, resolution) == target
+
+    def test_custom_max_pixels_is_used_as_an_absolute_target(self) -> None:
+        import htrbench.qwen as qwen
+
+        assert (
+            qwen.resolution_target_pixels(WIDTH, HEIGHT, "low", max_pixels=CUSTOM_MAX_PIXELS)
+            == CUSTOM_MAX_PIXELS
+        )
+
+    def test_target_is_clamped_to_the_global_floor_and_ceiling(self) -> None:
+        import htrbench.qwen as qwen
+
+        assert qwen.resolution_target_pixels(1, 1, "low") == MIN_PIXELS
+        assert qwen.resolution_target_pixels(1, 1, "default") == MIN_PIXELS
+        assert qwen.resolution_target_pixels(1, 1, "high") == MIN_PIXELS
+        assert qwen.resolution_target_pixels(10_000, 10_000, "default") == MAX_PIXELS
+        assert qwen.resolution_target_pixels(10_000, 10_000, "high") == MAX_PIXELS
+        assert qwen.resolution_target_pixels(WIDTH, HEIGHT, "default", max_pixels=10) == MIN_PIXELS
+
+    def test_unknown_resolution_raises_naming_the_valid_levels(self) -> None:
+        import htrbench.qwen as qwen
+
+        with pytest.raises(qwen.BenchmarkError) as excinfo:
+            qwen.resolution_target_pixels(WIDTH, HEIGHT, "bogus")
+
+        message = str(excinfo.value)
+        for choice in ("low", "default", "high"):
+            assert choice in message, f"error must name the valid level {choice!r}"
+
+    @pytest.mark.parametrize(
+        ("resolution", "target"),
+        [("low", 4_800), ("default", 19_200), ("high", 76_800)],
+    )
+    def test_preprocess_image_hits_the_target_area_and_preserves_the_aspect(
+        self, resolution: str, target: int
+    ) -> None:
+        import htrbench.qwen as qwen
+
+        crop = build_crop(seed=1)
+        assert crop.shape == (HEIGHT, WIDTH)
+
+        out = qwen.preprocess_image(crop, resolution=resolution)
+
+        area = out.shape[0] * out.shape[1]
+        assert area == pytest.approx(target, rel=0.10), (
+            f"{resolution!r} must resize the {WIDTH}x{HEIGHT} crop to ~{target} px, got {out.shape}"
+        )
+        aspect = out.shape[1] / out.shape[0]
+        assert 2.7 <= aspect <= 3.3, f"preprocess must preserve the ~3:1 aspect, got {aspect:.2f}"
+
+    def test_default_level_leaves_a_native_area_image_unchanged(self) -> None:
+        import htrbench.qwen as qwen
+
+        crop = build_crop(seed=1)
+        out = qwen.preprocess_image(crop, resolution="default")
+
+        assert out.shape == crop.shape, "native-area target must keep the same shape"
+        assert out.shape[0] * out.shape[1] == crop.shape[0] * crop.shape[1], (
+            "native-area target must keep the same area"
+        )
+
+    def test_empty_image_is_rejected(self) -> None:
+        import htrbench.qwen as qwen
+
+        with pytest.raises(qwen.BenchmarkError):
+            qwen.preprocess_image(np.empty((0, 0), dtype=np.uint8))
+
+
+# ---------------------------------------------------------------------------
+# 3. build_engine: config, resolution -> native-area target, invalid inputs,
 #    missing dependencies
 # ---------------------------------------------------------------------------
 
@@ -485,16 +608,19 @@ class TestBuildEngineConfig:
         assert config["prompt_text"] == QWEN_PROMPTS["faithful"]
         assert config["prompt_sha256"] == expected_sha256(QWEN_PROMPTS["faithful"])
         assert config["resolution"] == "default"
-        assert config["max_pixels"] == DEFAULT_MAX_PIXELS
+        assert config["resolution_scale"] == pytest.approx(1.0)
+        assert config["resolution_target"] == "native_area"
         assert config["min_pixels"] == MIN_PIXELS
+        assert config["max_pixels"] == MAX_PIXELS
+        assert config["custom_max_pixels"] is None
         assert config["max_new_tokens"] == MAX_NEW_TOKENS
 
     @pytest.mark.parametrize(
-        ("resolution", "max_pixels"),
-        [("low", 4_194_304), ("default", 16_777_216), ("high", 67_108_864)],
+        ("resolution", "scale"),
+        [("low", 0.25), ("default", 1.0), ("high", 4.0)],
     )
-    def test_resolution_levels_map_to_the_exact_effective_max_pixels(
-        self, tmp_path: Path, monkeypatch, resolution: str, max_pixels: int
+    def test_named_levels_target_the_native_area(
+        self, tmp_path: Path, monkeypatch, resolution: str, scale: float
     ) -> None:
         import htrbench.qwen as qwen
 
@@ -503,23 +629,29 @@ class TestBuildEngineConfig:
         engine = qwen.build_engine(device="cpu", resolution=resolution)
 
         assert engine.config["resolution"] == resolution
-        assert engine.config["max_pixels"] == max_pixels, (
-            f"resolution {resolution!r} must yield exactly {max_pixels} max pixels"
+        assert engine.config["resolution_scale"] == pytest.approx(scale)
+        assert engine.config["resolution_target"] == "native_area", (
+            f"resolution {resolution!r} must scale the native area, not a fixed cap"
         )
+        assert engine.config["custom_max_pixels"] is None
         assert engine.config["min_pixels"] == MIN_PIXELS
+        assert engine.config["max_pixels"] == MAX_PIXELS
 
-    def test_explicit_max_pixels_wins_and_records_custom_resolution(
+    def test_explicit_max_pixels_is_an_absolute_custom_target(
         self, tmp_path: Path, monkeypatch
     ) -> None:
         import htrbench.qwen as qwen
 
         _install_fakes(monkeypatch, tmp_path)
 
-        engine = qwen.build_engine(device="cpu", max_pixels=8_388_608)
+        engine = qwen.build_engine(device="cpu", max_pixels=CUSTOM_MAX_PIXELS)
 
-        assert engine.config["max_pixels"] == 8_388_608
         assert engine.config["resolution"] == "custom"
+        assert engine.config["resolution_scale"] is None
+        assert engine.config["resolution_target"] == "absolute"
+        assert engine.config["custom_max_pixels"] == CUSTOM_MAX_PIXELS
         assert engine.config["min_pixels"] == MIN_PIXELS
+        assert engine.config["max_pixels"] == MAX_PIXELS
 
     def test_unknown_prompt_id_raises_naming_the_valid_choices(
         self, tmp_path: Path, monkeypatch
@@ -606,13 +738,17 @@ def types_module(name: str):
 
 
 # ---------------------------------------------------------------------------
-# 3. Generation contract: prompt text, pixel limits, max_new_tokens (criterion 3)
+# 4. Generation contract: prompt text, pixel limits, max_new_tokens (criterion 3)
 # ---------------------------------------------------------------------------
 
 
 class TestGenerationContract:
-    def test_processor_receives_the_selected_prompt_and_pixel_limits(
-        self, tmp_path: Path, monkeypatch
+    @pytest.mark.parametrize(
+        ("resolution", "target"),
+        [("low", 4_800), ("default", 19_200), ("high", 76_800)],
+    )
+    def test_processor_receives_the_prompt_and_the_resized_image(
+        self, tmp_path: Path, monkeypatch, resolution: str, target: int
     ) -> None:
         import htrbench.qwen as qwen
 
@@ -620,7 +756,7 @@ class TestGenerationContract:
         image = tmp_path / "crop.png"
         assert cv2.imwrite(str(image), build_crop(seed=1))
 
-        engine = qwen.build_engine(device="cpu", prompt="strict", resolution="low")
+        engine = qwen.build_engine(device="cpu", prompt="strict", resolution=resolution)
         assert engine.transcribe(image) == "FACSIMILE"
 
         events = read_events(marker)
@@ -636,12 +772,21 @@ class TestGenerationContract:
         ]
         assert from_pretrained, "the processor must be built via from_pretrained"
         kwargs = from_pretrained[-1]["kwargs"]
-        assert kwargs.get("max_pixels") == 4_194_304, (
-            "the effective low-resolution max_pixels must reach the processor's "
+        assert kwargs.get("min_pixels") == MIN_PIXELS, (
+            "the global floor min_pixels=1024 must reach the processor's "
             "from_pretrained as a keyword argument"
         )
-        assert kwargs.get("min_pixels") == MIN_PIXELS, (
-            "min_pixels must reach the processor's from_pretrained as a keyword argument"
+        assert kwargs.get("max_pixels") == MAX_PIXELS, (
+            "the global ceiling max_pixels=16777216 must reach the processor's "
+            "from_pretrained as a keyword argument"
+        )
+
+        process = [event for event in events if event["event"] == "process"]
+        assert process, "the processor must be called for the crop"
+        area = process[-1].get("image_area")
+        assert area == pytest.approx(target, rel=0.10), (
+            f"the engine must resize the 240x80 crop to ~{target} px for "
+            f"resolution {resolution!r} before the processor, got {area} px"
         )
 
     def test_generate_receives_max_new_tokens_256(self, tmp_path: Path, monkeypatch) -> None:
@@ -663,7 +808,7 @@ class TestGenerationContract:
 
 
 # ---------------------------------------------------------------------------
-# 4. 20-image smoke with an injected transcriber (criterion 4)
+# 5. 20-image smoke with an injected transcriber (criterion 4)
 # ---------------------------------------------------------------------------
 
 
@@ -721,9 +866,16 @@ class TestSmokeTwentyImages:
 
         resolution = manifest["resolution"]
         assert resolution["level"] == "default"
-        assert resolution["max_pixels"] == DEFAULT_MAX_PIXELS
-        assert resolution["min_pixels"] == MIN_PIXELS
         assert resolution["scale"] == pytest.approx(1.0)
+        assert resolution["target"] == "native_area"
+        assert resolution["min_pixels"] == MIN_PIXELS
+        assert resolution["max_pixels"] == MAX_PIXELS
+        effective = resolution["effective_pixels"]
+        assert effective["samples"] == 20
+        assert effective["min"] == effective["median"] == effective["max"] == 19_200, (
+            "effective_pixels must be computed from the selected images' native "
+            "dimensions (twenty 240x80 crops at the default level)"
+        )
 
         assert manifest["generation"]["max_new_tokens"] == MAX_NEW_TOKENS
 
@@ -765,7 +917,7 @@ class TestSmokeTwentyImages:
 
 
 # ---------------------------------------------------------------------------
-# 5. The selected prompt must be registered in the manifest (criterion 6)
+# 6. The selected prompt must be registered in the manifest (criterion 6)
 # ---------------------------------------------------------------------------
 
 
@@ -796,40 +948,98 @@ class TestPromptRecordedInManifest:
 
 
 # ---------------------------------------------------------------------------
-# 6. The selected resolution must be registered in the manifest (criterion 7)
+# 7. The selected resolution must be registered in the manifest (criterion 7)
 # ---------------------------------------------------------------------------
 
 
 class TestResolutionRecordedInManifest:
     @pytest.mark.parametrize(
-        ("resolution", "max_pixels", "scale"),
-        [("low", 4_194_304, 0.25), ("default", 16_777_216, 1.0), ("high", 67_108_864, 4.0)],
+        ("resolution", "scale", "target"),
+        [("low", 0.25, 4_800), ("default", 1.0, 19_200), ("high", 4.0, 76_800)],
     )
     def test_manifest_resolution_block_matches_the_selected_level(
-        self, tmp_path: Path, resolution: str, max_pixels: int, scale: float
+        self, tmp_path: Path, resolution: str, scale: float, target: int
     ) -> None:
         _, output, _, _ = run_smoke(tmp_path, n=3, resolution=resolution)
 
-        manifest = read_manifest(output)
-        block = manifest["resolution"]
+        block = read_manifest(output)["resolution"]
         assert block["level"] == resolution
-        assert block["max_pixels"] == max_pixels, (
-            f"resolution {resolution!r} must record the effective max_pixels {max_pixels}"
+        assert block["scale"] == pytest.approx(scale)
+        assert block["target"] == "native_area", (
+            f"resolution {resolution!r} must record the native-area target"
         )
         assert block["min_pixels"] == MIN_PIXELS
-        assert block["scale"] == pytest.approx(scale)
+        assert block["max_pixels"] == MAX_PIXELS
+        effective = block["effective_pixels"]
+        assert effective == {
+            "samples": 3,
+            "min": target,
+            "median": target,
+            "max": target,
+        }, (
+            f"resolution {resolution!r} must record effective_pixels computed from "
+            f"the three 240x80 crops' native area: {target} px each"
+        )
 
-    def test_explicit_max_pixels_is_recorded_as_custom_resolution(self, tmp_path: Path) -> None:
-        _, output, _, _ = run_smoke(tmp_path, n=3, max_pixels=8_388_608)
+    def test_effective_pixels_strictly_increase_with_resolution(self, tmp_path: Path) -> None:
+        medians: dict[str, int] = {}
+        for resolution in ("low", "default", "high"):
+            _, output, _, _ = run_smoke(
+                tmp_path, n=3, resolution=resolution, output_name=f"out-{resolution}"
+            )
+            medians[resolution] = read_manifest(output)["resolution"]["effective_pixels"]["median"]
+
+        assert medians["low"] < medians["default"] < medians["high"], (
+            f"effective_pixels must strictly increase low < default < high, got {medians}"
+        )
+
+    def test_explicit_max_pixels_is_recorded_as_an_absolute_custom_target(
+        self, tmp_path: Path
+    ) -> None:
+        _, output, _, _ = run_smoke(tmp_path, n=3, max_pixels=CUSTOM_MAX_PIXELS)
 
         block = read_manifest(output)["resolution"]
         assert block["level"] == "custom"
-        assert block["max_pixels"] == 8_388_608
-        assert block["scale"] == pytest.approx(8_388_608 / DEFAULT_MAX_PIXELS)
+        assert block["scale"] is None
+        assert block["target"] == "absolute"
+        effective = block["effective_pixels"]
+        assert effective["samples"] == 3
+        assert effective["min"] == effective["median"] == effective["max"] == CUSTOM_MAX_PIXELS, (
+            "the absolute max-pixels target must be recorded as the effective area of every image"
+        )
+
+    def test_effective_pixels_are_null_when_no_image_can_be_measured(self, tmp_path: Path) -> None:
+        from htrbench.qwen import run_benchmark
+
+        index, root, entries = build_index(tmp_path, n=3)
+        for entry in entries:
+            (root / str(entry["image"])).unlink()
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+        output = tmp_path / "out"
+
+        result = run_benchmark(
+            index,
+            root,
+            output,
+            level="lines",
+            samples=3,
+            seed=42,
+            device="cpu",
+            cost_config=cost_path,
+            allow_cpu=True,
+            transcriber=FakeTranscriber(),
+        )
+
+        assert (result.ok, result.errors) == (0, 3)
+        effective = read_manifest(output)["resolution"]["effective_pixels"]
+        assert effective["samples"] == 0
+        assert effective["min"] is None
+        assert effective["median"] is None
+        assert effective["max"] is None
 
 
 # ---------------------------------------------------------------------------
-# 7. Supported levels run; pages and unknown levels are rejected
+# 8. Supported levels run; pages and unknown levels are rejected
 # ---------------------------------------------------------------------------
 
 
@@ -874,7 +1084,7 @@ class TestLevels:
 
 
 # ---------------------------------------------------------------------------
-# 8. CPU guard: explicit opt-in required, message explains why (criterion 5)
+# 9. CPU guard: explicit opt-in required, message explains why (criterion 5)
 # ---------------------------------------------------------------------------
 
 
@@ -915,7 +1125,6 @@ class TestCpuGuard:
         self, tmp_path: Path, monkeypatch
     ) -> None:
         import htrbench.qwen as qwen
-
         from htrbench.cost import HardwareInfo
 
         power_readings: list[float] = []
@@ -966,7 +1175,7 @@ class TestCpuGuard:
 
 
 # ---------------------------------------------------------------------------
-# 9. Cost direction: USD per 1,000 pages grows with resolution (criterion 8)
+# 10. Cost direction: USD per 1,000 pages grows with resolution (criterion 8)
 # ---------------------------------------------------------------------------
 
 
@@ -977,9 +1186,10 @@ class TestCostDirection:
         import htrbench.qwen as qwen
 
         _install_fakes(monkeypatch, tmp_path)
-        # The fake processor sleeps proportionally to max_pixels: ~7.5ms at low,
-        # 30ms at default, 120ms at high — fast and clearly monotonic.
-        monkeypatch.setenv("QWENFAKE_SLEEP_MS_AT_DEFAULT", "30")
+        # The fake processor sleeps proportionally to the area of the image it
+        # receives (base = one 240x80 crop): ~10ms per low crop, ~40ms default,
+        # ~160ms high — fast and clearly monotonic.
+        monkeypatch.setenv("QWENFAKE_SLEEP_MS_AT_BASE", "40")
 
         index, root, _ = build_index(tmp_path, n=5)
         cost_path = write_cost_config(tmp_path / "custo.yaml")
@@ -1002,10 +1212,6 @@ class TestCostDirection:
             assert result.ok == 5
             manifests[resolution] = read_manifest(output)
 
-        expected = {"low": 4_194_304, "default": 16_777_216, "high": 67_108_864}
-        for resolution, max_pixels in expected.items():
-            assert manifests[resolution]["resolution"]["max_pixels"] == max_pixels
-
         usd = {
             resolution: manifests[resolution]["per_1000_pages"]["usd"]
             for resolution in ("low", "default", "high")
@@ -1016,9 +1222,16 @@ class TestCostDirection:
             f"cost per 1,000 pages must increase with resolution, got {usd}"
         )
 
+        for resolution, target in EXPECTED_TARGETS.items():
+            block = manifests[resolution]["resolution"]
+            assert block["level"] == resolution
+            assert block["effective_pixels"]["median"] == target, (
+                f"resolution {resolution!r} must record the {target} px target for the 240x80 crops"
+            )
+
 
 # ---------------------------------------------------------------------------
-# 10. Deterministic selection (criterion 10)
+# 11. Deterministic selection (criterion 10)
 # ---------------------------------------------------------------------------
 
 
@@ -1089,7 +1302,7 @@ class TestSeedDeterminism:
 
 
 # ---------------------------------------------------------------------------
-# 11. CLI: python -m htrbench benchmark --model qwen (criterion 9)
+# 12. CLI: python -m htrbench benchmark --model qwen (criterion 9)
 # ---------------------------------------------------------------------------
 
 
@@ -1144,7 +1357,8 @@ class TestQwenCli:
         assert manifest["counts"] == {"total": 20, "ok": 20, "errors": 0}
         assert_prompt_block_matches(manifest, "strict")
         assert manifest["resolution"]["level"] == "low"
-        assert manifest["resolution"]["max_pixels"] == 4_194_304
+        assert manifest["resolution"]["target"] == "native_area"
+        assert manifest["resolution"]["effective_pixels"]["median"] == 4_800
         assert manifest["generation"]["max_new_tokens"] == MAX_NEW_TOKENS
 
         table = pq.read_table(output / "predictions.parquet")
@@ -1158,7 +1372,7 @@ class TestQwenCli:
         ]
         assert from_pretrained, "the fake processor must be constructed"
         kwargs = from_pretrained[-1]["kwargs"]
-        assert kwargs.get("max_pixels") == 4_194_304
+        assert kwargs.get("max_pixels") == MAX_PIXELS
         assert kwargs.get("min_pixels") == MIN_PIXELS
 
     def test_default_flags_record_the_faithful_prompt_and_default_resolution(
@@ -1192,9 +1406,13 @@ class TestQwenCli:
         manifest = read_manifest(output)
         assert_prompt_block_matches(manifest, "faithful")
         assert manifest["resolution"]["level"] == "default"
-        assert manifest["resolution"]["max_pixels"] == DEFAULT_MAX_PIXELS
+        assert manifest["resolution"]["target"] == "native_area"
+        assert manifest["resolution"]["scale"] == pytest.approx(1.0)
+        assert manifest["resolution"]["effective_pixels"]["median"] == 19_200
 
-    def test_custom_max_pixels_records_custom_resolution(self, tmp_path: Path) -> None:
+    def test_max_pixels_means_an_absolute_target_for_every_image(self, tmp_path: Path) -> None:
+        """``--max-pixels`` is an absolute target area applied to every image,
+        not a processor cap: it selects the custom/absolute resolution."""
         index, root, _ = build_index(tmp_path, n=3)
         cost_path = write_cost_config(tmp_path / "custo.yaml")
         output = tmp_path / "out"
@@ -1223,8 +1441,13 @@ class TestQwenCli:
 
         assert result.returncode == 0, result.stderr
         manifest = read_manifest(output)
-        assert manifest["resolution"]["level"] == "custom"
-        assert manifest["resolution"]["max_pixels"] == 8_388_608
+        block = manifest["resolution"]
+        assert block["level"] == "custom"
+        assert block["target"] == "absolute"
+        assert block["scale"] is None
+        effective = block["effective_pixels"]
+        assert effective["samples"] == 3
+        assert effective["min"] == effective["median"] == effective["max"] == 8_388_608
 
     def test_cpu_without_allow_cpu_exits_non_zero_and_writes_no_artifacts(
         self, tmp_path: Path
