@@ -1,0 +1,491 @@
+"""Zero-shot evaluation across the four required models."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, cast
+
+import pyarrow as pa  # type: ignore[import-untyped]
+import pyarrow.parquet as pq  # type: ignore[import-untyped]
+
+from htrbench.dataset import _write_text_atomic
+from htrbench.metrics import SampleMetrics, cluster_bootstrap_ci, paired_bootstrap, score
+from htrbench.provenance import current_commit
+
+REQUIRED_MODELS = {
+    "paddleocr": "PP-OCRv6_medium_rec",
+    "trocr": "microsoft/trocr-large-handwritten",
+    "qwen-4b": "Qwen/Qwen3-VL-4B-Instruct",
+    "qwen-8b": "Qwen/Qwen3-VL-8B-Instruct",
+}
+
+APPLICABLE_LEVELS = {
+    "paddleocr": ("words", "lines"),
+    "trocr": ("words", "lines"),
+    "qwen-4b": ("words", "lines", "paragraphs"),
+    "qwen-8b": ("words", "lines", "paragraphs"),
+}
+
+_MODEL_ORDER = tuple(REQUIRED_MODELS)
+_LEVELS = ("words", "lines", "paragraphs")
+_METRIC_KEYS = ("em", "em80", "cer", "wer", "levenshtein", "similarity")
+_PROVENANCE_FIELDS = ("commit", "seed", "config", "hardware")
+_SUMMARY_COLUMNS = (
+    "model",
+    "level",
+    "samples",
+    "em",
+    "em_ci_low",
+    "em_ci_high",
+    "em80",
+    "em80_ci_low",
+    "em80_ci_high",
+    "cer",
+    "cer_ci_low",
+    "cer_ci_high",
+    "wer",
+    "wer_ci_low",
+    "wer_ci_high",
+    "levenshtein",
+    "levenshtein_ci_low",
+    "levenshtein_ci_high",
+    "similarity",
+    "similarity_ci_low",
+    "similarity_ci_high",
+)
+
+
+class EvaluateError(Exception):
+    """Raised when the zero-shot evaluation inputs are invalid."""
+
+
+@dataclass(frozen=True)
+class EvaluateResult:
+    """Outcome of a successful ``evaluate`` run."""
+
+    models: int
+    samples: int
+    output: Path
+    summary: Path
+
+
+@dataclass(frozen=True)
+class _Sample:
+    sample_id: str
+    level: str
+
+
+@dataclass(frozen=True)
+class _Prediction:
+    sample_id: str
+    page: str
+    reference: str
+    prediction: str
+
+
+def evaluate(
+    runs: Mapping[str, Sequence[str | Path]],
+    samples_path: str | Path,
+    output_dir: str | Path,
+    *,
+    seed: int = 42,
+    resamples: int = 2000,
+) -> EvaluateResult:
+    """Aggregate the four model result sets and write the manifest and summary."""
+    if resamples <= 0:
+        raise EvaluateError("resamples must be positive")
+
+    grouped = _model_paths(runs)
+    samples = _load_samples(Path(samples_path))
+
+    counts: dict[str, int] = {level: 0 for level in _LEVELS}
+    ids_by_level: dict[str, set[str]] = {level: set() for level in _LEVELS}
+    for sample in samples:
+        if sample.level not in ids_by_level:
+            raise EvaluateError(f"sample file contains unsupported level '{sample.level}'")
+        counts[sample.level] += 1
+        ids_by_level[sample.level].add(sample.sample_id)
+
+    models: dict[str, Any] = {}
+    predictions: dict[tuple[str, str], list[_Prediction]] = {}
+    for model in _MODEL_ORDER:
+        run_dirs: list[Path] = []
+        for raw_path in grouped[model]:
+            run_dirs.extend(_discover_runs(Path(raw_path)))
+
+        runs_entries: list[dict[str, Any]] = []
+        per_level: dict[str, list[_Prediction]] = {level: [] for level in APPLICABLE_LEVELS[model]}
+        for run_dir in run_dirs:
+            run_manifest = _load_manifest(run_dir)
+            level = _validate_source_manifest(model, run_dir, run_manifest)
+            run_rows = _load_predictions(run_dir)
+            per_level[level].extend(run_rows)
+            runs_entries.append(
+                {
+                    "path": str(run_dir),
+                    "manifest": str(run_dir / "manifest.json"),
+                    "samples": len(run_rows),
+                    "commit": run_manifest["commit"],
+                    "seed": run_manifest["seed"],
+                    "config": run_manifest["config"],
+                    "hardware": run_manifest["hardware"],
+                }
+            )
+
+        levels: dict[str, Any] = {}
+        for level in _LEVELS:
+            if level not in APPLICABLE_LEVELS[model]:
+                levels[level] = "N/A"
+                continue
+            rows = per_level[level]
+            _validate_level_rows(model, level, rows, ids_by_level[level])
+            predictions[(model, level)] = rows
+            scored = [score(row.reference, row.prediction) for row in rows]
+            levels[level] = {
+                "samples": len(rows),
+                "metrics": _metric_blocks(scored, rows, seed=seed, resamples=resamples),
+            }
+
+        models[model] = {
+            "checkpoint": REQUIRED_MODELS[model],
+            "levels": levels,
+            "runs": runs_entries,
+        }
+
+    output = Path(output_dir)
+    samples_reference = str(Path(samples_path).resolve())
+    hardware = {
+        model: sorted({_hardware_kind(run["hardware"]) for run in model_entry["runs"]})
+        for model, model_entry in models.items()
+    }
+    manifest: dict[str, Any] = {
+        "command": "evaluate",
+        "experiment": "zero-shot",
+        "commit": current_commit(),
+        "config": {
+            "bootstrap": "cluster_page",
+            "confidence": 0.95,
+            "resamples": resamples,
+            "samples": samples_reference,
+        },
+        "seed": seed,
+        "resamples": resamples,
+        "bootstrap": "cluster_page",
+        "hardware": hardware,
+        "artifacts": {
+            "manifest": "manifest.json",
+            "samples": samples_reference,
+            "summary": "summary.csv",
+        },
+        "samples": {
+            "count": len(samples),
+            "levels": counts,
+            "path": samples_reference,
+        },
+        "models": models,
+        "paired": _paired_comparisons(predictions, seed=seed, resamples=resamples),
+    }
+    _write_text_atomic(
+        output / "manifest.json",
+        json.dumps(manifest, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True) + "\n",
+    )
+
+    summary = output / "summary.csv"
+    _write_text_atomic(summary, _summary_text(models))
+    return EvaluateResult(
+        models=len(_MODEL_ORDER),
+        samples=len(samples),
+        output=output,
+        summary=summary,
+    )
+
+
+def _model_paths(runs: Mapping[str, Sequence[str | Path]]) -> dict[str, list[Path]]:
+    missing = [model for model in _MODEL_ORDER if model not in runs]
+    if missing:
+        raise EvaluateError(f"missing required model(s): {', '.join(missing)}")
+    unknown = sorted(model for model in runs if model not in REQUIRED_MODELS)
+    if unknown:
+        raise EvaluateError(f"unknown model id(s): {', '.join(unknown)}")
+    return {model: [Path(path) for path in runs[model]] for model in _MODEL_ORDER}
+
+
+def _load_samples(path: Path) -> list[_Sample]:
+    samples: list[_Sample] = []
+    for entry in _read_jsonl(path, label="sample file"):
+        sample_id = entry.get("sample_id")
+        level = entry.get("level")
+        if not isinstance(sample_id, str) or not sample_id:
+            raise EvaluateError(f"sample file '{path}' has an entry without a sample_id")
+        if not isinstance(level, str) or not level:
+            raise EvaluateError(f"sample file '{path}' has an entry without a level")
+        samples.append(_Sample(sample_id=sample_id, level=level))
+    return samples
+
+
+def _read_jsonl(path: Path, *, label: str) -> list[dict[str, Any]]:
+    try:
+        is_file = path.is_file()
+    except OSError as exc:
+        raise EvaluateError(f"cannot read {label} '{path}': {exc.strerror or exc}") from exc
+    if not is_file:
+        raise EvaluateError(f"{label} not found: '{path}'")
+
+    entries: list[dict[str, Any]] = []
+    try:
+        with path.open("r", encoding="utf-8") as handle:
+            for line_number, raw in enumerate(handle, start=1):
+                line = raw.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise EvaluateError(
+                        f"invalid JSON on line {line_number} of {label} '{path}'"
+                    ) from exc
+                if not isinstance(entry, dict):
+                    raise EvaluateError(f"line {line_number} of {label} '{path}' is not an object")
+                entries.append(cast("dict[str, Any]", entry))
+    except OSError as exc:
+        raise EvaluateError(f"cannot read {label} '{path}': {exc.strerror or exc}") from exc
+    return entries
+
+
+def _discover_runs(path: Path) -> list[Path]:
+    try:
+        exists = path.exists()
+    except OSError as exc:
+        raise EvaluateError(f"cannot read run path '{path}': {exc.strerror or exc}") from exc
+    if not exists:
+        raise EvaluateError(f"run path not found: '{path}'")
+    if _is_run_dir(path):
+        return [path]
+    if not path.is_dir():
+        raise EvaluateError(f"run path is not a directory: '{path}'")
+
+    found = sorted(
+        {
+            manifest_path.parent
+            for manifest_path in path.rglob("manifest.json")
+            if (manifest_path.parent / "predictions.parquet").is_file()
+        }
+    )
+    if not found:
+        raise EvaluateError(
+            f"no run directories under '{path}' (expected predictions.parquet and manifest.json)"
+        )
+    return found
+
+
+def _is_run_dir(path: Path) -> bool:
+    return (path / "predictions.parquet").is_file() and (path / "manifest.json").is_file()
+
+
+def _load_manifest(run_dir: Path) -> dict[str, Any]:
+    path = run_dir / "manifest.json"
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except OSError as exc:
+        raise EvaluateError(f"cannot read run manifest '{path}': {exc.strerror or exc}") from exc
+    except json.JSONDecodeError as exc:
+        raise EvaluateError(f"invalid JSON in run manifest '{path}'") from exc
+    if not isinstance(raw, dict):
+        raise EvaluateError(f"run manifest '{path}' must be an object")
+    return cast("dict[str, Any]", raw)
+
+
+def _validate_source_manifest(model: str, run_dir: Path, manifest: Mapping[str, Any]) -> str:
+    manifest_path = run_dir / "manifest.json"
+    for field in _PROVENANCE_FIELDS:
+        if _is_empty(manifest.get(field)):
+            raise EvaluateError(
+                f"run manifest '{manifest_path}' is missing provenance field '{field}'"
+            )
+
+    checkpoint = manifest.get("checkpoint")
+    expected = REQUIRED_MODELS[model]
+    if checkpoint != expected:
+        raise EvaluateError(
+            f"run manifest '{manifest_path}' has checkpoint {checkpoint!r}, "
+            f"but {model} requires '{expected}'"
+        )
+
+    level = manifest.get("level")
+    if not isinstance(level, str) or not level:
+        raise EvaluateError(f"run manifest '{manifest_path}' has no level")
+    if level not in APPLICABLE_LEVELS[model]:
+        raise EvaluateError(f"{model} does not support level '{level}' from '{manifest_path}'")
+    return level
+
+
+def _is_empty(value: Any) -> bool:
+    if value is None:
+        return True
+    if isinstance(value, (str, dict, list, tuple)) and not value:
+        return True
+    return False
+
+
+def _load_predictions(run_dir: Path) -> list[_Prediction]:
+    path = run_dir / "predictions.parquet"
+    try:
+        table = pq.read_table(path)
+    except (OSError, pa.ArrowException) as exc:
+        raise EvaluateError(f"cannot read predictions '{path}': {exc}") from exc
+    rows: list[_Prediction] = []
+    for row in table.to_pylist():
+        rows.append(
+            _Prediction(
+                sample_id=_as_text(row.get("sample_id")),
+                page=_as_text(row.get("page")),
+                reference=_as_text(row.get("reference")),
+                prediction=_as_text(row.get("prediction")),
+            )
+        )
+    return rows
+
+
+def _as_text(value: object) -> str:
+    return "" if value is None else str(value)
+
+
+def _hardware_kind(hardware: object) -> str:
+    if isinstance(hardware, Mapping):
+        kind = hardware.get("kind")
+        if isinstance(kind, str) and kind:
+            return kind
+    return "unknown"
+
+
+def _validate_level_rows(
+    model: str,
+    level: str,
+    rows: Sequence[_Prediction],
+    expected_ids: set[str],
+) -> None:
+    counts: dict[str, int] = {}
+    for row in rows:
+        counts[row.sample_id] = counts.get(row.sample_id, 0) + 1
+    duplicates = [sample_id for sample_id, count in counts.items() if count > 1]
+    if duplicates:
+        sample_id = duplicates[0]
+        raise EvaluateError(
+            f"duplicate sample id '{sample_id}' in {model} {level} "
+            f"({counts[sample_id]} occurrences)"
+        )
+
+    actual_ids = set(counts)
+    missing = expected_ids - actual_ids
+    if missing:
+        raise EvaluateError(
+            f"{model} {level}: {len(missing)} missing sample(s) not covered by the run(s)"
+        )
+    extra = actual_ids - expected_ids
+    if extra:
+        raise EvaluateError(
+            f"{model} {level}: {len(extra)} extra sample(s) not present in the sample set"
+        )
+
+
+def _metric_blocks(
+    scored: Sequence[SampleMetrics],
+    rows: Sequence[_Prediction],
+    *,
+    seed: int,
+    resamples: int,
+) -> dict[str, Any]:
+    pages = [row.page for row in rows]
+    blocks: dict[str, Any] = {}
+    for key in _METRIC_KEYS:
+        values = [float(getattr(metrics, key)) for metrics in scored]
+        low, high = cluster_bootstrap_ci(
+            values, pages, seed=seed, resamples=resamples, confidence=0.95
+        )
+        blocks[key] = {
+            "estimate": sum(values) / len(values),
+            "ci95": [low, high],
+        }
+    return blocks
+
+
+def _paired_comparisons(
+    predictions: Mapping[tuple[str, str], Sequence[_Prediction]],
+    *,
+    seed: int,
+    resamples: int,
+) -> list[dict[str, Any]]:
+    entries: list[dict[str, Any]] = []
+    for level in _LEVELS:
+        applicable = [model for model in _MODEL_ORDER if level in APPLICABLE_LEVELS[model]]
+        for index, first in enumerate(applicable):
+            for second in applicable[index + 1 :]:
+                rows_first = predictions[(first, level)]
+                rows_second = predictions[(second, level)]
+                second_em = {
+                    row.sample_id: score(row.reference, row.prediction).em for row in rows_second
+                }
+                differences = [
+                    second_em[row.sample_id] - score(row.reference, row.prediction).em
+                    for row in rows_first
+                ]
+                result = paired_bootstrap(differences, seed=seed, resamples=resamples)
+                entries.append(
+                    {
+                        "level": level,
+                        "a": first,
+                        "b": second,
+                        "metric": "em",
+                        "samples": len(differences),
+                        "estimate": result.estimate,
+                        "ci95": [result.ci_low, result.ci_high],
+                        "p_value": result.p_value,
+                        "indistinguishable": result.indistinguishable,
+                    }
+                )
+    return entries
+
+
+def _summary_text(models: Mapping[str, Any]) -> str:
+    rows: list[list[str]] = [list(_SUMMARY_COLUMNS)]
+    for model in _MODEL_ORDER:
+        levels = models[model]["levels"]
+        for level in _LEVELS:
+            block = levels[level]
+            if block == "N/A":
+                rows.append([model, level, *(["N/A"] * (len(_SUMMARY_COLUMNS) - 2))])
+                continue
+            cells = [model, level, str(block["samples"])]
+            metrics = block["metrics"]
+            for key in _METRIC_KEYS:
+                metric = metrics[key]
+                cells.extend(
+                    (
+                        _format_number(metric["estimate"]),
+                        _format_number(metric["ci95"][0]),
+                        _format_number(metric["ci95"][1]),
+                    )
+                )
+            rows.append(cells)
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerows(rows)
+    return buffer.getvalue()
+
+
+def _format_number(value: float) -> str:
+    return repr(float(value))
+
+
+__all__ = [
+    "APPLICABLE_LEVELS",
+    "REQUIRED_MODELS",
+    "EvaluateError",
+    "EvaluateResult",
+    "evaluate",
+]

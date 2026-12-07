@@ -27,6 +27,8 @@ from htrbench.cost import (
 )
 from htrbench.dataset import _write_text_atomic
 from htrbench.metrics import SampleMetrics, score
+from htrbench.provenance import current_commit
+from htrbench.samples import SamplesError, read_sample_file
 
 PREDICTION_COLUMNS = (
     "sample_id",
@@ -155,18 +157,25 @@ def run_benchmark(
     checkpoint: str = _REC_CHECKPOINT,
     split: str = _DEFAULT_SPLIT,
     crops_per_page: float | None = None,
+    samples_file: str | Path | None = None,
 ) -> BenchmarkResult:
     """Run predictions over sampled images and write the parquet and manifest."""
     _validate_combination(level, pipeline)
-    if samples < 1:
+    if samples_file is None and samples < 1:
         raise BenchmarkError("samples must be at least 1")
 
     index = Path(index_path)
     root_path = Path(root)
     output = Path(output_dir)
 
-    entries = _read_index(index)
-    selected = _select_entries(entries, split=split, level=level, samples=samples, seed=seed)
+    if samples_file is not None:
+        try:
+            selected = read_sample_file(samples_file, split=split, level=level)
+        except SamplesError as exc:
+            raise BenchmarkError(str(exc)) from exc
+    else:
+        entries = _read_index(index)
+        selected = _select_entries(entries, split=split, level=level, samples=samples, seed=seed)
 
     try:
         config = load_cost_config(cost_config)
@@ -264,11 +273,24 @@ def run_benchmark(
     parquet_path = output / "predictions.parquet"
     pq.write_table(pa.Table.from_pylist(rows, schema=_SCHEMA), parquet_path)
 
+    run_config: dict[str, Any] = {
+        "cost_config": str(cost_config),
+        "checkpoint": checkpoint,
+        "level": level,
+        "split": split,
+        "seed": seed,
+        "samples": len(selected),
+    }
+    if samples_file is not None:
+        run_config["sample_file"] = str(samples_file)
+
     manifest: dict[str, Any] = {
         "command": "benchmark",
         "model": "paddleocr",
         "checkpoint": checkpoint,
         "mode": mode,
+        "commit": current_commit(),
+        "config": run_config,
         "pipeline": {
             "detector": pipeline,
             "recognizer": True,

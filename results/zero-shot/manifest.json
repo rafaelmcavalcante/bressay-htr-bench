@@ -1,0 +1,984 @@
+{
+  "artifacts": {
+    "manifest": "manifest.json",
+    "samples": "/home/rafael/Documents/tcc/bressay-htr-bench/results/zero-shot/samples.jsonl",
+    "summary": "summary.csv"
+  },
+  "bootstrap": "cluster_page",
+  "command": "evaluate",
+  "commit": "5a10d262346adf4d9d0a149686d02b45b9983eb6",
+  "config": {
+    "bootstrap": "cluster_page",
+    "confidence": 0.95,
+    "resamples": 2000,
+    "samples": "/home/rafael/Documents/tcc/bressay-htr-bench/results/zero-shot/samples.jsonl"
+  },
+  "experiment": "zero-shot",
+  "hardware": {
+    "paddleocr": [
+      "cpu"
+    ],
+    "qwen-4b": [
+      "gpu"
+    ],
+    "qwen-8b": [
+      "gpu"
+    ],
+    "trocr": [
+      "gpu"
+    ]
+  },
+  "models": {
+    "paddleocr": {
+      "checkpoint": "PP-OCRv6_medium_rec",
+      "levels": {
+        "lines": {
+          "metrics": {
+            "cer": {
+              "ci95": [
+                0.45655922496312573,
+                0.5385619127843265
+              ],
+              "estimate": 0.49762387367480804
+            },
+            "em": {
+              "ci95": [
+                0.0,
+                0.003006012024048096
+              ],
+              "estimate": 0.001
+            },
+            "em80": {
+              "ci95": [
+                0.29758774305367497,
+                0.39840329787618944
+              ],
+              "estimate": 0.346
+            },
+            "levenshtein": {
+              "ci95": [
+                41.8141680952266,
+                50.75416901901902
+              ],
+              "estimate": 46.343
+            },
+            "similarity": {
+              "ci95": [
+                0.5101176193113526,
+                0.591105466309259
+              ],
+              "estimate": 0.5506359114020711
+            },
+            "wer": {
+              "ci95": [
+                0.7608880871650163,
+                0.8121498921572226
+              ],
+              "estimate": 0.7877134235346699
+            }
+          },
+          "samples": 1000
+        },
+        "paragraphs": "N/A",
+        "words": {
+          "metrics": {
+            "cer": {
+              "ci95": [
+                0.36616754266984647,
+                0.4243531218355666
+              ],
+              "estimate": 0.3947019314019311
+            },
+            "em": {
+              "ci95": [
+                0.210998631840796,
+                0.27145923583694337
+              ],
+              "estimate": 0.241
+            },
+            "em80": {
+              "ci95": [
+                0.3947951645064806,
+                0.47567734774414766
+              ],
+              "estimate": 0.436
+            },
+            "levenshtein": {
+              "ci95": [
+                1.6025600409606553,
+                1.8611967349919154
+              ],
+              "estimate": 1.73
+            },
+            "similarity": {
+              "ci95": [
+                0.6219387643981729,
+                0.675225907585404
+              ],
+              "estimate": 0.6496189837259404
+            },
+            "wer": {
+              "ci95": [
+                0.7315302212757303,
+                0.7926264000790422
+              ],
+              "estimate": 0.762
+            }
+          },
+          "samples": 1000
+        }
+      },
+      "runs": [
+        {
+          "commit": "c4806b96e90d046a4a00a2e70249c7880c911890",
+          "config": {
+            "checkpoint": "PP-OCRv6_medium_rec",
+            "cost_config": "configs/custo.yaml",
+            "level": "words",
+            "sample_file": "data/eval/main.jsonl",
+            "samples": 20,
+            "seed": 42,
+            "split": "test"
+          },
+          "hardware": {
+            "cpu_count": 20,
+            "kind": "cpu",
+            "name": "x86_64",
+            "ram_peak_bytes": 208818176,
+            "vram_peak_bytes": "N/A"
+          },
+          "manifest": "results/zs-paddleocr-words/manifest.json",
+          "path": "results/zs-paddleocr-words",
+          "samples": 1000,
+          "seed": 42
+        },
+        {
+          "commit": "c4806b96e90d046a4a00a2e70249c7880c911890",
+          "config": {
+            "checkpoint": "PP-OCRv6_medium_rec",
+            "cost_config": "configs/custo.yaml",
+            "level": "lines",
+            "sample_file": "data/eval/main.jsonl",
+            "samples": 20,
+            "seed": 42,
+            "split": "test"
+          },
+          "hardware": {
+            "cpu_count": 20,
+            "kind": "cpu",
+            "name": "x86_64",
+            "ram_peak_bytes": 208228352,
+            "vram_peak_bytes": "N/A"
+          },
+          "manifest": "results/zs-paddleocr-lines/manifest.json",
+          "path": "results/zs-paddleocr-lines",
+          "samples": 1000,
+          "seed": 42
+        }
+      ]
+    },
+    "qwen-4b": {
+      "checkpoint": "Qwen/Qwen3-VL-4B-Instruct",
+      "levels": {
+        "lines": {
+          "metrics": {
+            "cer": {
+              "ci95": [
+                0.7037975592948348,
+                0.974018447891322
+              ],
+              "estimate": 0.8349415376099545
+            },
+            "em": {
+              "ci95": [
+                0.01503006012024048,
+                0.04008016032064128
+              ],
+              "estimate": 0.027
+            },
+            "em80": {
+              "ci95": [
+                0.32596221799129926,
+                0.43357727272727264
+              ],
+              "estimate": 0.378
+            },
+            "levenshtein": {
+              "ci95": [
+                60.99346195972702,
+                85.64237592657852
+              ],
+              "estimate": 73.013
+            },
+            "similarity": {
+              "ci95": [
+                0.6657568737697673,
+                0.714758535172511
+              ],
+              "estimate": 0.6894455006978685
+            },
+            "wer": {
+              "ci95": [
+                1.0767914438230974,
+                1.4765438871814898
+              ],
+              "estimate": 1.272667585533188
+            }
+          },
+          "samples": 1000
+        },
+        "paragraphs": {
+          "metrics": {
+            "cer": {
+              "ci95": [
+                0.5136736235453625,
+                0.6435432715074573
+              ],
+              "estimate": 0.578287732762721
+            },
+            "em": {
+              "ci95": [
+                0.0,
+                0.012531328320802004
+              ],
+              "estimate": 0.005
+            },
+            "em80": {
+              "ci95": [
+                0.35,
+                0.48621553884711777
+              ],
+              "estimate": 0.42
+            },
+            "levenshtein": {
+              "ci95": [
+                306.64278307989423,
+                380.68853463075976
+              ],
+              "estimate": 343.735
+            },
+            "similarity": {
+              "ci95": [
+                0.6457400697186546,
+                0.7058834158597024
+              ],
+              "estimate": 0.6754574379892864
+            },
+            "wer": {
+              "ci95": [
+                0.7918862565579121,
+                0.972096955286665
+              ],
+              "estimate": 0.881331799920909
+            }
+          },
+          "samples": 400
+        },
+        "words": {
+          "metrics": {
+            "cer": {
+              "ci95": [
+                7.8640435432157085,
+                16.24192121252872
+              ],
+              "estimate": 11.585812302974803
+            },
+            "em": {
+              "ci95": [
+                0.082,
+                0.1258741258741259
+              ],
+              "estimate": 0.103
+            },
+            "em80": {
+              "ci95": [
+                0.14414414414414414,
+                0.2014076556306225
+              ],
+              "estimate": 0.173
+            },
+            "levenshtein": {
+              "ci95": [
+                20.97760352852853,
+                37.38183183183183
+              ],
+              "estimate": 28.486
+            },
+            "similarity": {
+              "ci95": [
+                0.3694235881650646,
+                0.42111093501074526
+              ],
+              "estimate": 0.3955614215158465
+            },
+            "wer": {
+              "ci95": [
+                4.204984670987039,
+                7.794757181880671
+              ],
+              "estimate": 5.848
+            }
+          },
+          "samples": 1000
+        }
+      },
+      "runs": [
+        {
+          "commit": "c4806b96e90d046a4a00a2e70249c7880c911890",
+          "config": {
+            "allow_cpu": false,
+            "checkpoint": "Qwen/Qwen3-VL-4B-Instruct",
+            "cost_config": "configs/custo.yaml",
+            "level": "words",
+            "max_pixels": null,
+            "prompt": "faithful",
+            "resolution": "default",
+            "sample_file": "data/eval/main.jsonl",
+            "samples": 20,
+            "seed": 42,
+            "split": "test"
+          },
+          "hardware": {
+            "cpu_count": 20,
+            "kind": "gpu",
+            "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+            "ram_peak_bytes": 208089088,
+            "vram_peak_bytes": 9882828800
+          },
+          "manifest": "results/zs-qwen-4b-words/manifest.json",
+          "path": "results/zs-qwen-4b-words",
+          "samples": 1000,
+          "seed": 42
+        },
+        {
+          "commit": "c4806b96e90d046a4a00a2e70249c7880c911890",
+          "config": {
+            "allow_cpu": false,
+            "checkpoint": "Qwen/Qwen3-VL-4B-Instruct",
+            "cost_config": "configs/custo.yaml",
+            "level": "lines",
+            "max_pixels": null,
+            "prompt": "faithful",
+            "resolution": "default",
+            "sample_file": "data/eval/main.jsonl",
+            "samples": 20,
+            "seed": 42,
+            "split": "test"
+          },
+          "hardware": {
+            "cpu_count": 20,
+            "kind": "gpu",
+            "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+            "ram_peak_bytes": 209850368,
+            "vram_peak_bytes": 9903800320
+          },
+          "manifest": "results/zs-qwen-4b-lines/manifest.json",
+          "path": "results/zs-qwen-4b-lines",
+          "samples": 1000,
+          "seed": 42
+        },
+        {
+          "commit": "c4806b96e90d046a4a00a2e70249c7880c911890",
+          "config": {
+            "allow_cpu": false,
+            "checkpoint": "Qwen/Qwen3-VL-4B-Instruct",
+            "cost_config": "configs/custo.yaml",
+            "level": "paragraphs",
+            "max_pixels": null,
+            "prompt": "faithful",
+            "resolution": "default",
+            "sample_file": "data/eval/main.jsonl",
+            "samples": 20,
+            "seed": 42,
+            "split": "test"
+          },
+          "hardware": {
+            "cpu_count": 20,
+            "kind": "gpu",
+            "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+            "ram_peak_bytes": 209178624,
+            "vram_peak_bytes": 10522460160
+          },
+          "manifest": "results/zs-qwen-4b-paragraphs/manifest.json",
+          "path": "results/zs-qwen-4b-paragraphs",
+          "samples": 400,
+          "seed": 42
+        }
+      ]
+    },
+    "qwen-8b": {
+      "checkpoint": "Qwen/Qwen3-VL-8B-Instruct",
+      "levels": {
+        "lines": {
+          "metrics": {
+            "cer": {
+              "ci95": [
+                0.34028129229619414,
+                0.45121146950010654
+              ],
+              "estimate": 0.3912960839269271
+            },
+            "em": {
+              "ci95": [
+                0.029,
+                0.0680017017017017
+              ],
+              "estimate": 0.047
+            },
+            "em80": {
+              "ci95": [
+                0.4593781344032096,
+                0.568312736789631
+              ],
+              "estimate": 0.514
+            },
+            "levenshtein": {
+              "ci95": [
+                28.5687883799728,
+                38.80943390732758
+              ],
+              "estimate": 33.361
+            },
+            "similarity": {
+              "ci95": [
+                0.7235271728845196,
+                0.772010921483333
+              ],
+              "estimate": 0.7477485866350317
+            },
+            "wer": {
+              "ci95": [
+                0.5433389768063617,
+                0.7042644831879908
+              ],
+              "estimate": 0.6157504936566455
+            }
+          },
+          "samples": 1000
+        },
+        "paragraphs": {
+          "metrics": {
+            "cer": {
+              "ci95": [
+                0.32090718827907866,
+                0.4094930336449427
+              ],
+              "estimate": 0.3642855696637009
+            },
+            "em": {
+              "ci95": [
+                0.0,
+                0.012531328320802004
+              ],
+              "estimate": 0.005
+            },
+            "em80": {
+              "ci95": [
+                0.472636815920398,
+                0.6040217147345976
+              ],
+              "estimate": 0.54
+            },
+            "levenshtein": {
+              "ci95": [
+                197.59831658291458,
+                255.1493973880597
+              ],
+              "estimate": 225.815
+            },
+            "similarity": {
+              "ci95": [
+                0.7314063466488208,
+                0.7856355446184957
+              ],
+              "estimate": 0.7586237560915091
+            },
+            "wer": {
+              "ci95": [
+                0.5053056745570904,
+                0.6250083680580761
+              ],
+              "estimate": 0.5631203095640069
+            }
+          },
+          "samples": 400
+        },
+        "words": {
+          "metrics": {
+            "cer": {
+              "ci95": [
+                5.752507389823978,
+                13.35941348055661
+              ],
+              "estimate": 9.121674263236756
+            },
+            "em": {
+              "ci95": [
+                0.1031031031031031,
+                0.154158015731162
+              ],
+              "estimate": 0.128
+            },
+            "em80": {
+              "ci95": [
+                0.15867867953027148,
+                0.2222277889111556
+              ],
+              "estimate": 0.19
+            },
+            "levenshtein": {
+              "ci95": [
+                13.61450960872403,
+                26.154924025974026
+              ],
+              "estimate": 19.323
+            },
+            "similarity": {
+              "ci95": [
+                0.3752110245593504,
+                0.4308188648628025
+              ],
+              "estimate": 0.402767808821497
+            },
+            "wer": {
+              "ci95": [
+                2.7497062052091934,
+                4.904887076455212
+              ],
+              "estimate": 3.741
+            }
+          },
+          "samples": 1000
+        }
+      },
+      "runs": [
+        {
+          "commit": "c4806b96e90d046a4a00a2e70249c7880c911890",
+          "config": {
+            "allow_cpu": false,
+            "checkpoint": "Qwen/Qwen3-VL-8B-Instruct",
+            "cost_config": "configs/custo.yaml",
+            "level": "words",
+            "max_pixels": null,
+            "prompt": "faithful",
+            "resolution": "default",
+            "sample_file": "data/eval/main.jsonl",
+            "samples": 20,
+            "seed": 42,
+            "split": "test"
+          },
+          "hardware": {
+            "cpu_count": 20,
+            "kind": "gpu",
+            "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+            "ram_peak_bytes": 208637952,
+            "vram_peak_bytes": 18634244096
+          },
+          "manifest": "results/zs-qwen-8b-words/manifest.json",
+          "path": "results/zs-qwen-8b-words",
+          "samples": 1000,
+          "seed": 42
+        },
+        {
+          "commit": "c4806b96e90d046a4a00a2e70249c7880c911890",
+          "config": {
+            "allow_cpu": false,
+            "checkpoint": "Qwen/Qwen3-VL-8B-Instruct",
+            "cost_config": "configs/custo.yaml",
+            "level": "lines",
+            "max_pixels": null,
+            "prompt": "faithful",
+            "resolution": "default",
+            "sample_file": "data/eval/main.jsonl",
+            "samples": 20,
+            "seed": 42,
+            "split": "test"
+          },
+          "hardware": {
+            "cpu_count": 20,
+            "kind": "gpu",
+            "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+            "ram_peak_bytes": 208437248,
+            "vram_peak_bytes": 18665701376
+          },
+          "manifest": "results/zs-qwen-8b-lines/manifest.json",
+          "path": "results/zs-qwen-8b-lines",
+          "samples": 1000,
+          "seed": 42
+        },
+        {
+          "commit": "c4806b96e90d046a4a00a2e70249c7880c911890",
+          "config": {
+            "allow_cpu": false,
+            "checkpoint": "Qwen/Qwen3-VL-8B-Instruct",
+            "cost_config": "configs/custo.yaml",
+            "level": "paragraphs",
+            "max_pixels": null,
+            "prompt": "faithful",
+            "resolution": "default",
+            "sample_file": "data/eval/main.jsonl",
+            "samples": 20,
+            "seed": 42,
+            "split": "test"
+          },
+          "hardware": {
+            "cpu_count": 20,
+            "kind": "gpu",
+            "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+            "ram_peak_bytes": 208797696,
+            "vram_peak_bytes": 19263389696
+          },
+          "manifest": "results/zs-qwen-8b-paragraphs/manifest.json",
+          "path": "results/zs-qwen-8b-paragraphs",
+          "samples": 400,
+          "seed": 42
+        }
+      ]
+    },
+    "trocr": {
+      "checkpoint": "microsoft/trocr-large-handwritten",
+      "levels": {
+        "lines": {
+          "metrics": {
+            "cer": {
+              "ci95": [
+                0.8445733942731658,
+                0.8639257124034312
+              ],
+              "estimate": 0.8538767354900957
+            },
+            "em": {
+              "ci95": [
+                0.0,
+                0.0
+              ],
+              "estimate": 0.0
+            },
+            "em80": {
+              "ci95": [
+                0.0,
+                0.003006012024048096
+              ],
+              "estimate": 0.001
+            },
+            "levenshtein": {
+              "ci95": [
+                72.04497102312733,
+                76.59761135257625
+              ],
+              "estimate": 74.238
+            },
+            "similarity": {
+              "ci95": [
+                0.22015791202543558,
+                0.24885916616578263
+              ],
+              "estimate": 0.23499323249803156
+            },
+            "wer": {
+              "ci95": [
+                1.0053699308488895,
+                1.0215029692245154
+              ],
+              "estimate": 1.01303540946647
+            }
+          },
+          "samples": 1000
+        },
+        "paragraphs": "N/A",
+        "words": {
+          "metrics": {
+            "cer": {
+              "ci95": [
+                1.0673472914543605,
+                1.202153697119653
+              ],
+              "estimate": 1.132838557276056
+            },
+            "em": {
+              "ci95": [
+                0.033066132264529056,
+                0.05919063159628131
+              ],
+              "estimate": 0.046
+            },
+            "em80": {
+              "ci95": [
+                0.12424849699398798,
+                0.17600298507462683
+              ],
+              "estimate": 0.15
+            },
+            "levenshtein": {
+              "ci95": [
+                4.044998876123876,
+                4.458097339717375
+              ],
+              "estimate": 4.247
+            },
+            "similarity": {
+              "ci95": [
+                0.4245393319145222,
+                0.47028834618832704
+              ],
+              "estimate": 0.44775288049081513
+            },
+            "wer": {
+              "ci95": [
+                1.5318639854994436,
+                1.6133866133866135
+              ],
+              "estimate": 1.573
+            }
+          },
+          "samples": 1000
+        }
+      },
+      "runs": [
+        {
+          "commit": "c4806b96e90d046a4a00a2e70249c7880c911890",
+          "config": {
+            "checkpoint": "microsoft/trocr-large-handwritten",
+            "cost_config": "configs/custo.yaml",
+            "legacy": false,
+            "level": "words",
+            "sample_file": "data/eval/main.jsonl",
+            "samples": 20,
+            "seed": 42,
+            "split": "test"
+          },
+          "hardware": {
+            "cpu_count": 20,
+            "kind": "gpu",
+            "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+            "ram_peak_bytes": 208658432,
+            "vram_peak_bytes": 3163553792
+          },
+          "manifest": "results/zs-trocr-words/manifest.json",
+          "path": "results/zs-trocr-words",
+          "samples": 1000,
+          "seed": 42
+        },
+        {
+          "commit": "c4806b96e90d046a4a00a2e70249c7880c911890",
+          "config": {
+            "checkpoint": "microsoft/trocr-large-handwritten",
+            "cost_config": "configs/custo.yaml",
+            "legacy": false,
+            "level": "lines",
+            "sample_file": "data/eval/main.jsonl",
+            "samples": 20,
+            "seed": 42,
+            "split": "test"
+          },
+          "hardware": {
+            "cpu_count": 20,
+            "kind": "gpu",
+            "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+            "ram_peak_bytes": 209690624,
+            "vram_peak_bytes": 3163553792
+          },
+          "manifest": "results/zs-trocr-lines/manifest.json",
+          "path": "results/zs-trocr-lines",
+          "samples": 1000,
+          "seed": 42
+        }
+      ]
+    }
+  },
+  "paired": [
+    {
+      "a": "paddleocr",
+      "b": "trocr",
+      "ci95": [
+        -0.221,
+        -0.169
+      ],
+      "estimate": -0.195,
+      "indistinguishable": false,
+      "level": "words",
+      "metric": "em",
+      "p_value": 0.0,
+      "samples": 1000
+    },
+    {
+      "a": "paddleocr",
+      "b": "qwen-4b",
+      "ci95": [
+        -0.168,
+        -0.111
+      ],
+      "estimate": -0.138,
+      "indistinguishable": false,
+      "level": "words",
+      "metric": "em",
+      "p_value": 0.0,
+      "samples": 1000
+    },
+    {
+      "a": "paddleocr",
+      "b": "qwen-8b",
+      "ci95": [
+        -0.14202499999999998,
+        -0.084
+      ],
+      "estimate": -0.113,
+      "indistinguishable": false,
+      "level": "words",
+      "metric": "em",
+      "p_value": 0.0,
+      "samples": 1000
+    },
+    {
+      "a": "trocr",
+      "b": "qwen-4b",
+      "ci95": [
+        0.035,
+        0.079
+      ],
+      "estimate": 0.057,
+      "indistinguishable": false,
+      "level": "words",
+      "metric": "em",
+      "p_value": 0.0,
+      "samples": 1000
+    },
+    {
+      "a": "trocr",
+      "b": "qwen-8b",
+      "ci95": [
+        0.059,
+        0.105
+      ],
+      "estimate": 0.082,
+      "indistinguishable": false,
+      "level": "words",
+      "metric": "em",
+      "p_value": 0.0,
+      "samples": 1000
+    },
+    {
+      "a": "qwen-4b",
+      "b": "qwen-8b",
+      "ci95": [
+        0.004,
+        0.047
+      ],
+      "estimate": 0.025,
+      "indistinguishable": false,
+      "level": "words",
+      "metric": "em",
+      "p_value": 0.029,
+      "samples": 1000
+    },
+    {
+      "a": "paddleocr",
+      "b": "trocr",
+      "ci95": [
+        -0.003,
+        0.0
+      ],
+      "estimate": -0.001,
+      "indistinguishable": true,
+      "level": "lines",
+      "metric": "em",
+      "p_value": 0.754,
+      "samples": 1000
+    },
+    {
+      "a": "paddleocr",
+      "b": "qwen-4b",
+      "ci95": [
+        0.017,
+        0.036
+      ],
+      "estimate": 0.026,
+      "indistinguishable": false,
+      "level": "lines",
+      "metric": "em",
+      "p_value": 0.0,
+      "samples": 1000
+    },
+    {
+      "a": "paddleocr",
+      "b": "qwen-8b",
+      "ci95": [
+        0.034,
+        0.06
+      ],
+      "estimate": 0.046,
+      "indistinguishable": false,
+      "level": "lines",
+      "metric": "em",
+      "p_value": 0.0,
+      "samples": 1000
+    },
+    {
+      "a": "trocr",
+      "b": "qwen-4b",
+      "ci95": [
+        0.018,
+        0.037
+      ],
+      "estimate": 0.027,
+      "indistinguishable": false,
+      "level": "lines",
+      "metric": "em",
+      "p_value": 0.0,
+      "samples": 1000
+    },
+    {
+      "a": "trocr",
+      "b": "qwen-8b",
+      "ci95": [
+        0.035,
+        0.06
+      ],
+      "estimate": 0.047,
+      "indistinguishable": false,
+      "level": "lines",
+      "metric": "em",
+      "p_value": 0.0,
+      "samples": 1000
+    },
+    {
+      "a": "qwen-4b",
+      "b": "qwen-8b",
+      "ci95": [
+        0.008,
+        0.033
+      ],
+      "estimate": 0.02,
+      "indistinguishable": false,
+      "level": "lines",
+      "metric": "em",
+      "p_value": 0.001,
+      "samples": 1000
+    },
+    {
+      "a": "qwen-4b",
+      "b": "qwen-8b",
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "estimate": 0.0,
+      "indistinguishable": true,
+      "level": "paragraphs",
+      "metric": "em",
+      "p_value": 1.0,
+      "samples": 400
+    }
+  ],
+  "resamples": 2000,
+  "samples": {
+    "count": 2400,
+    "levels": {
+      "lines": 1000,
+      "paragraphs": 400,
+      "words": 1000
+    },
+    "path": "/home/rafael/Documents/tcc/bressay-htr-bench/results/zero-shot/samples.jsonl"
+  },
+  "seed": 42
+}

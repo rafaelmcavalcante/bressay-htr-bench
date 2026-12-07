@@ -13,6 +13,8 @@ from htrbench.collect import DEFAULT_REMOTE_ROOT, CollectError, collect
 from htrbench.config import ConfigError, load_config
 from htrbench.cost import CostError, run_cost
 from htrbench.dataset import DatasetError, compute_stats, fetch
+from htrbench.evaluate import EvaluateError
+from htrbench.evaluate import evaluate as run_evaluate
 from htrbench.metrics import MetricsError, run_metrics
 from htrbench.paddle import BenchmarkError, BenchmarkResult, run_benchmark
 from htrbench.preprocess import VARIANTS, PreprocessError, run_preprocess, run_report
@@ -245,6 +247,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Cost config YAML (default: configs/custo.yaml).",
     )
     benchmark_parser.add_argument(
+        "--sample-file",
+        type=Path,
+        default=None,
+        help="JSONL sample file; its entries override --samples, filtered by split and level.",
+    )
+    benchmark_parser.add_argument(
         "--checkpoint",
         default=None,
         help="Checkpoint override (PaddleOCR or TrOCR, depending on --model).",
@@ -300,6 +308,42 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Allow Qwen to run on CPU, which is impractically slow (qwen only).",
     )
     benchmark_parser.set_defaults(func=_benchmark)
+
+    evaluate_parser = subparsers.add_parser(
+        "evaluate", help="Aggregate the four zero-shot model result sets."
+    )
+    evaluate_parser.add_argument(
+        "--run",
+        action="append",
+        required=True,
+        metavar="MODEL=PATH",
+        help="Model id and run directory or parent directory; repeat for each model.",
+    )
+    evaluate_parser.add_argument(
+        "--samples",
+        type=Path,
+        required=True,
+        help="Main samples JSONL used as the evaluation contract.",
+    )
+    evaluate_parser.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="Directory where manifest.json and summary.csv are written.",
+    )
+    evaluate_parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Bootstrap random seed (default: 42).",
+    )
+    evaluate_parser.add_argument(
+        "--resamples",
+        type=int,
+        default=2000,
+        help="Number of bootstrap resamples (default: 2000).",
+    )
+    evaluate_parser.set_defaults(func=_evaluate)
 
     collect_parser = subparsers.add_parser(
         "collect", help="Bring verified run artifacts from a paired molab notebook."
@@ -527,6 +571,7 @@ def _benchmark(args: argparse.Namespace) -> int:
                     checkpoint=args.checkpoint or qwen.QWEN_CHECKPOINT,
                     split=args.split,
                     crops_per_page=args.crops_per_page,
+                    samples_file=args.sample_file,
                 )
             )
         except qwen.BenchmarkError as exc:
@@ -584,6 +629,7 @@ def _benchmark(args: argparse.Namespace) -> int:
                 checkpoint=args.checkpoint or _PADDLE_CHECKPOINT,
                 split=args.split,
                 crops_per_page=args.crops_per_page,
+                samples_file=args.sample_file,
             )
         except BenchmarkError as exc:
             print(f"htrbench benchmark: {exc}", file=sys.stderr)
@@ -611,6 +657,7 @@ def _benchmark(args: argparse.Namespace) -> int:
                 checkpoint=args.checkpoint or trocr.TROCR_CHECKPOINT,
                 split=args.split,
                 crops_per_page=args.crops_per_page,
+                samples_file=args.sample_file,
             )
         except trocr.BenchmarkError as exc:
             print(f"htrbench benchmark: {exc}", file=sys.stderr)
@@ -618,6 +665,35 @@ def _benchmark(args: argparse.Namespace) -> int:
     print(
         f"htrbench benchmark: {result.images} images ({result.ok} ok, {result.errors} errors), "
         f"predictions.parquet and manifest.json at {result.output}"
+    )
+    return 0
+
+
+def _evaluate(args: argparse.Namespace) -> int:
+    runs: dict[str, list[Path]] = {}
+    for spec in args.run:
+        model, separator, raw_path = spec.partition("=")
+        if not separator or not model or not raw_path:
+            print(
+                f"htrbench evaluate: --run expects MODEL=PATH, got '{spec}'",
+                file=sys.stderr,
+            )
+            return 1
+        runs.setdefault(model, []).append(Path(raw_path))
+    try:
+        result = run_evaluate(
+            runs,
+            args.samples,
+            args.output,
+            seed=args.seed,
+            resamples=args.resamples,
+        )
+    except EvaluateError as exc:
+        print(f"htrbench evaluate: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"htrbench evaluate: {result.models} models, {result.samples} samples, "
+        f"manifest at {result.output / 'manifest.json'}, summary at {result.summary}"
     )
     return 0
 
