@@ -484,9 +484,9 @@ dev = [
     { name = "types-pyyaml", specifier = ">=6.0" },
 ]
 ml = [
-    { name = "torch", specifier = ">=2.0" },
+    { name = "torch", specifier = ">=2.14" },
     { name = "torchvision", specifier = ">=0.28.0" },
-    { name = "transformers", specifier = ">=4.40" },
+    { name = "transformers", specifier = ">=4.57" },
 ]
 
 [[package]]

@@ -520,6 +520,12 @@ def _target_for_image(path: Path, config: dict[str, Any]) -> int | None:
 
 
 def _effective_pixels(targets: Sequence[int]) -> dict[str, Any]:
+    """Aggregate the clamped target area per selected image.
+
+    Each value is the requested area before the processor's patch-size
+    snapping: the native area times the resolution scale, or the absolute
+    ``--max-pixels`` target, clamped to ``[MIN_PIXELS, MAX_PIXELS]``.
+    """
     if not targets:
         return {"samples": 0, "min": None, "median": None, "max": None}
     ordered = sorted(targets)
@@ -569,6 +575,7 @@ def _transcribe(
     chat = processor.apply_chat_template(conversation, tokenize=False, add_generation_prompt=True)
     raw_inputs = processor(text=[chat], images=[image], return_tensors="pt")
     inputs = {key: _move_to(value, device) for key, value in raw_inputs.items()}
+    inputs.pop("token_type_ids", None)
     with torch.inference_mode():
         generated = model.generate(**inputs, max_new_tokens=config["max_new_tokens"])
     trimmed = _trim_generated(generated, inputs.get("input_ids"))
