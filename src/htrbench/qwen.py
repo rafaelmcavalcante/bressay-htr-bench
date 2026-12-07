@@ -1,0 +1,593 @@
+"""Qwen3-VL benchmark slice: selectable prompt variant and input resolution."""
+
+from __future__ import annotations
+
+import hashlib
+import importlib
+import json
+import math
+import random
+import time
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass, replace
+from pathlib import Path
+from typing import Any, Protocol
+
+import cv2
+import numpy as np
+import numpy.typing as npt
+import pyarrow as pa  # type: ignore[import-untyped]
+import pyarrow.parquet as pq  # type: ignore[import-untyped]
+
+from htrbench.cost import (
+    CostError,
+    Measurement,
+    PowerSample,
+    build_manifest,
+    detect_hardware,
+    gpu_memory_used_bytes,
+    load_cost_config,
+    sample_power_watts,
+)
+from htrbench.dataset import _write_text_atomic
+from htrbench.metrics import SampleMetrics, score
+from htrbench.paddle import PREDICTION_COLUMNS
+
+QWEN_CHECKPOINT = "Qwen/Qwen3-VL-8B-Instruct"
+DEFAULT_MAX_PIXELS = 16_777_216
+MIN_PIXELS = 65_536
+MAX_NEW_TOKENS = 256
+SUPPORTED_LEVELS = ("words", "lines", "paragraphs")
+RESOLUTION_SCALES = {"low": 0.25, "default": 1.0, "high": 4.0}
+PROMPTS = {
+    "simple": (
+        "Transcreva o texto manuscrito nesta imagem. Retorne apenas o texto "
+        "transcrito, sem explicações."
+    ),
+    "faithful": (
+        "Transcreva fielmente o texto manuscrito nesta imagem. É uma redação em "
+        "português brasileiro (pode ser uma palavra, uma frase ou um parágrafo). "
+        "Retorne apenas o texto transcrito, sem explicações."
+    ),
+    "strict": (
+        "Transcreva literalmente o texto manuscrito nesta imagem, em português "
+        "brasileiro. Preserve a acentuação, a pontuação, as maiúsculas e as quebras "
+        "de linha. Não complete nem corrija palavras ilegíveis. Retorne apenas a "
+        "transcrição, sem comentários."
+    ),
+}
+
+_DEFAULT_PROMPT = "faithful"
+_DEFAULT_RESOLUTION = "default"
+_DEFAULT_SPLIT = "test"
+_DEFAULT_SAMPLES = 20
+_DEFAULT_SEED = 42
+
+_COLUMN_TYPES: dict[str, pa.DataType] = {
+    "sample_id": pa.string(),
+    "page": pa.string(),
+    "level": pa.string(),
+    "split": pa.string(),
+    "reference": pa.string(),
+    "prediction": pa.string(),
+    "status": pa.string(),
+    "error": pa.string(),
+    "em": pa.float64(),
+    "em80": pa.float64(),
+    "cer": pa.float64(),
+    "wer": pa.float64(),
+    "levenshtein": pa.int64(),
+    "similarity": pa.float64(),
+    "latency_seconds": pa.float64(),
+}
+
+_SCHEMA = pa.schema([(name, _COLUMN_TYPES[name]) for name in PREDICTION_COLUMNS])
+
+
+class BenchmarkError(Exception):
+    """Raised when a benchmark run cannot be performed or is invalid."""
+
+
+class _Transcriber(Protocol):
+    def transcribe(self, image_path: Path) -> str: ...
+
+
+@dataclass(frozen=True)
+class BenchmarkResult:
+    """Outcome of a successful ``benchmark`` run."""
+
+    images: int
+    ok: int
+    errors: int
+    output: Path
+    parquet: Path
+
+
+@dataclass(frozen=True)
+class _Engine:
+    mode: str
+    config: dict[str, Any]
+    run: Callable[[Path], str]
+
+    def transcribe(self, image_path: str | Path) -> str:
+        return self.run(Path(image_path))
+
+
+def _import_transformers() -> Any:
+    """Import transformers lazily so it stays an optional dependency."""
+    return importlib.import_module("transformers")
+
+
+def _import_torch() -> Any:
+    """Import torch lazily so it stays an optional dependency."""
+    return importlib.import_module("torch")
+
+
+def _resolve_prompt(prompt: str) -> tuple[str, str, str]:
+    try:
+        text = PROMPTS[prompt]
+    except KeyError:
+        choices = ", ".join(PROMPTS)
+        raise BenchmarkError(f"unknown prompt '{prompt}'; expected one of: {choices}") from None
+    return prompt, text, hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def _resolve_resolution(resolution: str, max_pixels: int | None) -> tuple[str, int, float]:
+    if max_pixels is not None:
+        if isinstance(max_pixels, bool) or max_pixels < 1:
+            raise BenchmarkError("max_pixels must be a positive integer")
+        return "custom", int(max_pixels), int(max_pixels) / DEFAULT_MAX_PIXELS
+    try:
+        scale = RESOLUTION_SCALES[resolution]
+    except KeyError:
+        choices = ", ".join(RESOLUTION_SCALES)
+        raise BenchmarkError(
+            f"unknown resolution '{resolution}'; expected one of: {choices}"
+        ) from None
+    return resolution, int(DEFAULT_MAX_PIXELS * scale), scale
+
+
+def _resolve_config(
+    *,
+    prompt: str,
+    resolution: str,
+    max_pixels: int | None,
+    checkpoint: str,
+) -> dict[str, Any]:
+    prompt_id, prompt_text, prompt_sha256 = _resolve_prompt(prompt)
+    resolution_level, effective_max_pixels, scale = _resolve_resolution(resolution, max_pixels)
+    return {
+        "checkpoint": checkpoint,
+        "prompt_id": prompt_id,
+        "prompt_text": prompt_text,
+        "prompt_sha256": prompt_sha256,
+        "resolution": resolution_level,
+        "resolution_scale": scale,
+        "max_pixels": effective_max_pixels,
+        "min_pixels": MIN_PIXELS,
+        "max_new_tokens": MAX_NEW_TOKENS,
+    }
+
+
+def build_engine(
+    device: str = "cpu",
+    *,
+    prompt: str = _DEFAULT_PROMPT,
+    resolution: str = _DEFAULT_RESOLUTION,
+    max_pixels: int | None = None,
+    checkpoint: str = QWEN_CHECKPOINT,
+) -> _Engine:
+    """Build the Qwen3-VL engine for the selected prompt and resolution."""
+    config = _resolve_config(
+        prompt=prompt, resolution=resolution, max_pixels=max_pixels, checkpoint=checkpoint
+    )
+
+    try:
+        transformers = _import_transformers()
+    except ImportError as exc:
+        raise BenchmarkError(
+            "transformers is not installed; install it with 'uv sync --group ml'"
+        ) from exc
+    try:
+        torch = _import_torch()
+    except ImportError as exc:
+        raise BenchmarkError(
+            "torch is not installed; install it with 'uv sync --group ml'"
+        ) from exc
+
+    processor = transformers.AutoProcessor.from_pretrained(
+        checkpoint,
+        min_pixels=config["min_pixels"],
+        max_pixels=config["max_pixels"],
+    )
+    model = transformers.Qwen3VLForConditionalGeneration.from_pretrained(checkpoint)
+    effective_device = _resolve_device(torch, device)
+    model = _move_to(model, effective_device)
+    eval_fn = getattr(model, "eval", None)
+    if callable(eval_fn):
+        eval_fn()
+
+    return _Engine(
+        mode="vlm",
+        config=config,
+        run=lambda path: _transcribe(processor, model, torch, path, config, effective_device),
+    )
+
+
+def run_benchmark(
+    index_path: str | Path,
+    root: str | Path,
+    output_dir: str | Path,
+    *,
+    level: str = "lines",
+    samples: int = _DEFAULT_SAMPLES,
+    seed: int = _DEFAULT_SEED,
+    device: str = "cpu",
+    cost_config: str | Path,
+    transcriber: _Transcriber | None = None,
+    prompt: str = _DEFAULT_PROMPT,
+    resolution: str = _DEFAULT_RESOLUTION,
+    max_pixels: int | None = None,
+    allow_cpu: bool = False,
+    checkpoint: str = QWEN_CHECKPOINT,
+    split: str = _DEFAULT_SPLIT,
+    crops_per_page: float | None = None,
+) -> BenchmarkResult:
+    """Run Qwen3-VL predictions and write the parquet and manifest."""
+    _validate_level(level)
+    if samples < 1:
+        raise BenchmarkError("samples must be at least 1")
+
+    engine_config = _resolve_config(
+        prompt=prompt, resolution=resolution, max_pixels=max_pixels, checkpoint=checkpoint
+    )
+
+    index = Path(index_path)
+    root_path = Path(root)
+    output = Path(output_dir)
+
+    entries = _read_index(index)
+    selected = _select_entries(entries, split=split, level=level, samples=samples, seed=seed)
+
+    try:
+        config = load_cost_config(cost_config)
+        hardware = detect_hardware(device)
+    except CostError as exc:
+        raise BenchmarkError(str(exc)) from exc
+
+    if hardware.kind != "gpu" and not allow_cpu:
+        raise BenchmarkError(
+            f"Qwen3-VL on {hardware.kind.upper()} is impractically slow; pass "
+            "--allow-cpu to run on the CPU anyway."
+        )
+
+    if transcriber is not None:
+        engine: _Transcriber = transcriber
+    else:
+        built_engine = build_engine(
+            device,
+            prompt=prompt,
+            resolution=resolution,
+            max_pixels=max_pixels,
+            checkpoint=checkpoint,
+        )
+        engine = built_engine
+
+    rows: list[dict[str, Any]] = []
+    latencies: list[float] = []
+    power_samples: list[PowerSample] = []
+    peak_vram: int | None = None
+    ok = 0
+    errors = 0
+    workload_start = time.perf_counter()
+    if hardware.kind == "gpu":
+        power_samples.append(PowerSample(timestamp_seconds=0.0, power_watts=_require_power_watts()))
+
+    for entry in selected:
+        sample_id = _sample_id(entry)
+        image = root_path / str(entry.get("image", ""))
+        start = time.perf_counter()
+        try:
+            if not image.is_file():
+                raise FileNotFoundError(f"image not found: '{image}'")
+            prediction = engine.transcribe(image)
+        except Exception as exc:
+            elapsed = time.perf_counter() - start
+            latencies.append(elapsed)
+            errors += 1
+            rows.append(
+                _row(
+                    entry,
+                    sample_id=sample_id,
+                    prediction="",
+                    status="error",
+                    error=_describe_error(sample_id, exc),
+                    latency=elapsed,
+                )
+            )
+        else:
+            elapsed = time.perf_counter() - start
+            latencies.append(elapsed)
+            ok += 1
+            metrics = score(str(entry.get("text", "")), prediction)
+            rows.append(
+                _row(
+                    entry,
+                    sample_id=sample_id,
+                    prediction=prediction,
+                    status="ok",
+                    error="",
+                    latency=elapsed,
+                    metrics=metrics,
+                )
+            )
+
+        if hardware.kind == "gpu":
+            timestamp = time.perf_counter() - workload_start
+            power = _require_power_watts()
+            if timestamp > power_samples[-1].timestamp_seconds:
+                power_samples.append(PowerSample(timestamp_seconds=timestamp, power_watts=power))
+            used = _require_gpu_memory_used()
+            peak_vram = used if peak_vram is None else max(peak_vram, used)
+
+    total_seconds = time.perf_counter() - workload_start
+    if total_seconds <= 0.0:
+        total_seconds = math.ulp(1.0)
+    if hardware.kind == "gpu" and peak_vram is not None:
+        hardware = replace(hardware, vram_peak_bytes=peak_vram)
+
+    measurement = Measurement(
+        latencies_seconds=latencies,
+        total_seconds=total_seconds,
+        hardware=hardware,
+        power_samples=tuple(power_samples),
+    )
+    try:
+        cost_manifest = build_manifest(measurement, config, crops_per_page=crops_per_page)
+    except CostError as exc:
+        raise BenchmarkError(str(exc)) from exc
+
+    manifest: dict[str, Any] = {
+        "command": "benchmark",
+        "model": "qwen",
+        "checkpoint": checkpoint,
+        "mode": "vlm",
+        "level": level,
+        "split": split,
+        "seed": seed,
+        "samples": samples,
+        "counts": {"total": len(rows), "ok": ok, "errors": errors},
+        "latency": cost_manifest["latency"],
+        "energy": cost_manifest["energy"],
+        "per_1000_pages": cost_manifest["per_1000_pages"],
+        "pricing": cost_manifest["pricing"],
+        "hardware": cost_manifest["hardware"],
+        "artifacts": {"predictions": "predictions.parquet"},
+        "prompt": {
+            "id": engine_config["prompt_id"],
+            "text": engine_config["prompt_text"],
+            "sha256": engine_config["prompt_sha256"],
+        },
+        "resolution": {
+            "level": engine_config["resolution"],
+            "max_pixels": engine_config["max_pixels"],
+            "min_pixels": engine_config["min_pixels"],
+            "scale": engine_config["resolution_scale"],
+        },
+        "generation": {"max_new_tokens": engine_config["max_new_tokens"]},
+    }
+
+    output.mkdir(parents=True, exist_ok=True)
+    parquet_path = output / "predictions.parquet"
+    pq.write_table(pa.Table.from_pylist(rows, schema=_SCHEMA), parquet_path)
+    _write_text_atomic(
+        output / "manifest.json",
+        json.dumps(manifest, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True) + "\n",
+    )
+
+    return BenchmarkResult(
+        images=len(rows),
+        ok=ok,
+        errors=errors,
+        output=output,
+        parquet=parquet_path,
+    )
+
+
+def _validate_level(level: str) -> None:
+    if level in SUPPORTED_LEVELS:
+        return
+    allowed = ", ".join(SUPPORTED_LEVELS)
+    raise BenchmarkError(f"unknown level '{level}'; expected one of: {allowed}")
+
+
+def _resolve_device(torch: Any, device: str) -> str:
+    if device == "cpu":
+        return "cpu"
+    cuda = getattr(torch, "cuda", None)
+    is_available = getattr(cuda, "is_available", None)
+    available = bool(callable(is_available) and is_available())
+    if device == "gpu":
+        if not available:
+            raise BenchmarkError(
+                "device 'gpu' requested but CUDA is not available; run on a CUDA-capable "
+                "machine or use '--device cpu'"
+            )
+        return "cuda"
+    if device == "auto":
+        return "cuda" if available else "cpu"
+    raise BenchmarkError(f"unknown device '{device}'; expected one of: auto, cpu, gpu")
+
+
+def _move_to(obj: Any, device: str) -> Any:
+    to = getattr(obj, "to", None)
+    if callable(to):
+        return to(device)
+    return obj
+
+
+def _read_image(path: Path) -> npt.NDArray[np.uint8]:
+    decoded = cv2.imread(str(path), cv2.IMREAD_COLOR)
+    if decoded is None:
+        raise BenchmarkError(f"cannot read image '{path}'")
+    rgb = cv2.cvtColor(decoded, cv2.COLOR_BGR2RGB)
+    return np.asarray(rgb, dtype=np.uint8)
+
+
+def _trim_generated(generated: Any, prompt_ids: Any) -> Any:
+    try:
+        prompt_length = int(prompt_ids.shape[-1])
+    except (AttributeError, IndexError, TypeError, ValueError):
+        return generated
+    try:
+        return generated[:, prompt_length:]
+    except (IndexError, TypeError):
+        return generated
+
+
+def _transcribe(
+    processor: Any,
+    model: Any,
+    torch: Any,
+    path: Path,
+    config: dict[str, Any],
+    device: str,
+) -> str:
+    image = _read_image(path)
+    conversation = [
+        {
+            "role": "user",
+            "content": [
+                {"type": "image"},
+                {"type": "text", "text": config["prompt_text"]},
+            ],
+        }
+    ]
+    chat = processor.apply_chat_template(conversation, tokenize=False, add_generation_prompt=True)
+    raw_inputs = processor(text=[chat], images=[image], return_tensors="pt")
+    inputs = {key: _move_to(value, device) for key, value in raw_inputs.items()}
+    with torch.inference_mode():
+        generated = model.generate(**inputs, max_new_tokens=config["max_new_tokens"])
+    trimmed = _trim_generated(generated, inputs.get("input_ids"))
+    decoded = processor.batch_decode(trimmed, skip_special_tokens=True)
+    text = decoded[0] if decoded else ""
+    return str(text).strip()
+
+
+def _read_index(index: Path) -> list[dict[str, Any]]:
+    try:
+        is_file = index.is_file()
+    except OSError as exc:
+        raise BenchmarkError(f"cannot read index '{index}': {exc.strerror or exc}") from exc
+    if not is_file:
+        raise BenchmarkError(f"index not found: '{index}'")
+
+    entries: list[dict[str, Any]] = []
+    try:
+        with index.open("r", encoding="utf-8") as handle:
+            for line_number, raw in enumerate(handle, start=1):
+                line = raw.strip()
+                if not line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except json.JSONDecodeError as exc:
+                    raise BenchmarkError(
+                        f"invalid JSON on line {line_number} of '{index}'"
+                    ) from exc
+                if not isinstance(entry, dict):
+                    raise BenchmarkError(f"line {line_number} of '{index}' is not an object")
+                entries.append(entry)
+    except OSError as exc:
+        raise BenchmarkError(f"cannot read index '{index}': {exc.strerror or exc}") from exc
+    return entries
+
+
+def _select_entries(
+    entries: Sequence[dict[str, Any]],
+    *,
+    split: str,
+    level: str,
+    samples: int,
+    seed: int,
+) -> list[dict[str, Any]]:
+    matching = [
+        entry for entry in entries if entry.get("split") == split and entry.get("level") == level
+    ]
+    if not matching:
+        raise BenchmarkError(f"no index entries for split '{split}' and level '{level}'")
+    if len(matching) <= samples:
+        return matching
+    return random.Random(seed).sample(matching, samples)
+
+
+def _sample_id(entry: dict[str, Any]) -> str:
+    sample_id = entry.get("sample_id")
+    if isinstance(sample_id, str) and sample_id:
+        return sample_id
+    image = entry.get("image")
+    return Path(str(image)).stem if isinstance(image, str) else "unknown"
+
+
+def _row(
+    entry: dict[str, Any],
+    *,
+    sample_id: str,
+    prediction: str,
+    status: str,
+    error: str,
+    latency: float,
+    metrics: SampleMetrics | None = None,
+) -> dict[str, Any]:
+    values: dict[str, Any] = {
+        "sample_id": sample_id,
+        "page": str(entry.get("page", "")),
+        "level": str(entry.get("level", "")),
+        "split": str(entry.get("split", "")),
+        "reference": str(entry.get("text", "")),
+        "prediction": prediction,
+        "status": status,
+        "error": error,
+        "em": metrics.em if metrics is not None else None,
+        "em80": metrics.em80 if metrics is not None else None,
+        "cer": metrics.cer if metrics is not None else None,
+        "wer": metrics.wer if metrics is not None else None,
+        "levenshtein": metrics.levenshtein if metrics is not None else None,
+        "similarity": metrics.similarity if metrics is not None else None,
+        "latency_seconds": latency,
+    }
+    return {column: values[column] for column in PREDICTION_COLUMNS}
+
+
+def _describe_error(sample_id: str, exc: Exception) -> str:
+    return f"{sample_id}: {type(exc).__name__}: {exc}"
+
+
+def _require_power_watts() -> float:
+    try:
+        return sample_power_watts()
+    except CostError as exc:
+        raise BenchmarkError(str(exc)) from exc
+
+
+def _require_gpu_memory_used() -> int:
+    try:
+        return gpu_memory_used_bytes()
+    except CostError as exc:
+        raise BenchmarkError(str(exc)) from exc
+
+
+__all__ = [
+    "DEFAULT_MAX_PIXELS",
+    "MAX_NEW_TOKENS",
+    "MIN_PIXELS",
+    "PREDICTION_COLUMNS",
+    "PROMPTS",
+    "QWEN_CHECKPOINT",
+    "RESOLUTION_SCALES",
+    "SUPPORTED_LEVELS",
+    "BenchmarkError",
+    "BenchmarkResult",
+    "build_engine",
+    "run_benchmark",
+]
