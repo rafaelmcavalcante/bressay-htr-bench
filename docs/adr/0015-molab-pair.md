@@ -58,7 +58,9 @@ navegador.
   kernel; `run.exit` fecha o ciclo.
 - O repositório deve continuar público para o clone no sandbox.
 - O setup ainda baixa dataset e pesos a cada sessão; os tempos medidos decidem
-  se vale manter um espelho privado no HF/Drive.
+  se vale manter um espelho privado no HF/Drive. Primeira medição real
+  (2026-12-07, RTX Pro 6000 Blackwell): clone 0,37 s, dependências 105,79 s,
+  dataset 279,16 s, pesos 40,15 s, total 425,46 s.
 - A credencial não pode aparecer em chat, issue, log ou commit; o custo é uma
   etapa manual (abrir sessão, anexar GPU, gerar token) que permanece humana.
 
