@@ -23,6 +23,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+import pyarrow as pa
+import pyarrow.parquet as pq
 import pytest
 from test_cli import REPO_ROOT, run_module
 
@@ -68,6 +70,12 @@ def write_predictions(path: Path, header: list[str], rows: list[list[str]]) -> P
         writer = csv.writer(handle)
         writer.writerow(header)
         writer.writerows(rows)
+    return path
+
+
+def write_predictions_parquet(path: Path, columns: list[str], rows: list[list[str]]) -> Path:
+    table = pa.table({column: [row[i] for row in rows] for i, column in enumerate(columns)})
+    pq.write_table(table, path)
     return path
 
 
@@ -634,3 +642,78 @@ class TestMetricsCommand:
         assert re.search(r"match|correspond|align|unmatched|missing", combined, re.IGNORECASE), (
             combined
         )
+
+
+# ---------------------------------------------------------------------------
+# 7. Parquet prediction files are supported (issue #34)
+# ---------------------------------------------------------------------------
+
+
+PARQUET_COLUMNS = ["sample_id", "page", "reference", "prediction"]
+
+# Realistic non-empty rows, including accented Portuguese references: reading
+# a parquet with the CSV text reader would trip over its binary payload, so
+# the accented text makes any encoding mishandling observable in the metrics.
+PREDICTION_ROWS = [
+    ["0101-01.png", "0101", "casa amarela", "casa amarela"],
+    ["0102-01.png", "0102", "coração contente", "coraçao contente"],
+    ["0103-01.png", "0103", "informação importante", "informaçao importante"],
+    ["0104-01.png", "0104", "ação e reação", "ação correta"],
+    ["0105-01.png", "0105", "ônibus lotado", "onibus cheio"],
+]
+
+
+class TestParquetInput:
+    def test_parquet_predictions_are_scored_like_csv(self, tmp_path: Path) -> None:
+        csv_predictions = write_predictions(
+            tmp_path / "preds.csv", PARQUET_COLUMNS, PREDICTION_ROWS
+        )
+        parquet_predictions = write_predictions_parquet(
+            tmp_path / "preds.parquet", PARQUET_COLUMNS, PREDICTION_ROWS
+        )
+        csv_output = tmp_path / "out-csv"
+        parquet_output = tmp_path / "out-parquet"
+
+        csv_result = run_metrics(csv_predictions, csv_output, resamples=200, seed=42)
+        parquet_result = run_metrics(parquet_predictions, parquet_output, resamples=200, seed=42)
+
+        assert csv_result.returncode == 0, csv_result.stderr
+        assert parquet_result.returncode == 0, parquet_result.stderr
+        csv_manifest = read_manifest(csv_output)
+        parquet_manifest = read_manifest(parquet_output)
+
+        assert parquet_manifest["counts"]["evaluated"] == len(PREDICTION_ROWS)
+        assert parquet_manifest["counts"] == csv_manifest["counts"]
+        for metric in METRIC_KEYS:
+            assert_within_1e9(
+                parquet_manifest["metrics"][metric]["estimate"],
+                csv_manifest["metrics"][metric]["estimate"],
+                f"parquet vs csv {metric}",
+            )
+            assert (
+                parquet_manifest["metrics"][metric]["ci95"]
+                == csv_manifest["metrics"][metric]["ci95"]
+            ), metric
+
+    def test_parquet_compare_file_is_supported(self, tmp_path: Path) -> None:
+        primary = write_predictions(tmp_path / "primary.csv", PARQUET_COLUMNS, PREDICTION_ROWS)
+        compare = write_predictions_parquet(
+            tmp_path / "compare.parquet",
+            PARQUET_COLUMNS,
+            [
+                ["0101-01.png", "0101", "casa amarela", "casa amarela"],
+                ["0102-01.png", "0102", "coração contente", "coração contente"],
+                ["0103-01.png", "0103", "informação importante", "informação importante"],
+                ["0104-01.png", "0104", "ação e reação", "ação e reação"],
+                ["0105-01.png", "0105", "ônibus lotado", "ônibus lotado"],
+            ],
+        )
+        output = tmp_path / "out"
+
+        result = run_metrics(primary, output, compare=compare, resamples=200, seed=42)
+
+        assert result.returncode == 0, result.stderr
+        paired = read_manifest(output)["paired"]
+        assert paired is not None
+        assert paired["metric"] == "em"
+        assert paired["samples"] == len(PREDICTION_ROWS)
