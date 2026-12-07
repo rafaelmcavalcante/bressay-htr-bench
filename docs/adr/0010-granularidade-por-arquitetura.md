@@ -30,3 +30,19 @@ recortes de palavra — o detector erra ou devolve vazio nesse cenário.
 
 - Manter o protocolo anterior para preservar comparabilidade: perpetua um erro
   metodológico.
+
+## Emenda (2026-12-07) — parágrafo como pipeline
+
+- O pipeline do PaddleOCR (detector + recognizer) passa a ser válido no nível
+  de parágrafo, não só em página inteira. O recognizer continua sendo avaliado
+  isoladamente em palavra e linha.
+- O TrOCR em parágrafo usa `TextDetection` do Paddle + ordenação de leitura +
+  warp de cada polígono + TrOCR por linha. O modelo isolado continua restrito a
+  palavra e linha.
+- O caminho de parágrafo é rotulado `mode=pipeline` no manifest e no agregado,
+  distinto de `mode=isolated`; o Qwen em parágrafo continua isolado.
+- A normalização de parágrafo dehyphena `(\w)-\s+` na referência e na predição,
+  porque o BRESSAY preserva hífens de quebra de linha. Palavra e linha não
+  mudam.
+- O custo de um run de parágrafo não usa `crops_per_page` de linhas; reporta
+  `per_1000_pages` como `N/A` ou usa um `paragraphs_per_page` explícito.

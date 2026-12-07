@@ -13,7 +13,8 @@ com intervalo de confiança por cluster bootstrap na página.
 
 Plano aprovado; implementação em andamento. O documento de referência é
 [`docs/plano.md`](docs/plano.md); as decisões estão em [`docs/adr/`](docs/adr/) e
-o vocabulário em [`CONTEXT.md`](CONTEXT.md).
+o vocabulário em [`CONTEXT.md`](CONTEXT.md). As receitas de fine-tuning estão em
+[`docs/treino.md`](docs/treino.md), com os configs em `configs/treino/`.
 
 ## Desenvolvimento
 
