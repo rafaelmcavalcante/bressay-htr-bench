@@ -117,6 +117,29 @@ uv run htrbench metrics --predictions results/<run_id>/predictions.parquet \
 
 O notebook não calcula CER, WER, EM nem custo; ele só roda o CLI.
 
+## Solução de problemas
+
+- **O item de pareamento não aparece.** No molab 0.25.2 ele fica atrás de
+  **Settings → Labs → External Agents**; marque a opção e recarregue a página.
+  O item então aparece no menu **☰** (Actions) do próprio notebook, logo abaixo
+  do header do molab, como **Connect your agent** (o texto dos docs mais novos
+  é “Pair with an agent”). Não é o menu **Share / Save a copy** do header.
+- **`marimo` não está no PATH.** O agente precisa do binário para
+  `pair list`/`pair execute`; instale com `uv tool install marimo`. `uvx
+  marimo@latest` executa o CLI, mas não deixa `marimo` no PATH.
+- **O token some ou está mascarado.** Use o botão de copiar ao lado do token
+  mascarado na modal e grave direto no arquivo com modo 600; não cole o token
+  no chat, na issue ou no notebook.
+- **`pair list` devolve `notebook_id: null`.** Com um único notebook aberto,
+  use `--url` sozinho no `pair execute` (ou `--session` com o `session_id`
+  listado). O `session_id` muda quando o kernel reinicia.
+- **O kernel reiniciou ou desconectou.** O `pair list` mostra uma sessão nova.
+  Runs já coletados em `results/<run_id>/` permanecem válidos; o `run.exit` e o
+  `run.log` do run antigo ficam no sandbox.
+- **A branch clonada é a `main`.** O default do notebook é `branch=main`. Para
+  testar o código de um PR, troque o campo **Branch** na célula de parâmetros
+  antes do setup, sem editar o arquivo.
+
 ## O que não persiste
 
 - O notebook é o único arquivo sincronizado; `src/`, `configs/`, `Makefile` e
