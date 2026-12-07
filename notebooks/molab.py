@@ -94,7 +94,7 @@ def helpers():
         if proc.stderr:
             print(redact(proc.stderr, token), file=sys.stderr)
         if check and proc.returncode != 0:
-            raise RuntimeError(f"comando falhou: {' '.join(cmd)}")
+            raise RuntimeError(f"comando falhou: {redact(' '.join(cmd), token)}")
         return proc
 
     def write_json(path, payload):
@@ -218,12 +218,16 @@ def setup_environment(
         run([str(_hf), "download", checkpoint.value.strip()], REPO_DIR, _token)
         _weights_seconds = time.perf_counter() - _weights_started
 
-    _gpu = run(
-        ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
-        REPO_DIR,
-        _token,
-        check=False,
-    )
+    try:
+        _gpu = run(
+            ["nvidia-smi", "--query-gpu=name,memory.total", "--format=csv,noheader"],
+            REPO_DIR,
+            _token,
+            check=False,
+        )
+        _gpu_attached = _gpu.returncode == 0
+    except FileNotFoundError:
+        _gpu_attached = False
     _results = REPO_DIR / "results" / run_id.value
     _timings = {
         "run_id": run_id.value,
@@ -236,7 +240,7 @@ def setup_environment(
         "total_seconds": round(
             _clone_seconds + _deps_seconds + _dataset_seconds + _weights_seconds, 2
         ),
-        "gpu_attached": _gpu.returncode == 0,
+        "gpu_attached": _gpu_attached,
         "index": str(_index),
         "root": str(_root),
     }
@@ -273,6 +277,10 @@ def run_command(
     time,
 ):
     mo.stop(not launch.value, mo.md("Clique em **2. Rodar** depois do setup."))
+    mo.stop(
+        not run_id.value or "/" in run_id.value or run_id.value in (".", ".."),
+        mo.md("Run id inválido: use um nome simples, sem barras."),
+    )
     _results = REPO_DIR / "results" / run_id.value
     _python = REPO_DIR / ".venv/bin/python"
     mo.stop(not _python.is_file(), mo.md("Rode o **1. Preparar ambiente** primeiro."))

@@ -17,11 +17,12 @@ import binascii
 import hashlib
 import json
 import subprocess
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-_DEFAULT_REMOTE_ROOT = "/tmp/bressay-htr-bench"
+DEFAULT_REMOTE_ROOT = "/tmp/bressay-htr-bench"
 
 Runner = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
@@ -33,18 +34,29 @@ import sys
 from pathlib import Path
 
 root = Path(__REMOTE_ROOT__) / "results" / __RUN_ID__
-names = ("manifest.json", "predictions.parquet", "run.log")
+required = ("manifest.json", "predictions.parquet", "run.log")
+optional = ("setup.log",)
 files = {}
-for name in names:
+
+def encode(path):
+    content = path.read_bytes()
+    return {
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "content_b64": base64.b64encode(content).decode("ascii"),
+    }
+
+for name in required:
     path = root / name
     if not path.is_file():
         print(f"missing remote artifact: {path}", file=sys.stderr)
         raise SystemExit(1)
-    content = path.read_bytes()
-    files[name] = {
-        "sha256": hashlib.sha256(content).hexdigest(),
-        "content_b64": base64.b64encode(content).decode("ascii"),
-    }
+    files[name] = encode(path)
+
+for name in optional:
+    path = root / name
+    if path.is_file():
+        files[name] = encode(path)
+
 print(json.dumps({"files": files}))
 """
 
@@ -119,13 +131,28 @@ def parse_pair_result(text: str) -> str:
     if not isinstance(payload, dict):
         raise CollectError("marimo pair result must be a JSON object")
     if payload.get("success") is False:
-        error = payload.get("error")
-        detail = f": {error}" if isinstance(error, str) and error else ""
+        stderr = payload.get("stderr")
+        detail = f": {stderr}" if isinstance(stderr, str) and stderr.strip() else ""
         raise CollectError(f"marimo pair execute failed{detail}")
     stdout = payload.get("stdout")
     if not isinstance(stdout, str):
         raise CollectError("marimo pair result is missing the 'stdout' string")
     return stdout
+
+
+def _pair_failure_detail(stdout: str) -> str:
+    try:
+        payload = json.loads(stdout)
+    except json.JSONDecodeError:
+        return ""
+    if not isinstance(payload, dict):
+        return ""
+    parts: list[str] = []
+    for key in ("stderr", "next"):
+        value = payload.get(key)
+        if isinstance(value, str) and value.strip():
+            parts.append(value.strip())
+    return "\n".join(parts)
 
 
 def verify_bundle(files: list[RemoteFile], destination: str | Path) -> tuple[str, ...]:
@@ -141,10 +168,15 @@ def verify_bundle(files: list[RemoteFile], destination: str | Path) -> tuple[str
 
     output = Path(destination)
     output.mkdir(parents=True, exist_ok=True)
-    written: list[str] = []
-    for remote in sorted(files, key=lambda item: item.name):
-        (output / remote.name).write_bytes(remote.content)
-        written.append(remote.name)
+    ordered = sorted(files, key=lambda item: item.name)
+    with tempfile.TemporaryDirectory(prefix=".collect-", dir=output) as temporary:
+        staging = Path(temporary)
+        for remote in ordered:
+            (staging / remote.name).write_bytes(remote.content)
+        written: list[str] = []
+        for remote in ordered:
+            (staging / remote.name).replace(output / remote.name)
+            written.append(remote.name)
     return tuple(written)
 
 
@@ -155,7 +187,7 @@ def collect(
     url: str,
     notebook: str | None = None,
     token_file: str | Path | None = None,
-    remote_root: str | Path = _DEFAULT_REMOTE_ROOT,
+    remote_root: str | Path = DEFAULT_REMOTE_ROOT,
     runner: Runner | None = None,
 ) -> CollectResult:
     """Execute the remote bundle request and bring verified artifacts locally."""
@@ -176,14 +208,7 @@ def collect(
         raise CollectError(f"could not execute marimo pair: {exc}") from exc
 
     if completed.returncode != 0:
-        detail = completed.stderr.strip()
-        if not detail:
-            try:
-                payload = json.loads(completed.stdout)
-            except json.JSONDecodeError:
-                payload = None
-            if isinstance(payload, dict) and isinstance(payload.get("error"), str):
-                detail = payload["error"]
+        detail = completed.stderr.strip() or _pair_failure_detail(completed.stdout)
         if not detail:
             detail = f"exit code {completed.returncode}"
         raise CollectError(f"marimo pair execute failed: {detail}")
@@ -233,6 +258,7 @@ def _default_runner(command: list[str]) -> subprocess.CompletedProcess[str]:
 
 
 __all__ = [
+    "DEFAULT_REMOTE_ROOT",
     "CollectError",
     "CollectResult",
     "RemoteFile",

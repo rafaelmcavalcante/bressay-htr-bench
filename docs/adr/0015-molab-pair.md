@@ -32,10 +32,11 @@ navegador.
   `run.log`, `run.pid`, `run.start` e, ao terminar, `run.exit`. A célula de
   status lê esses arquivos e mostra estado, tempo, log e erros; o kernel não
   bloqueia durante runs longos.
-- O coletor `htrbench collect` pede os três artefatos ao kernel via
-  `marimo pair execute`, decodifica o bundle base64, valida o sha256 de cada
-  arquivo e só então escreve em `results/<run_id>/`. Checksum divergente é erro
-  e nada é escrito.
+- O coletor `htrbench collect` pede ao kernel, via `marimo pair execute`, os
+  três artefatos obrigatórios (`manifest.json`, `predictions.parquet`,
+  `run.log`) e, quando existir, `setup.log`; decodifica o bundle base64, valida
+  o sha256 de cada arquivo e só então escreve em `results/<run_id>/`. Checksum
+  divergente é erro e nada é escrito; a ausência de `setup.log` não é erro.
 - Métricas (CER, WER, EM, custo) são calculadas localmente, a partir do parquet
   coletado. O notebook não calcula métricas.
 - O token de pareamento é uma credencial efêmera guardada fora do git, em

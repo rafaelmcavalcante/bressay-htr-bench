@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import cast
 
 from htrbench import qwen, trocr
-from htrbench.collect import CollectError, collect
+from htrbench.collect import DEFAULT_REMOTE_ROOT, CollectError, collect
 from htrbench.config import ConfigError, load_config
 from htrbench.cost import CostError, run_cost
 from htrbench.dataset import DatasetError, compute_stats, fetch
@@ -324,8 +324,8 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     collect_parser.add_argument(
         "--remote-root",
-        default="/tmp/bressay-htr-bench",
-        help="Remote repository root (default: /tmp/bressay-htr-bench).",
+        default=DEFAULT_REMOTE_ROOT,
+        help=f"Remote repository root (default: {DEFAULT_REMOTE_ROOT}).",
     )
     collect_parser.set_defaults(func=_collect)
 

@@ -20,9 +20,9 @@ local e o pesquisador puxar para o molab. O molab oferece GPU RTX Pro 6000 de
   clona o repositório, roda `uv sync`, obtém dataset/pesos e executa o script.
   O controle pelo agente usa `marimo pair` e um único notebook parametrizado
   (ADR 0015). Não é ambiente de desenvolvimento.
-- Resultados (`manifest.json`, `predictions.parquet`, `run.log`) são
-  versionados em git em `results/<run_id>/`. Dataset e pesos vivem no HF Hub
-  ou no Drive, fora do repositório.
+- Resultados (`manifest.json`, `predictions.parquet`, `run.log`, `setup.log`)
+  são versionados em git em `results/<run_id>/`. Dataset e pesos vivem no HF
+  Hub ou no Drive, fora do repositório.
 - Nenhum notebook é fonte de número publicado.
 
 ## Consequências

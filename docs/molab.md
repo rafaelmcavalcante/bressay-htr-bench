@@ -26,6 +26,12 @@ números publicados; o notebook nunca calcula métricas.
    efêmero. Esses dois valores são a credencial do agente; não os cole no chat,
    na issue ou no notebook.
 
+4. Clique em **1. Preparar ambiente** e depois em **2. Rodar**. Esses dois
+   controles são `mo.ui.run_button`: o agente não consegue acioná-los pelo
+   `marimo pair execute`, que não seta o valor do botão headless. O agente faz
+   a descoberta da sessão, o acompanhamento do **Status** e a coleta dos
+   artefatos.
+
 O repositório precisa continuar **público** para o clone no sandbox. Se ele
 voltar a ser privado, configure `GH_TOKEN` no painel **Secrets** do molab; o
 notebook usa o token só no clone e nunca o imprime.
@@ -55,6 +61,12 @@ versionado.
 
 ## Fluxo do agente
 
+O agente descobre a sessão, acompanha o **Status** e coleta os artefatos. Os
+cliques em **1. Preparar ambiente** e **2. Rodar** são do humano: são
+`mo.ui.run_button` e não há como setar o valor do botão headless pelo
+`marimo pair execute`. O binário `marimo` precisa estar no `PATH` do agente
+para os comandos `pair list` e `pair execute`.
+
 Com URL e token em mãos:
 
 ```bash
@@ -63,16 +75,17 @@ marimo pair list --url <url> --token-file ~/.config/htrbench/molab-token
 
 1. Abra o notebook único pela URL da sessão (o `notebook_id` vem do
    `pair list`).
-2. Rode a célula **1. Preparar ambiente** com os parâmetros default: clone da
-   branch `main`, `uv sync --group ml --locked`, dataset se ausente e download
-   do checkpoint `Qwen/Qwen3-VL-8B-Instruct`. O setup mede e reporta
-   separadamente `clone_seconds`, `deps_seconds`, `dataset_seconds`,
+2. Peça ao humano para clicar em **1. Preparar ambiente** com os parâmetros
+   default: clone da branch `main`, `uv sync --group ml --locked`, dataset se
+   ausente e download do checkpoint `Qwen/Qwen3-VL-8B-Instruct`. O setup mede e
+   reporta separadamente `clone_seconds`, `deps_seconds`, `dataset_seconds`,
    `weights_seconds` e o total, em `results/<run_id>/setup.log`.
-3. Rode a célula **2. Rodar**. O default é o smoke de 20 linhas do Qwen na GPU:
-   `benchmark --model qwen --level lines --samples 20 ...`. O processo começa
-   em segundo plano com `start_new_session=True` e devolve o controle na hora.
-   Qualquer subcomando do CLI pode ser usado mudando `command` e `arguments`;
-   os placeholders `{run_id}` e `{repo}` são substituídos sem editar o arquivo.
+3. Peça ao humano para clicar em **2. Rodar**. O default é o smoke de 20 linhas
+   do Qwen na GPU: `benchmark --model qwen --level lines --samples 20 ...`. O
+   processo começa em segundo plano com `start_new_session=True` e devolve o
+   controle na hora. Qualquer subcomando do CLI pode ser usado mudando `command`
+   e `arguments`; os placeholders `{run_id}` e `{repo}` são substituídos sem
+   editar o arquivo.
 4. Acompanhe a célula **Status** (atualização automática): estado
    (`not started`/`running`/`finished`/`failed`), tempo decorrido, fim do log e
    erros. O exit code é gravado em `results/<run_id>/run.exit` quando o
@@ -87,9 +100,11 @@ marimo pair list --url <url> --token-file ~/.config/htrbench/molab-token
    ```
 
    O coletor executa `marimo pair execute` no kernel pareado, recebe
-   `manifest.json`, `predictions.parquet` e `run.log` em base64, valida o
-   sha256 de cada um e só então escreve em `results/<run_id>/`. Se qualquer
-   checksum divergir, o comando falha e não deixa arquivo parcial.
+   `manifest.json`, `predictions.parquet`, `run.log` e, quando existir,
+   `setup.log` em base64, valida o sha256 de cada um e só então escreve em
+   `results/<run_id>/`. Os três primeiros são obrigatórios; `setup.log` é
+   opcional. Se qualquer checksum divergir, o comando falha e não deixa arquivo
+   parcial.
 
 ## Métricas
 
