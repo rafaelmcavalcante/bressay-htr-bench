@@ -56,6 +56,7 @@ _DEFAULT_SAMPLES = 20
 _DEFAULT_SEED = 42
 ALLOWED_ENGINES = ("transformers", "paddle")
 DEFAULT_ENGINE = "transformers"
+DEFAULT_INPUT_SHAPE = (3, 48, 320)
 
 _COLUMN_TYPES: dict[str, pa.DataType] = {
     "sample_id": pa.string(),
@@ -131,6 +132,7 @@ def build_engine(
     device: str,
     det_checkpoint: str | None = None,
     engine: str = DEFAULT_ENGINE,
+    input_shape: tuple[int, int, int] = DEFAULT_INPUT_SHAPE,
 ) -> _Engine:
     """Build a recognizer-only engine or a full page-level pipeline.
 
@@ -165,6 +167,7 @@ def build_engine(
         device=device,
         enable_mkldnn=False,
         engine=engine,
+        input_shape=input_shape,
     )
     return _Engine(mode="rec", run=lambda path: _recognition_text(recognizer, path))
 
@@ -188,6 +191,7 @@ def run_benchmark(
     paragraphs_per_page: float | None = None,
     samples_file: str | Path | None = None,
     engine: str = DEFAULT_ENGINE,
+    input_shape: tuple[int, int, int] = DEFAULT_INPUT_SHAPE,
 ) -> BenchmarkResult:
     """Run predictions over sampled images and write the parquet and manifest."""
     _validate_combination(level, pipeline)
@@ -224,6 +228,7 @@ def run_benchmark(
             device=device,
             det_checkpoint=det_checkpoint,
             engine=engine,
+            input_shape=input_shape,
         )
     )
     mode = "pipeline" if pipeline else "rec"
@@ -323,6 +328,7 @@ def run_benchmark(
         "split": split,
         "seed": seed,
         "samples": len(selected),
+        "input_shape": list(input_shape),
         "metrics_rule": "paragraph_dehyphenation" if level == "paragraphs" else "plain",
     }
     if level == "paragraphs":
@@ -337,6 +343,7 @@ def run_benchmark(
         "mode": mode,
         "device": device,
         "engine": engine,
+        "input_shape": list(input_shape),
         "paddleocr_version": paddleocr_version(),
         "commit": current_commit(),
         "config": run_config,
@@ -555,6 +562,7 @@ def _payload(result: Any) -> Any:
 __all__ = [
     "ALLOWED_ENGINES",
     "DEFAULT_ENGINE",
+    "DEFAULT_INPUT_SHAPE",
     "PREDICTION_COLUMNS",
     "BenchmarkError",
     "BenchmarkResult",
