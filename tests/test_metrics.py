@@ -654,6 +654,7 @@ class TestParagraphNormalization:
         from htrbench.metrics import normalize_paragraph_text
 
         assert normalize_paragraph_text("am-\nplamente") == "amplamente"
+        assert normalize_paragraph_text("am- \n plamente") == "amplamente"
         # Issue #45: only a hyphen followed by a line break is dehyphenated.
         # A legitimate hyphen followed by a space stays inside its own line
         # and is never united with the next word; the word/line cleanup keeps
