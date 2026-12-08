@@ -34,6 +34,7 @@ class SampleMetrics:
     wer: float
     levenshtein: int
     similarity: float
+    has_illegible: bool = False
 
 
 @dataclass(frozen=True)
@@ -71,25 +72,32 @@ _SAMPLE_ID_ALIASES = ("sample_id", "arquivo", "file", "id")
 _METRIC_KEYS = ("em", "em80", "cer", "wer", "levenshtein", "similarity")
 
 
+_ILLEGIBLE = re.compile(r"@@\?*@@")
+_SUPERSCRIPT_INSERTION = re.compile(r"##([^#\n]*?)##")
+_SUBSCRIPT_INSERTION = re.compile(r"\$\$([^$\n]*?)\$\$")
+_STRIKETHROUGH = re.compile(r"--.*?--")
+_LOOSE_MARKUP = re.compile(r"##|\$\$|--+")
+
+
+def _normalize_line(line: str) -> str:
+    """Apply the BRESSAY cleanup to a single line (markup is line-bounded)."""
+    line = _SUPERSCRIPT_INSERTION.sub(r"\1", line)
+    line = _SUBSCRIPT_INSERTION.sub(r"\1", line)
+    line = _STRIKETHROUGH.sub(" ", line)
+    line = _ILLEGIBLE.sub(" ", line)
+    line = _LOOSE_MARKUP.sub(" ", line)
+    return line
+
+
 def normalize_text(text: str) -> str:
-    """Apply the prior BRESSAY annotation cleanup to a transcription."""
-    cleaned = re.sub(r"##@@\?\?\?@@##", " ", text)
-    cleaned = re.sub(r"\$\$@@\?\?\?@@\$\$", " ", cleaned)
-    cleaned = re.sub(r"@@\?\?\?@@", " ", cleaned)
-    cleaned = re.sub(r"##--.+?--##", " ", cleaned)
-    cleaned = re.sub(r"\$\$--.+?--\$\$", " ", cleaned)
-    cleaned = re.sub(r"--.+?--", " ", cleaned)
-    cleaned = re.sub(r"##([^#]+)##", r"\1", cleaned)
-    cleaned = re.sub(r"\$\$([^$]+)\$\$", r"\1", cleaned)
-    cleaned = re.sub(r"##", " ", cleaned)
-    cleaned = re.sub(r"\$\$", " ", cleaned)
-    cleaned = re.sub(r"--+", " ", cleaned)
+    """Apply the BRESSAY annotation cleanup to a transcription."""
+    cleaned = " ".join(_normalize_line(line) for line in text.splitlines())
     return " ".join(cleaned.split()).lower()
 
 
 def normalize_paragraph_text(text: str) -> str:
     """Apply the annotation cleanup plus BRESSAY paragraph dehyphenation."""
-    dehyphenated = re.sub(r"(\w)-\s+", r"\1", text)
+    dehyphenated = re.sub(r"(\w)-[ \t]*\r?\n[ \t]*", r"\1", text)
     return normalize_text(dehyphenated)
 
 
@@ -102,6 +110,7 @@ def score(reference: str, prediction: str, *, paragraph: bool = False) -> Sample
     normalizer = normalize_paragraph_text if paragraph else normalize_text
     cleaned_reference = normalizer(reference)
     cleaned_prediction = normalizer(prediction)
+    has_illegible = _ILLEGIBLE.search(reference) is not None
 
     if not cleaned_reference and not cleaned_prediction:
         return SampleMetrics(
@@ -111,6 +120,7 @@ def score(reference: str, prediction: str, *, paragraph: bool = False) -> Sample
             wer=0.0,
             levenshtein=0,
             similarity=1.0,
+            has_illegible=has_illegible,
         )
 
     if not cleaned_reference or not cleaned_prediction:
@@ -122,6 +132,7 @@ def score(reference: str, prediction: str, *, paragraph: bool = False) -> Sample
             wer=1.0,
             levenshtein=longest,
             similarity=0.0,
+            has_illegible=has_illegible,
         )
 
     similarity = float(Levenshtein.ratio(cleaned_reference, cleaned_prediction))
@@ -132,6 +143,7 @@ def score(reference: str, prediction: str, *, paragraph: bool = False) -> Sample
         wer=float(jiwer.wer(cleaned_reference, cleaned_prediction)),
         levenshtein=int(Levenshtein.distance(cleaned_reference, cleaned_prediction)),
         similarity=similarity,
+        has_illegible=has_illegible,
     )
 
 

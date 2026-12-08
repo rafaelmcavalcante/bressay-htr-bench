@@ -655,7 +655,11 @@ class TestParagraphNormalization:
 
         assert normalize_paragraph_text("am-\nplamente") == "amplamente"
         assert normalize_paragraph_text("am- \n plamente") == "amplamente"
-        assert normalize_paragraph_text("am- plamente") == "amplamente"
+        # Issue #45: only a hyphen followed by a line break is dehyphenated.
+        # A legitimate hyphen followed by a space stays inside its own line
+        # and is never united with the next word; the word/line cleanup keeps
+        # the hyphen itself (as the legacy per-sample reproduction requires).
+        assert normalize_paragraph_text("am- plamente") == "am- plamente"
 
     def test_normalize_paragraph_text_applies_the_base_cleanup(self) -> None:
         from htrbench.metrics import normalize_paragraph_text, normalize_text
@@ -721,6 +725,176 @@ class TestParagraphNormalization:
             assert score(reference, prediction, paragraph=True) == score(
                 reference, prediction, paragraph=False
             )
+
+
+# ---------------------------------------------------------------------------
+# 6c. BRESSAY marker convention, line-bounded cleanup and illegible flag
+#     (issue #45)
+# ---------------------------------------------------------------------------
+
+
+class TestBressayMarkerConvention:
+    """One row per rule of the documented BRESSAY convention (issue #45).
+
+    Expected values come verbatim from the convention: insertions
+    ``##...##``/``$$...$$`` are unwrapped with their content kept (loose
+    opening/closing markers included), strikethroughs ``--...--`` and
+    illegible fragments ``@@\\?*@@`` (any number of ``?``) are removed, and
+    struck insertions lose both the insertion and the struck content.
+    """
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            # strikethrough (legible text) is removed
+            ("--oficiais--", ""),
+            ("--texto--", ""),
+            # illegible fragments are removed for any number of "?"
+            ("@@???@@", ""),
+            ("@@?@@", ""),
+            ("@@?????@@", ""),
+            ("--@@?????@@--", ""),
+            ("##@@?????@@##", ""),
+            ("$$@@??@@$$", ""),
+            ("$$@@???@@$$", ""),
+            # superscript/subscript insertions are unwrapped, content kept
+            ("##indicativos", "indicativos"),
+            ("de##", "de"),
+            ("$$que nos executa.$$", "que nos executa."),
+            ("##culpa-## --@@???@@--", "culpa-"),
+            ("##diretor## --director--", "diretor"),
+            # struck insertion: insertion unwrapped, struck content removed
+            ("##--texto--##", ""),
+            ("$$--legível--$$", ""),
+            ("##--xxx--##", ""),
+        ],
+    )
+    def test_normalize_text_applies_the_bressay_convention(self, raw: str, expected: str) -> None:
+        from htrbench.metrics import normalize_text
+
+        assert normalize_text(raw) == expected
+
+    def test_unclosed_marker_does_not_swallow_the_next_line(self) -> None:
+        from htrbench.metrics import normalize_text
+
+        # "##indicativos" has no closing marker on its own line. Pairing it
+        # across the line break would consume the closing marker of the
+        # proper insertion on the next line ("b##c##d"), leaving a loose
+        # marker mid-word and splitting the unwrapped text ("b c d" instead
+        # of the correct "bcd"). Each markup must be bounded to its line.
+        assert normalize_text("##uma\nb##c##d") == "uma bcd"
+
+
+class TestIllegibleFlag:
+    """Every evaluated sample carries ``has_illegible`` from the raw reference."""
+
+    @pytest.mark.parametrize(
+        "reference",
+        [
+            "@@???@@ casa",
+            "@@?@@ casa",
+            "@@?????@@ casa",
+            "##@@???@@## casa",
+            "--@@???@@-- casa",
+            "$$--@@???@@--$$ casa",
+        ],
+    )
+    def test_has_illegible_is_true_whenever_the_raw_reference_has_an_illegible_fragment(
+        self, reference: str
+    ) -> None:
+        from htrbench.metrics import score
+
+        assert score(reference, "casa").has_illegible is True
+
+    def test_has_illegible_follows_the_raw_reference_not_the_prediction(self) -> None:
+        from htrbench.metrics import score
+
+        assert score("casa amarela", "casa amarela").has_illegible is False
+        assert score("##inserção## --riscado--", "inserção").has_illegible is False
+        # The flag describes the reference stratum: an illegible fragment on
+        # the prediction side does not mark the sample.
+        assert score("casa amarela", "@@???@@").has_illegible is False
+
+    def test_partial_illegible_reference_is_marked_and_still_scored(self) -> None:
+        from htrbench.metrics import score
+
+        # The line is kept in the sample: only the illegible fragment leaves
+        # the reference, the rest is scored normally.
+        metrics = score("@@???@@ casa amarela", "casa amarela")
+
+        assert metrics.has_illegible is True
+        assert metrics.em == 1.0
+
+    def test_fully_illegible_reference_is_flagged_even_though_it_cleans_to_empty(self) -> None:
+        from htrbench.metrics import score
+
+        metrics = score("@@???@@", "texto")
+
+        assert metrics.has_illegible is True
+
+    def test_has_illegible_is_present_for_paragraph_scoring_too(self) -> None:
+        from htrbench.metrics import score
+
+        metrics = score("@@???@@ casa", "casa", paragraph=True)
+
+        assert metrics.has_illegible is True
+
+
+class TestEmptyReferenceDiscard:
+    """References that clean to empty leave the main metric and are counted.
+
+    The generalized illegible fragment (any number of ``?``) must also clean
+    to empty: a fixed ``@@???@@`` pattern would silently keep these samples
+    in the metric with the markup text as reference.
+    """
+
+    DISCARD_ROWS = [
+        ["0101-01.png", "@@?????@@", "qualquer coisa"],
+        ["0102-01.png", "##@@??@@##", "outro"],
+        ["0103-01.png", "texto limpo", "texto limpo"],
+    ]
+
+    def test_run_metrics_excludes_empty_references_and_counts_the_discards(
+        self, tmp_path: Path
+    ) -> None:
+        from htrbench.metrics import run_metrics as run_metrics_seam
+
+        predictions = write_predictions(
+            tmp_path / "preds.csv",
+            ["Arquivo", "Gabarito", "Predicao"],
+            self.DISCARD_ROWS,
+        )
+        output = tmp_path / "out"
+
+        result = run_metrics_seam(predictions, output, resamples=50, seed=42)
+
+        assert result.evaluated == 1
+        assert result.discarded == 2
+
+        manifest = read_manifest(output)
+        assert manifest["counts"]["total"] == 3
+        assert manifest["counts"]["evaluated"] == 1
+        assert manifest["counts"]["discarded_empty_reference"] == 2
+        assert_within_1e9(manifest["metrics"]["em"]["estimate"], 1.0, "em after discards")
+
+    def test_cli_discards_references_with_generalized_illegible_fragments(
+        self, tmp_path: Path
+    ) -> None:
+        predictions = write_predictions(
+            tmp_path / "preds.csv",
+            ["Arquivo", "Gabarito", "Predicao"],
+            self.DISCARD_ROWS,
+        )
+        output = tmp_path / "out"
+
+        result = run_metrics(predictions, output, resamples=50, seed=42)
+
+        assert result.returncode == 0, result.stderr
+        assert "Traceback" not in result.stdout + result.stderr
+        manifest = read_manifest(output)
+        assert manifest["counts"]["total"] == 3
+        assert manifest["counts"]["evaluated"] == 1
+        assert manifest["counts"]["discarded_empty_reference"] == 2
 
 
 # ---------------------------------------------------------------------------
