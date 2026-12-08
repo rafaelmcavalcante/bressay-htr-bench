@@ -343,9 +343,9 @@ def _validate_source_manifest(
                     f"{model} paragraph run '{manifest_path}' has mode '{mode}'; "
                     "paragraph runs require mode=pipeline"
                 )
-        elif mode == "pipeline":
+        elif mode not in ("vlm", "isolated"):
             raise EvaluateError(
-                f"{model} paragraph run '{manifest_path}' has mode=pipeline; "
+                f"{model} paragraph run '{manifest_path}' has mode '{mode}'; "
                 "VLM paragraphs are isolated"
             )
     elif mode == "pipeline" and level != "pages":
