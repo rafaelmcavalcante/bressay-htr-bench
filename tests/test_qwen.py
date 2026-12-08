@@ -23,7 +23,9 @@ fake ``transformers`` module records ``from_pretrained`` kwargs (especially
 ``generate`` kwargs, returns fixed padded text (so stripping is observable),
 and can sleep proportionally to the received image area (env
 ``QWENFAKE_SLEEP_MS_AT_BASE``) so the cost-per-resolution direction is
-measurable offline.
+measurable offline. ``generate`` returns a tensor-like object whose ``shape``
+and slicing support let the engine measure the generated length; env
+``QWENFAKE_NEW_TOKENS`` controls how many new tokens it produces (default 4).
 
 Resolution contract (issue #11 revision): the levels 0.25x/1x/4x scale each
 image's native area — the engine resizes the image with ``preprocess_image``
@@ -82,7 +84,6 @@ QWEN_PROMPTS = {
 
 MAX_PIXELS = 16_777_216
 MIN_PIXELS = 1_024
-MAX_NEW_TOKENS = 256
 CUSTOM_MAX_PIXELS = 8_388_608
 # Targets for the synthetic 240x80 crops (native area 19,200 px).
 EXPECTED_TARGETS = {"low": 4_800, "default": 19_200, "high": 76_800}
@@ -170,9 +171,32 @@ class _Dummy:
         return _Dummy()
 
 
-class FakeIds:
+class FakeSequences:
+    """Minimal tensor stand-in: ``shape`` and 2-D slicing so the engine can
+    trim the prompt and measure how many new tokens were generated."""
+
+    def __init__(self, rows):
+        self._rows = [list(row) for row in rows]
+
+    @property
+    def shape(self):
+        return [len(row) for row in self._rows]
+
+    def __getitem__(self, key):
+        if isinstance(key, tuple):
+            rows = self._rows[key[0]]
+            columns = key[1]
+        else:
+            rows = self._rows
+            columns = key
+        if isinstance(columns, slice):
+            return FakeSequences([row[columns] for row in rows])
+        return FakeSequences([[row[columns]] for row in rows])
+
+
+class FakeIds(FakeSequences):
     def __init__(self):
-        self.payload = [[0, 1, 2, 3]]
+        super().__init__([[0, 1, 2, 3]])
 
 
 class _Inputs(dict):
@@ -281,7 +305,8 @@ class Qwen3VLForConditionalGeneration:
 
     def generate(self, *args, **kwargs):
         _record({"event": "generate", "kwargs": _serialize_kwargs(kwargs)})
-        return FakeIds()
+        new_tokens = int(os.environ.get("QWENFAKE_NEW_TOKENS", "4") or 4)
+        return FakeSequences([[0, 1, 2, 3] + list(range(10, 10 + new_tokens))])
 
 
 def __getattr__(name):
@@ -454,7 +479,24 @@ class TestPublicSurface:
         assert qwen.QWEN_CHECKPOINT == QWEN_CHECKPOINT
         assert qwen.MAX_PIXELS == MAX_PIXELS
         assert qwen.MIN_PIXELS == MIN_PIXELS
-        assert qwen.MAX_NEW_TOKENS == MAX_NEW_TOKENS
+
+    def test_max_new_tokens_is_a_per_level_cap_mapping(self) -> None:
+        import htrbench.qwen as qwen
+
+        caps = qwen.MAX_NEW_TOKENS
+        assert isinstance(caps, dict), (
+            "MAX_NEW_TOKENS must be a mapping from level name to int cap, not a fixed int"
+        )
+        assert set(caps) == {"words", "lines", "paragraphs"}, (
+            "caps must cover exactly the words/lines/paragraphs levels"
+        )
+        for level, cap in caps.items():
+            assert isinstance(cap, int) and not isinstance(cap, bool) and cap > 0, (
+                f"the cap for {level!r} must be a positive int, got {cap!r}"
+            )
+        assert caps["words"] < caps["lines"] < caps["paragraphs"], (
+            f"caps must be distinct and strictly ordered words < lines < paragraphs, got {caps}"
+        )
 
     def test_supported_levels(self) -> None:
         import htrbench.qwen as qwen
@@ -620,7 +662,9 @@ class TestBuildEngineConfig:
         assert config["min_pixels"] == MIN_PIXELS
         assert config["max_pixels"] == MAX_PIXELS
         assert config["custom_max_pixels"] is None
-        assert config["max_new_tokens"] == MAX_NEW_TOKENS
+        assert config["max_new_tokens"] == qwen.MAX_NEW_TOKENS["lines"], (
+            "the default engine (level='lines') must use the lines cap"
+        )
 
     @pytest.mark.parametrize(
         ("resolution", "scale"),
@@ -796,7 +840,27 @@ class TestGenerationContract:
             f"resolution {resolution!r} before the processor, got {area} px"
         )
 
-    def test_generate_receives_max_new_tokens_256(self, tmp_path: Path, monkeypatch) -> None:
+    @pytest.mark.parametrize("level", ["words", "lines", "paragraphs"])
+    def test_generate_receives_the_cap_for_the_selected_level(
+        self, tmp_path: Path, monkeypatch, level: str
+    ) -> None:
+        import htrbench.qwen as qwen
+
+        marker = _install_fakes(monkeypatch, tmp_path)
+        image = tmp_path / "crop.png"
+        assert cv2.imwrite(str(image), build_crop(seed=1))
+
+        engine = qwen.build_engine(device="cpu", level=level)
+        assert engine.transcribe(image) == "FACSIMILE"
+
+        generate = [event for event in read_events(marker) if event["event"] == "generate"]
+        assert generate, "generate must be called for the crop"
+        for event in generate:
+            assert event["kwargs"].get("max_new_tokens") == qwen.MAX_NEW_TOKENS[level], (
+                f"generate must receive the {level!r} cap as max_new_tokens"
+            )
+
+    def test_default_engine_level_is_lines(self, tmp_path: Path, monkeypatch) -> None:
         import htrbench.qwen as qwen
 
         marker = _install_fakes(monkeypatch, tmp_path)
@@ -809,9 +873,31 @@ class TestGenerationContract:
         generate = [event for event in read_events(marker) if event["event"] == "generate"]
         assert generate, "generate must be called for the crop"
         for event in generate:
-            assert event["kwargs"].get("max_new_tokens") == MAX_NEW_TOKENS, (
-                "generate must be capped at max_new_tokens=256"
+            assert event["kwargs"].get("max_new_tokens") == qwen.MAX_NEW_TOKENS["lines"], (
+                "build_engine must default to level='lines' and pass its cap to generate"
             )
+
+    def test_generate_carries_repetition_control(self, tmp_path: Path, monkeypatch) -> None:
+        import htrbench.qwen as qwen
+
+        marker = _install_fakes(monkeypatch, tmp_path)
+        image = tmp_path / "crop.png"
+        assert cv2.imwrite(str(image), build_crop(seed=1))
+
+        engine = qwen.build_engine(device="cpu")
+        assert engine.transcribe(image) == "FACSIMILE"
+
+        generate = [event for event in read_events(marker) if event["event"] == "generate"]
+        assert generate, "generate must be called for the crop"
+        kwargs = generate[-1]["kwargs"]
+        penalty = kwargs.get("repetition_penalty")
+        ngram = kwargs.get("no_repeat_ngram_size")
+        assert (
+            isinstance(penalty, (int, float)) and not isinstance(penalty, bool) and penalty > 1
+        ), "generate must receive a repetition penalty > 1 so 'Transcrito:' loops cannot repeat"
+        assert isinstance(ngram, int) and not isinstance(ngram, bool) and ngram >= 1, (
+            "generate must receive a no-repeat n-gram size >= 1"
+        )
 
     def test_generate_drops_token_type_ids_but_keeps_mm_token_type_ids(
         self, tmp_path: Path, monkeypatch
@@ -837,6 +923,74 @@ class TestGenerationContract:
             assert "mm_token_type_ids" in event["kwargs"], (
                 "mm_token_type_ids must be forwarded to model.generate"
             )
+
+
+# ---------------------------------------------------------------------------
+# 4b. Limit counting and level pass-through (issue #46)
+# ---------------------------------------------------------------------------
+
+
+class TestGenerationLimitCounting:
+    """The fake ``generate`` returns an object whose ``shape`` and slicing
+    work like a tensor, so the engine can measure the generated length; env
+    ``QWENFAKE_NEW_TOKENS`` controls how many new tokens it produces."""
+
+    def _run_fake_model_benchmark(self, tmp_path: Path, monkeypatch, n: int = 3) -> dict:
+        import htrbench.qwen as qwen
+
+        _install_fakes(monkeypatch, tmp_path)
+        index, root, _ = build_index(tmp_path, n=n)
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+        result = qwen.run_benchmark(
+            index,
+            root,
+            tmp_path / "out",
+            level="lines",
+            samples=n,
+            seed=42,
+            device="cpu",
+            cost_config=cost_path,
+            allow_cpu=True,
+        )
+        assert result.ok == n
+        return read_manifest(tmp_path / "out")["generation"]
+
+    def test_outputs_that_hit_the_cap_are_counted(self, tmp_path: Path, monkeypatch) -> None:
+        import htrbench.qwen as qwen
+
+        cap = qwen.MAX_NEW_TOKENS["lines"]
+        assert cap > 6, (
+            "precondition: the calibrated lines cap must exceed the fake's shortest "
+            "outputs so the reach/not-reach boundary is unambiguous"
+        )
+        monkeypatch.setenv("QWENFAKE_NEW_TOKENS", str(cap))
+
+        generation = self._run_fake_model_benchmark(tmp_path, monkeypatch)
+
+        assert generation["limit_reached"] == 3, (
+            "every fake output generated exactly the cap in new tokens; all must be counted"
+        )
+
+    def test_short_outputs_are_not_counted(self, tmp_path: Path, monkeypatch) -> None:
+        monkeypatch.setenv("QWENFAKE_NEW_TOKENS", "2")
+
+        generation = self._run_fake_model_benchmark(tmp_path, monkeypatch)
+
+        assert generation["limit_reached"] == 0
+
+    @pytest.mark.parametrize("level", ["words", "paragraphs"])
+    def test_run_benchmark_uses_the_cap_for_its_level(self, tmp_path: Path, level: str) -> None:
+        import htrbench.qwen as qwen
+
+        _, output, _, _ = run_smoke(tmp_path, n=3, level=level)
+
+        generation = read_manifest(output)["generation"]
+        assert generation["max_new_tokens"] == qwen.MAX_NEW_TOKENS[level], (
+            f"run_benchmark(level={level!r}) must use that level's cap as max_new_tokens"
+        )
+        assert generation["caps"] == dict(qwen.MAX_NEW_TOKENS), (
+            "the manifest must record the cap for every level regardless of the run's level"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -877,6 +1031,8 @@ class TestSmokeTwentyImages:
         assert all(prediction == prediction.strip() for prediction in predictions)
 
     def test_manifest_records_the_full_contract(self, tmp_path: Path) -> None:
+        import htrbench.qwen as qwen
+
         _, output, _, _ = run_smoke(tmp_path)
 
         manifest = read_manifest(output)
@@ -909,7 +1065,23 @@ class TestSmokeTwentyImages:
             "dimensions (twenty 240x80 crops at the default level)"
         )
 
-        assert manifest["generation"]["max_new_tokens"] == MAX_NEW_TOKENS
+        generation = manifest["generation"]
+        assert generation["caps"] == dict(qwen.MAX_NEW_TOKENS), (
+            "the manifest must record the cap for every level"
+        )
+        assert generation["max_new_tokens"] == qwen.MAX_NEW_TOKENS["lines"], (
+            "the manifest must record the cap actually used for the run's level"
+        )
+        assert generation["limit_reached"] == 0, (
+            "the fake decoder returns short outputs; none may reach the cap"
+        )
+        assert isinstance(generation["limit_reached"], int)
+        assert generation["repetition_penalty"] > 1, (
+            "the manifest must record the repetition penalty used"
+        )
+        assert isinstance(generation["no_repeat_ngram_size"], int) and (
+            generation["no_repeat_ngram_size"] >= 1
+        ), "the manifest must record the no-repeat n-gram size used"
 
         hardware = manifest["hardware"]
         assert hardware["kind"] == "cpu"
@@ -1391,7 +1563,15 @@ class TestQwenCli:
         assert manifest["resolution"]["level"] == "low"
         assert manifest["resolution"]["target"] == "native_area"
         assert manifest["resolution"]["effective_pixels"]["median"] == 4_800
-        assert manifest["generation"]["max_new_tokens"] == MAX_NEW_TOKENS
+
+        import htrbench.qwen as qwen
+
+        generation = manifest["generation"]
+        assert generation["caps"] == dict(qwen.MAX_NEW_TOKENS)
+        assert generation["max_new_tokens"] == qwen.MAX_NEW_TOKENS["lines"]
+        assert generation["limit_reached"] == 0
+        assert generation["repetition_penalty"] > 1
+        assert generation["no_repeat_ngram_size"] >= 1
 
         table = pq.read_table(output / "predictions.parquet")
         assert table.num_rows == 20
@@ -1399,6 +1579,16 @@ class TestQwenCli:
         assert set(table.column("prediction").to_pylist()) == {"FACSIMILE"}
 
         events = read_events(marker)
+        generate = [event for event in events if event["event"] == "generate"]
+        assert generate, "the fake model must generate for every crop"
+        for event in generate:
+            assert event["kwargs"].get("max_new_tokens") == qwen.MAX_NEW_TOKENS["lines"], (
+                "the CLI path must pass the lines cap to model.generate"
+            )
+            assert event["kwargs"].get("repetition_penalty", 1) > 1, (
+                "the CLI path must pass repetition control to model.generate"
+            )
+            assert event["kwargs"].get("no_repeat_ngram_size", 0) >= 1
         from_pretrained = [
             event for event in events if event["event"] == "processor_from_pretrained"
         ]

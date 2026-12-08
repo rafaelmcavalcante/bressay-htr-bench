@@ -17,9 +17,12 @@ either through an injected ``transcriber`` or through fake ``transformers``/
 ``torch`` modules returned by monkeypatched ``_import_transformers``/
 ``_import_torch`` (in-process) or placed on ``PYTHONPATH`` (subprocess). The
 fake modules record processor and ``generate`` calls in a marker file so the
-tests can assert the corrected generation contract (``use_cache=True``, native
-``max_length=20``, letterboxed 384x384 input with ``do_resize=False``) without
-snapshotting private structures.
+tests can assert the corrected generation contract (``use_cache=True``,
+``max_length=256`` from ``MAX_LENGTH``, letterboxed 384x384 input with
+``do_resize=False``) without
+snapshotting private structures. The fake ``generate`` returns a tensor-like
+object whose ``shape`` lets the engine measure the generated length; env
+``TROCRFAKE_TOKENS`` controls that length (default 4).
 """
 
 import importlib.util
@@ -118,9 +121,33 @@ class FakeTensor:
         self.payload = payload
 
 
-class FakeIds:
+class FakeSequences:
+    """Minimal tensor stand-in: ``shape`` and 2-D slicing so the engine can
+    measure how many tokens were generated."""
+
+    def __init__(self, rows):
+        self._rows = [list(row) for row in rows]
+
+    @property
+    def shape(self):
+        return [len(row) for row in self._rows]
+
+    def __getitem__(self, key):
+        if isinstance(key, tuple):
+            rows = self._rows[key[0]]
+            columns = key[1]
+        else:
+            rows = self._rows
+            columns = key
+        if isinstance(columns, slice):
+            return FakeSequences([row[columns] for row in rows])
+        return FakeSequences([[row[columns]] for row in rows])
+
+
+class FakeIds(FakeSequences):
     def __init__(self):
-        self.payload = [[0, 1, 2, 3]]
+        total = int(os.environ.get("TROCRFAKE_TOKENS", "4") or 4)
+        super().__init__([list(range(total))])
 
 
 class FakeGenerationConfig:
@@ -370,6 +397,14 @@ class TestPublicSurface:
         assert trocr.TROCR_CHECKPOINT == TROCR_CHECKPOINT
         assert trocr.IMAGE_SIZE == IMAGE_SIZE
 
+    def test_max_length_is_256(self) -> None:
+        import htrbench.trocr as trocr
+
+        assert trocr.MAX_LENGTH == 256, (
+            "the corrected TrOCR generation length must be 256 tokens, "
+            "not the checkpoint's default of 20"
+        )
+
     def test_supported_and_not_applicable_levels(self) -> None:
         import htrbench.trocr as trocr
 
@@ -476,8 +511,8 @@ class TestBuildEngine:
 
         assert engine.mode == "line"
         assert _config_value(engine, "use_cache") is True
-        assert _config_value(engine, "max_length") == 20, (
-            "the corrected engine must keep the checkpoint's native generation length"
+        assert _config_value(engine, "max_length") == trocr.MAX_LENGTH == 256, (
+            "the corrected engine must use max_length=256, not the checkpoint's 20"
         )
         assert _config_value(engine, "resize") == "letterbox"
         assert _config_value(engine, "image_size") == IMAGE_SIZE
@@ -573,7 +608,7 @@ class TestGenerationContract:
             "the processor must not resize again; aspect is preserved by the letterbox"
         )
 
-    def test_corrected_generate_uses_cache_and_native_length(
+    def test_corrected_generate_uses_cache_and_256_tokens(
         self, tmp_path: Path, monkeypatch
     ) -> None:
         import htrbench.trocr as trocr
@@ -593,10 +628,8 @@ class TestGenerationContract:
                 "the corrected decode must keep the cache enabled: the smoke latency "
                 "baseline only improves when use_cache=True reaches generate"
             )
-            max_length = kwargs.get("max_length")
-            assert max_length != 256, "256 is the defective legacy generation limit"
-            assert max_length in (None, 20), (
-                "generation must keep the checkpoint's native length (20), never 256"
+            assert kwargs.get("max_length") == trocr.MAX_LENGTH, (
+                "generate must receive max_length=256, not the checkpoint's native 20"
             )
 
     def test_run_benchmark_predictions_are_plain_decoded_strings(
@@ -628,6 +661,51 @@ class TestGenerationContract:
         assert all(prediction == prediction.strip() for prediction in predictions), (
             "decoded predictions must not carry appended padding"
         )
+
+
+# ---------------------------------------------------------------------------
+# 4b. Limit counting: outputs that hit max_length (issue #46)
+# ---------------------------------------------------------------------------
+
+
+class TestGenerationLimitCounting:
+    """The fake ``generate`` returns an object whose ``shape`` works like a
+    tensor; env ``TROCRFAKE_TOKENS`` controls the generated sequence length."""
+
+    def _run_fake_model_benchmark(self, tmp_path: Path, monkeypatch, n: int = 3) -> dict:
+        import htrbench.trocr as trocr
+
+        _install_fakes(monkeypatch, tmp_path)
+        index, root, _ = build_index(tmp_path, n=n)
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+        result = trocr.run_benchmark(
+            index,
+            root,
+            tmp_path / "out",
+            level="lines",
+            samples=n,
+            seed=42,
+            device="cpu",
+            cost_config=cost_path,
+        )
+        assert result.ok == n
+        return read_manifest(tmp_path / "out")["generation"]
+
+    def test_outputs_that_hit_the_cap_are_counted(self, tmp_path: Path, monkeypatch) -> None:
+        import htrbench.trocr as trocr
+
+        monkeypatch.setenv("TROCRFAKE_TOKENS", str(trocr.MAX_LENGTH))
+
+        generation = self._run_fake_model_benchmark(tmp_path, monkeypatch)
+
+        assert generation["limit_reached"] == 3, (
+            "every fake output generated exactly max_length tokens; all must be counted"
+        )
+
+    def test_short_outputs_are_not_counted(self, tmp_path: Path, monkeypatch) -> None:
+        generation = self._run_fake_model_benchmark(tmp_path, monkeypatch)
+
+        assert generation["limit_reached"] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -695,7 +773,14 @@ class TestSmokeTwentyLines:
 
         generation = manifest["generation"]
         assert generation["use_cache"] is True
-        assert generation["max_length"] == 20
+        assert generation["max_length"] == 256
+        assert generation["caps"] == {"words": 256, "lines": 256, "paragraphs": 256}, (
+            "the manifest must record the cap for every level (256 for TrOCR)"
+        )
+        assert generation["limit_reached"] == 0, (
+            "the fake decoder returns short outputs; none may reach the cap"
+        )
+        assert isinstance(generation["limit_reached"], int)
 
         levels = manifest["levels"]
         assert set(levels["supported"]) == {"words", "lines"}
@@ -719,6 +804,12 @@ class TestSmokeTwentyLines:
         assert manifest["preprocess"]["preserve_aspect"] is False
         assert manifest["generation"]["use_cache"] is False
         assert manifest["generation"]["max_length"] == 256
+        assert manifest["generation"]["caps"] == {
+            "words": 256,
+            "lines": 256,
+            "paragraphs": 256,
+        }, "the legacy path must record the caps block as well (all 256 for TrOCR)"
+        assert manifest["generation"]["limit_reached"] == 0
 
 
 # ---------------------------------------------------------------------------
@@ -1277,7 +1368,9 @@ class TestTrocrCli:
         assert manifest["mode"] == "line"
         assert manifest["counts"] == {"total": 20, "ok": 20, "errors": 0}
         assert manifest["generation"]["use_cache"] is True
-        assert manifest["generation"]["max_length"] == 20
+        assert manifest["generation"]["max_length"] == 256
+        assert manifest["generation"]["caps"] == {"words": 256, "lines": 256, "paragraphs": 256}
+        assert manifest["generation"]["limit_reached"] == 0
         assert manifest["preprocess"]["preserve_aspect"] is True
 
         table = pq.read_table(output / "predictions.parquet")
@@ -1289,6 +1382,9 @@ class TestTrocrCli:
         assert generate, "generate must be recorded by the fake transformers module"
         for event in generate:
             assert event["kwargs"].get("use_cache") is True
+            assert event["kwargs"].get("max_length") == 256, (
+                "the CLI path must pass max_length=256 to model.generate"
+            )
         process = [event for event in events if event["event"] == "process"]
         assert process and process[-1]["image_shape"] == [IMAGE_SIZE, IMAGE_SIZE, 3]
 
