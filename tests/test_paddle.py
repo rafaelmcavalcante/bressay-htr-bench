@@ -378,10 +378,15 @@ def is_number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def normalize_predict_input(value: object) -> Path:
+def normalize_predict_input(value: object) -> object:
+    """Normalize one recorded ``predict`` input: a one-element list/tuple is
+    unwrapped, a path-like becomes a ``Path``, and a numpy payload (the
+    transformers engine sends the resized crop array) is passed through."""
     if isinstance(value, (list, tuple)):
         assert len(value) == 1, f"predict must receive one image, got {value!r}"
         value = value[0]
+    if isinstance(value, np.ndarray):
+        return value
     return Path(value)  # type: ignore[arg-type]
 
 
@@ -659,32 +664,42 @@ class TestErrorHandling:
 
 
 class TestRecOnlyNeverBuildsDetector:
+    @pytest.mark.parametrize("engine", ["transformers", "paddle"])
     @pytest.mark.parametrize("level", ["words", "lines"])
     def test_build_engine_never_constructs_detector(
-        self, tmp_path: Path, monkeypatch, level: str
+        self, tmp_path: Path, monkeypatch, level: str, engine: str
     ) -> None:
         import htrbench.paddle as paddle_module
 
         calls: dict = {}
         monkeypatch.setattr(paddle_module, "_import_paddleocr", lambda: make_rec_only_module(calls))
 
-        engine = paddle_module.build_engine(
+        built = paddle_module.build_engine(
             level,
             checkpoint="PP-OCRv6_medium_rec",
             pipeline=False,
             device="cpu",
             det_checkpoint=None,
+            engine=engine,
         )
-        assert engine.mode == "rec"
+        assert built.mode == "rec"
 
         image = tmp_path / "crop.png"
         assert cv2.imwrite(str(image), build_crop(seed=1))
-        text = engine.transcribe(image)
+        text = built.transcribe(image)
 
         assert text == "FACSIMILE"
         assert calls["recognizer_kwargs"].get("model_name") == "PP-OCRv6_medium_rec"
         assert "cpu" in str(calls["recognizer_kwargs"].get("device", "")).lower()
-        assert [normalize_predict_input(value) for value in calls["predict_inputs"]] == [image]
+        assert len(calls["predict_inputs"]) == 1
+        payload = normalize_predict_input(calls["predict_inputs"][0])
+        if engine == "transformers":
+            # the transformers engine resizes the crop to the default
+            # input_shape (3, 48, 320) and sends the (H, W, 3) array
+            assert isinstance(payload, np.ndarray)
+            assert payload.shape == (48, 320, 3)
+        else:
+            assert payload == image, "the paddle engine must keep receiving the image path"
 
     @pytest.mark.parametrize("level", ["words", "lines"])
     def test_run_benchmark_works_with_exploding_detector_fake(
@@ -716,6 +731,43 @@ class TestRecOnlyNeverBuildsDetector:
         assert set(table.column("prediction").to_pylist()) == {"FACSIMILE"}
         manifest = read_manifest(tmp_path / "out")
         assert manifest["mode"] == "rec"
+
+
+class TestTransformersResize:
+    def test_transformers_engine_resizes_to_input_shape_and_fails_on_missing_image(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        import htrbench.paddle as paddle_module
+
+        calls: dict = {}
+        monkeypatch.setattr(paddle_module, "_import_paddleocr", lambda: make_rec_only_module(calls))
+
+        engine = paddle_module.build_engine(
+            "lines",
+            checkpoint="PP-OCRv6_medium_rec",
+            pipeline=False,
+            device="cpu",
+            engine="transformers",
+            input_shape=(3, 48, 640),
+        )
+        assert engine.mode == "rec"
+
+        image = tmp_path / "crop.png"
+        assert cv2.imwrite(str(image), build_crop(seed=1))  # 240x80, not 48 high
+        text = engine.transcribe(image)
+
+        assert text == "FACSIMILE"
+        assert len(calls["predict_inputs"]) == 1
+        payload = normalize_predict_input(calls["predict_inputs"][0])
+        assert isinstance(payload, np.ndarray)
+        assert payload.shape == (48, 640, 3), (
+            "the transformers engine must resize the crop to the requested "
+            "input_shape and hand predict an (H, W, 3) array"
+        )
+        assert calls["recognizer_kwargs"].get("input_shape") == (3, 48, 640)
+
+        with pytest.raises(paddle_module.BenchmarkError):
+            engine.transcribe(tmp_path / "missing.png")
 
 
 # ---------------------------------------------------------------------------

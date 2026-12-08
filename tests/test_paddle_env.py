@@ -38,12 +38,13 @@ SETUP_SCRIPT_PATH = REPO_ROOT / "scripts" / "setup_paddle_env.sh"
 NOTEBOOK_PATH = REPO_ROOT / "notebooks" / "molab.py"
 
 EXACT_PINS = {
-    "paddleocr": "3.5.0",
-    "paddlex": "3.5.0",
-    "transformers": "5.8.0",
+    "paddleocr": "3.8.0",
+    "paddlex": "3.8.0",
+    "transformers": "5.27.0",
     "numpy": "2.3.5",
     "opencv-contrib-python": "4.10.0.84",
     "torch": "2.15.0",
+    "torchvision": "0.29.2",
 }
 
 RUNTIME_DEPS = ("pyyaml", "jiwer", "python-levenshtein", "pyarrow")
@@ -274,7 +275,7 @@ class TestPaddleRequirementsPins:
 
         assert numpy_line == f"numpy=={EXACT_PINS['numpy']}"
         version = tuple(int(part) for part in EXACT_PINS["numpy"].split("."))
-        assert version < (2, 4), "paddlex of the paddleocr 3.5 line requires numpy<2.4"
+        assert version < (2, 4), "paddlex of the paddleocr 3.8 line requires numpy<2.4"
 
     def test_light_runtime_deps_are_present_for_the_cli(self) -> None:
         lines = requirement_lines(REQUIREMENTS_PATH)
