@@ -16,7 +16,14 @@ from htrbench.dataset import DatasetError, compute_stats, fetch
 from htrbench.evaluate import EvaluateError
 from htrbench.evaluate import evaluate as run_evaluate
 from htrbench.metrics import MetricsError, run_metrics
-from htrbench.paddle import BenchmarkError, BenchmarkResult, run_benchmark
+from htrbench.paddle import (
+    ALLOWED_ENGINES,
+    DEFAULT_ENGINE,
+    BenchmarkError,
+    BenchmarkResult,
+    run_benchmark,
+)
+from htrbench.paddle_parity import ParityError, run_parity
 from htrbench.preprocess import VARIANTS, PreprocessError, run_preprocess, run_report
 from htrbench.sampling import SamplingError, sample
 
@@ -241,6 +248,15 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Device for PaddleOCR; auto prefers a usable NVIDIA GPU (default: auto).",
     )
     benchmark_parser.add_argument(
+        "--engine",
+        choices=ALLOWED_ENGINES,
+        default=None,
+        help=(
+            "PaddleOCR inference engine (paddleocr only; default: transformers). "
+            "The isolated paddle env is required either way."
+        ),
+    )
+    benchmark_parser.add_argument(
         "--cost-config",
         type=Path,
         default=Path("configs/custo.yaml"),
@@ -328,6 +344,36 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Allow Qwen to run on CPU, which is impractically slow (qwen only).",
     )
     benchmark_parser.set_defaults(func=_benchmark)
+
+    parity_parser = subparsers.add_parser(
+        "paddle-parity",
+        help="Compare the paddleocr paddle and transformers engines on word/line crops.",
+    )
+    parity_parser.add_argument("--index", type=Path, required=True, help="JSONL index path.")
+    parity_parser.add_argument("--root", type=Path, required=True, help="Dataset root directory.")
+    parity_parser.add_argument(
+        "--output", type=Path, required=True, help="Directory where parity.json is written."
+    )
+    parity_parser.add_argument(
+        "--levels",
+        nargs="+",
+        default=["words", "lines"],
+        help="Dataset levels to compare (default: words lines).",
+    )
+    parity_parser.add_argument(
+        "--samples", type=int, default=20, help="Samples per level (default: 20)."
+    )
+    parity_parser.add_argument("--seed", type=int, default=42, help="Sampling seed (default: 42).")
+    parity_parser.add_argument(
+        "--device",
+        choices=("auto", "cpu", "gpu"),
+        default="auto",
+        help="Device for both engines; auto prefers a usable NVIDIA GPU (default: auto).",
+    )
+    parity_parser.add_argument(
+        "--checkpoint", default=_PADDLE_CHECKPOINT, help="Recognizer checkpoint override."
+    )
+    parity_parser.set_defaults(func=_paddle_parity)
 
     evaluate_parser = subparsers.add_parser(
         "evaluate", help="Aggregate the four zero-shot model result sets."
@@ -560,6 +606,12 @@ def _preprocess_report(args: argparse.Namespace) -> int:
 
 
 def _benchmark(args: argparse.Namespace) -> int:
+    if args.engine is not None and args.model != "paddleocr":
+        print(
+            "htrbench benchmark: --engine is only valid with --model paddleocr",
+            file=sys.stderr,
+        )
+        return 1
     if args.model == "qwen":
         if (
             args.pipeline
@@ -660,6 +712,7 @@ def _benchmark(args: argparse.Namespace) -> int:
                 crops_per_page=args.crops_per_page,
                 paragraphs_per_page=args.paragraphs_per_page,
                 samples_file=args.sample_file,
+                engine=args.engine or DEFAULT_ENGINE,
             )
         except BenchmarkError as exc:
             print(f"htrbench benchmark: {exc}", file=sys.stderr)
@@ -694,6 +747,28 @@ def _benchmark(args: argparse.Namespace) -> int:
         f"predictions.parquet and manifest.json at {result.output}"
     )
     return 0
+
+
+def _paddle_parity(args: argparse.Namespace) -> int:
+    try:
+        result = run_parity(
+            args.index,
+            args.root,
+            args.output,
+            levels=tuple(args.levels),
+            samples=args.samples,
+            seed=args.seed,
+            device=args.device,
+            checkpoint=args.checkpoint,
+        )
+    except ParityError as exc:
+        print(f"htrbench paddle-parity: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"htrbench paddle-parity: {result.matched}/{result.total} matched, "
+        f"report at {result.output / 'parity.json'}"
+    )
+    return 0 if result.matched == result.total else 1
 
 
 def _evaluate(args: argparse.Namespace) -> int:

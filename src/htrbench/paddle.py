@@ -54,6 +54,8 @@ _REC_CHECKPOINT = "PP-OCRv6_medium_rec"
 _DEFAULT_SPLIT = "test"
 _DEFAULT_SAMPLES = 20
 _DEFAULT_SEED = 42
+ALLOWED_ENGINES = ("transformers", "paddle")
+DEFAULT_ENGINE = "transformers"
 
 _COLUMN_TYPES: dict[str, pa.DataType] = {
     "sample_id": pa.string(),
@@ -109,6 +111,18 @@ def _import_paddleocr() -> Any:
     return importlib.import_module("paddleocr")
 
 
+def paddleocr_version() -> str:
+    """The installed paddleocr version, or ``"unknown"`` when unavailable."""
+    try:
+        module = _import_paddleocr()
+    except Exception:
+        return "unknown"
+    version = getattr(module, "__version__", None)
+    if isinstance(version, str) and version:
+        return version
+    return "unknown"
+
+
 def build_engine(
     level: str,
     *,
@@ -116,9 +130,16 @@ def build_engine(
     pipeline: bool,
     device: str,
     det_checkpoint: str | None = None,
+    engine: str = DEFAULT_ENGINE,
 ) -> _Engine:
-    """Build a recognizer-only engine or a full page-level pipeline."""
+    """Build a recognizer-only engine or a full page-level pipeline.
+
+    ``engine`` selects the PaddleOCR inference backend (``transformers`` by
+    default, or ``paddle``) and is forwarded to the paddleocr constructors
+    unchanged, as is ``device`` for CPU and GPU alike.
+    """
     _validate_combination(level, pipeline)
+    _validate_engine(engine)
     try:
         module = _import_paddleocr()
     except ImportError as exc:
@@ -135,10 +156,16 @@ def build_engine(
             use_textline_orientation=False,
             device=device,
             enable_mkldnn=False,
+            engine=engine,
         )
         return _Engine(mode="pipeline", run=lambda path: _pipeline_text(model, path))
 
-    recognizer = module.TextRecognition(model_name=checkpoint, device=device, enable_mkldnn=False)
+    recognizer = module.TextRecognition(
+        model_name=checkpoint,
+        device=device,
+        enable_mkldnn=False,
+        engine=engine,
+    )
     return _Engine(mode="rec", run=lambda path: _recognition_text(recognizer, path))
 
 
@@ -160,9 +187,11 @@ def run_benchmark(
     crops_per_page: float | None = None,
     paragraphs_per_page: float | None = None,
     samples_file: str | Path | None = None,
+    engine: str = DEFAULT_ENGINE,
 ) -> BenchmarkResult:
     """Run predictions over sampled images and write the parquet and manifest."""
     _validate_combination(level, pipeline)
+    _validate_engine(engine)
     if samples_file is None and samples < 1:
         raise BenchmarkError("samples must be at least 1")
 
@@ -185,7 +214,7 @@ def run_benchmark(
     except CostError as exc:
         raise BenchmarkError(str(exc)) from exc
 
-    engine: _Transcriber = (
+    backend: _Transcriber = (
         transcriber
         if transcriber is not None
         else build_engine(
@@ -194,6 +223,7 @@ def run_benchmark(
             pipeline=pipeline,
             device=device,
             det_checkpoint=det_checkpoint,
+            engine=engine,
         )
     )
     mode = "pipeline" if pipeline else "rec"
@@ -215,7 +245,7 @@ def run_benchmark(
         try:
             if not image.is_file():
                 raise FileNotFoundError(f"image not found: '{image}'")
-            prediction = engine.transcribe(image)
+            prediction = backend.transcribe(image)
         except Exception as exc:
             latency = time.perf_counter() - start
             latencies.append(latency)
@@ -305,6 +335,9 @@ def run_benchmark(
         "model": "paddleocr",
         "checkpoint": checkpoint,
         "mode": mode,
+        "device": device,
+        "engine": engine,
+        "paddleocr_version": paddleocr_version(),
         "commit": current_commit(),
         "config": run_config,
         "pipeline": {
@@ -337,6 +370,12 @@ def run_benchmark(
         output=output,
         parquet=parquet_path,
     )
+
+
+def _validate_engine(engine: str) -> None:
+    if engine not in ALLOWED_ENGINES:
+        allowed = ", ".join(repr(value) for value in ALLOWED_ENGINES)
+        raise BenchmarkError(f"unknown engine {engine!r}; expected one of: {allowed}")
 
 
 def _validate_combination(level: str, pipeline: bool) -> None:
@@ -514,9 +553,12 @@ def _payload(result: Any) -> Any:
 
 
 __all__ = [
+    "ALLOWED_ENGINES",
+    "DEFAULT_ENGINE",
     "PREDICTION_COLUMNS",
     "BenchmarkError",
     "BenchmarkResult",
     "build_engine",
+    "paddleocr_version",
     "run_benchmark",
 ]

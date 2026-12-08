@@ -1,4 +1,4 @@
-.PHONY: install test test-file test-all test-gpu lint format format-check typecheck check data bench
+.PHONY: install test test-file test-all test-gpu lint format format-check typecheck check data bench paddle-env paddle-parity
 
 install:
 	uv sync --locked
@@ -36,3 +36,20 @@ data:
 bench:
 	@echo "make bench: not implemented yet (see issue #22)" >&2
 	@exit 1
+
+PADDLE_VENV ?= .venv-paddle
+PADDLE_PYTHON ?= $(PADDLE_VENV)/bin/python
+
+paddle-env:
+	bash scripts/setup_paddle_env.sh
+
+paddle-parity:
+	@test -x "$(PADDLE_PYTHON)" || (echo "make paddle-parity: $(PADDLE_PYTHON) ausente; rode 'make paddle-env' primeiro" >&2; exit 1)
+	$(PADDLE_PYTHON) -m htrbench paddle-parity \
+		--index data/bressay-index.jsonl \
+		--root data/bressay \
+		--output results/paddle-parity \
+		--levels words lines \
+		--samples 20 \
+		--seed 42 \
+		--device auto

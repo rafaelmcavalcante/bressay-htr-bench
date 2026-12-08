@@ -48,3 +48,35 @@ comandos determinísticos em `docs/agents/workflow.json`.
   quando for conhecida.
 - Dependabot para `uv`: risco de quebrar compatibilidade CUDA por pouco ganho.
 - MLflow/W&B: duplicam o manifest e adicionam serviço externo.
+
+## Emenda (2026-12-08) — ambiente isolado do Paddle
+
+- O grupo `paddle` **previsto** em `[dependency-groups]` não é criado: em vez
+  dele há um ambiente isolado próprio, `envs/paddle/requirements.txt` (pins
+  comuns de `paddleocr`, `paddlex`, `transformers>=5.8`, `numpy`,
+  `opencv-contrib-python` e `torch`) criado por
+  `scripts/setup_paddle_env.sh` em `.venv-paddle`. Nada disso entra em
+  `dependencies` nem no `.venv` principal.
+- O motivo é de resolução: o `paddlex` da linha `paddleocr` 3.5 fixa
+  `numpy<2.4` e arrasta `opencv-contrib-python`; o ambiente principal mantém
+  `numpy>=2.4.6` e `opencv-python-headless` e não pode ser rebaixado.
+- CPU e GPU compartilham o mesmo `requirements.txt`; o wheel do Paddle é
+  escolhido pelo script, que faz quatro chamadas `uv` ordenadas: `venv`,
+  requirements comuns, `paddlepaddle==3.2.1` (índice `cpu/`) ou
+  `paddlepaddle-gpu==3.2.1` (índice `cu126/`), e instalação editável do repo.
+  `HTRBENCH_PADDLE_VARIANT` (`auto`|`cpu`|`gpu`, default `auto`) decide: `auto`
+  usa GPU quando `nvidia-smi -L` funciona e cai para CPU em qualquer falha,
+  inclusive quando o binário não existe. `HTRBENCH_PADDLE_PADDLE_INDEX` e
+  `HTRBENCH_PADDLE_PADDLE_PACKAGE` sobrescrevem índice e specifier.
+- O script também honra `HTRBENCH_PADDLE_VENV`, `HTRBENCH_PADDLE_REQUIREMENTS`,
+  `HTRBENCH_PADDLE_REPO` e `HTRBENCH_PADDLE_PYTHON_VERSION`, falha alto sem
+  `uv` antes de tocar em qualquer binário externo e é idempotente. O
+  `Makefile` ganha `paddle-env` e `paddle-parity`; o smoke de paridade roda no
+  Python do ambiente isolado e falha com mensagem clara se ele não existir.
+- O setup do molab chama o script automaticamente e registra
+  `paddle_env_seconds` em `setup.log`. A escolha do interpretador vem de
+  `htrbench.molab_env.selects_isolated_python`: `paddle-parity` e
+  `benchmark --model paddleocr` usam `.venv-paddle/bin/python`; os demais
+  seguem no `.venv` principal.
+- O ambiente principal continua sem `paddlepaddle`; o CI segue só com core +
+  dev.

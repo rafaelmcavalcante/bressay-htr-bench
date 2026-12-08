@@ -26,8 +26,12 @@ def intro(mo):
     # molab: preparar e rodar qualquer comando do CLI
 
     O molab espelha **apenas este arquivo**, não o repositório. O notebook
-    clona a branch para `/tmp/bressay-htr-bench`, instala o grupo `ml`, baixa
-    dataset/pesos e inicia o comando pedido em segundo plano.
+    clona a branch para `/tmp/bressay-htr-bench`, instala o grupo `ml`, prepara
+    o ambiente isolado do Paddle (`.venv-paddle`), baixa dataset/pesos e inicia
+    o comando pedido em segundo plano.
+
+    Os benchmarks `--model paddleocr` e o smoke `paddle-parity` rodam no
+    `.venv-paddle`; os demais modelos continuam no `.venv` principal.
 
     ## Antes de rodar
 
@@ -192,6 +196,10 @@ def setup_environment(
     run(["uv", "sync", "--group", "ml", "--locked"], REPO_DIR, _token)
     _deps_seconds = time.perf_counter() - _deps_started
 
+    _paddle_env_started = time.perf_counter()
+    run(["bash", "scripts/setup_paddle_env.sh"], REPO_DIR, _token)
+    _paddle_env_seconds = time.perf_counter() - _paddle_env_started
+
     _index = Path(os.environ.get("BRESSAY_INDEX", str(REPO_DIR / "data/bressay-index.jsonl")))
     _root = Path(os.environ.get("BRESSAY_ROOT", str(REPO_DIR / "data/bressay")))
     _dataset_seconds = 0.0
@@ -235,10 +243,16 @@ def setup_environment(
         "checkpoint": checkpoint.value.strip(),
         "clone_seconds": round(_clone_seconds, 2),
         "deps_seconds": round(_deps_seconds, 2),
+        "paddle_env_seconds": round(_paddle_env_seconds, 2),
         "dataset_seconds": round(_dataset_seconds, 2),
         "weights_seconds": round(_weights_seconds, 2),
         "total_seconds": round(
-            _clone_seconds + _deps_seconds + _dataset_seconds + _weights_seconds, 2
+            _clone_seconds
+            + _deps_seconds
+            + _paddle_env_seconds
+            + _dataset_seconds
+            + _weights_seconds,
+            2,
         ),
         "gpu_attached": _gpu_attached,
         "index": str(_index),
@@ -273,6 +287,7 @@ def run_command(
     run_id,
     shlex,
     subprocess,
+    sys,
     threading,
     time,
 ):
@@ -282,7 +297,18 @@ def run_command(
         mo.md("Run id inválido: use um nome simples, sem barras."),
     )
     _results = REPO_DIR / "results" / run_id.value
-    _python = REPO_DIR / ".venv/bin/python"
+
+    _rendered = arguments.value.replace("{run_id}", run_id.value)
+    _rendered = _rendered.replace("{repo}", str(REPO_DIR))
+    _tokens = shlex.split(_rendered)
+
+    _src = REPO_DIR / "src"
+    if str(_src) not in sys.path:
+        sys.path.insert(0, str(_src))
+    from htrbench.molab_env import selects_isolated_python
+
+    _isolated = selects_isolated_python(command.value, _tokens)
+    _python = REPO_DIR / (".venv-paddle/bin/python" if _isolated else ".venv/bin/python")
     mo.stop(not _python.is_file(), mo.md("Rode o **1. Preparar ambiente** primeiro."))
 
     _pid_path = _results / "run.pid"
@@ -297,9 +323,6 @@ def run_command(
             mo.md("Já existe uma execução em andamento; espere ela terminar."),
         )
 
-    _rendered = arguments.value.replace("{run_id}", run_id.value)
-    _rendered = _rendered.replace("{repo}", str(REPO_DIR))
-    _tokens = shlex.split(_rendered)
     _cmd = [str(_python), "-m", "htrbench", command.value, *_tokens]
     if command.value == "benchmark" and checkpoint.value.strip() and "--checkpoint" not in _tokens:
         _cmd.extend(["--checkpoint", checkpoint.value.strip()])

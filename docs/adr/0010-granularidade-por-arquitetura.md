@@ -56,3 +56,26 @@ recortes de palavra — o detector erra ou devolve vazio nesse cenário.
 O agregado zero-shot distingue `mode=isolated` de `mode=pipeline` no
 `summary.csv` e no manifest; a versão crua (sem dehyphenation) dos parágrafos
 fica registrada como sensibilidade, ao lado da versão normalizada.
+
+## Emenda (2026-12-08) — engine `transformers`, device e paridade
+
+- O PaddleOCR roda com o engine `transformers` por padrão; `paddle` continua
+  aceito para o smoke de paridade e para reproduzir runs antigos. A escolha
+  chega ao `TextRecognition` e ao `PaddleOCR` sem mudar o caminho de código.
+- CPU e GPU usam o mesmo caminho; `device` é repassado sem tradução. Cada
+  manifest registra `device` (o valor pedido), `engine` e
+  `paddleocr_version`, além das chaves anteriores.
+- O engine `transformers` exige o ambiente isolado do Paddle (ADR 0014), com
+  `transformers==5.8.0` (piso do engine PP-OCRv6): o `paddlex` da linha 3.5
+  fixa `numpy<2.4` e `opencv-contrib-python`, que conflitam com o
+  `numpy>=2.4.6` e o `opencv-python-headless` do ambiente principal. CPU e GPU
+  compartilham os requirements comuns; o wheel do Paddle é selecionado pelo
+  script de setup.
+- O smoke de paridade (`htrbench paddle-parity`) compara a saída crua dos dois
+  engines em recortes de palavra e linha, com a mesma amostragem por nível e
+  seed do `benchmark`. Igualdade exata de string é o contrato: qualquer
+  diferença é escrita em `parity.json` e o comando sai com código diferente de
+  zero.
+- Se a paridade não for exata, a diferença entra no protocolo e os números v1
+  do Paddle deixam de ser comparáveis; a troca de engine não pode ser
+  apresentada como continuidade silenciosa.
