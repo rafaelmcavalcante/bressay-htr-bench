@@ -337,15 +337,21 @@ def _validate_source_manifest(
     if not isinstance(mode, str) or not mode:
         raise EvaluateError(f"run manifest '{manifest_path}' has no mode")
     if level == "paragraphs":
-        if model in ("paddleocr", "trocr") and mode != "pipeline":
+        if model in ("paddleocr", "trocr"):
+            if mode != "pipeline":
+                raise EvaluateError(
+                    f"{model} paragraph run '{manifest_path}' has mode '{mode}'; "
+                    "paragraph runs require mode=pipeline"
+                )
+        elif mode == "pipeline":
             raise EvaluateError(
-                f"{model} paragraph run '{manifest_path}' has mode '{mode}'; "
-                "paragraph runs require mode=pipeline"
+                f"{model} paragraph run '{manifest_path}' has mode=pipeline; "
+                "VLM paragraphs are isolated"
             )
-    elif mode == "pipeline":
+    elif mode == "pipeline" and level != "pages":
         raise EvaluateError(
             f"{model} {level} run '{manifest_path}' has mode=pipeline; the pipeline "
-            "is only valid at paragraph level"
+            "is only valid at paragraph or page level"
         )
     return level, mode
 

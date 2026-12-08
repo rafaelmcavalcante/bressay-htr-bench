@@ -234,7 +234,9 @@ def run_benchmark(
             latency = time.perf_counter() - start
             latencies.append(latency)
             ok += 1
-            metrics = score(str(entry.get("text", "")), prediction)
+            metrics = score(
+                str(entry.get("text", "")), prediction, paragraph=(level == "paragraphs")
+            )
             rows.append(
                 _row(
                     entry,
@@ -291,6 +293,7 @@ def run_benchmark(
         "split": split,
         "seed": seed,
         "samples": len(selected),
+        "metrics_rule": "paragraph_dehyphenation" if level == "paragraphs" else "plain",
     }
     if level == "paragraphs":
         run_config["paragraphs_per_page"] = paragraphs_per_page

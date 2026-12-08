@@ -298,7 +298,9 @@ def run_benchmark(
                 elapsed = time.perf_counter() - start
                 latencies.append(elapsed)
                 ok += 1
-                metrics = score(str(entry.get("text", "")), prediction)
+                metrics = score(
+                    str(entry.get("text", "")), prediction, paragraph=(level == "paragraphs")
+                )
                 rows.append(
                     _row(
                         entry,
@@ -369,6 +371,7 @@ def run_benchmark(
         "seed": seed,
         "samples": len(selected),
         "legacy": legacy,
+        "metrics_rule": "paragraph_dehyphenation" if level == "paragraphs" else "plain",
     }
     if level == "paragraphs":
         run_config["paragraphs_per_page"] = paragraphs_per_page
@@ -624,7 +627,7 @@ def _validate_combination(level: str, pipeline: bool) -> None:
             "line recognizer pipeline; pass --pipeline instead of sending the "
             "paragraph crop directly to the line recognizer"
         )
-    if pipeline and level in ("words", "lines"):
+    if pipeline and level != "paragraphs":
         raise BenchmarkError(
             f"the paragraph pipeline (detector + segmentation + TrOCR per line) "
             f"is only valid at paragraph level, not '{level}'"
