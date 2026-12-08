@@ -9,6 +9,7 @@
     "checkpoint": "PP-OCRv6_medium_rec",
     "cost_config": "configs/custo.yaml",
     "level": "paragraphs",
+    "metrics_rule": "paragraph_dehyphenation",
     "paragraphs_per_page": null,
     "sample_file": "results/zero-shot/samples.jsonl",
     "samples": 400,

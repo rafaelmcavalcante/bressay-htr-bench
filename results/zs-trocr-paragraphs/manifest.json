@@ -10,6 +10,7 @@
     "cost_config": "configs/custo.yaml",
     "legacy": false,
     "level": "paragraphs",
+    "metrics_rule": "paragraph_dehyphenation",
     "paragraphs_per_page": null,
     "sample_file": "results/zero-shot/samples.jsonl",
     "samples": 400,
