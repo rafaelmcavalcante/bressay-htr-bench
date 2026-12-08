@@ -8,7 +8,7 @@ import math
 import random
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -40,13 +40,13 @@ from htrbench.samples import SamplesError, read_sample_file
 TROCR_CHECKPOINT = "microsoft/trocr-large-handwritten"
 DETECTION_CHECKPOINT = "PP-OCRv6_medium_det"
 IMAGE_SIZE = 384
+MAX_LENGTH = 256
 SUPPORTED_LEVELS = ("words", "lines", "paragraphs")
 NOT_APPLICABLE_LEVELS = ("pages",)
 
 _DEFAULT_SPLIT = "test"
 _DEFAULT_SAMPLES = 20
 _DEFAULT_SEED = 42
-_NATIVE_MAX_LENGTH = 20
 _LEGACY_MAX_LENGTH = 256
 _NOT_APPLICABLE_REASON = (
     "TrOCR is a line-level recognizer; pages are not supported by this "
@@ -100,6 +100,7 @@ class _Engine:
     mode: str
     config: dict[str, Any]
     run: Callable[[object], str]
+    stats: dict[str, int] = field(default_factory=dict)
 
     def transcribe(self, source: object) -> str:
         return self.run(source)
@@ -169,15 +170,15 @@ def build_engine(
     model = _move_to(model, effective_device)
 
     config = _generation_config(legacy)
-    if not legacy:
-        native_max_length = _native_max_length(model)
-        if native_max_length is not None:
-            config["max_length"] = native_max_length
+    stats: dict[str, int] = {"limit_reached": 0}
 
     return _Engine(
         mode="line",
         config=config,
-        run=lambda path: _transcribe(processor, model, torch, path, config, effective_device),
+        run=lambda path: _transcribe(
+            processor, model, torch, path, config, effective_device, stats
+        ),
+        stats=stats,
     )
 
 
@@ -242,6 +243,7 @@ def run_benchmark(
     ok = 0
     errors = 0
     na = 0
+    limit_stats: dict[str, int] | None = None
 
     if not_applicable:
         workload_start = time.perf_counter()
@@ -256,6 +258,7 @@ def run_benchmark(
             built_engine = build_engine(device=device, legacy=legacy, checkpoint=checkpoint)
             line_engine = built_engine
             engine_config = dict(built_engine.config)
+            limit_stats = built_engine.stats
         if pipeline:
             assert detector_device is not None
             detector = _build_detector(detector_device, detector_checkpoint)
@@ -421,6 +424,8 @@ def run_benchmark(
         "generation": {
             "use_cache": engine_config["use_cache"],
             "max_length": engine_config["max_length"],
+            "caps": {level: MAX_LENGTH for level in SUPPORTED_LEVELS},
+            "limit_reached": limit_stats.get("limit_reached", 0) if limit_stats else 0,
         },
         "levels": {
             "supported": list(supported_levels),
@@ -475,7 +480,7 @@ def _generation_config(legacy: bool) -> dict[str, Any]:
         }
     return {
         "use_cache": True,
-        "max_length": _NATIVE_MAX_LENGTH,
+        "max_length": MAX_LENGTH,
         "resize": "letterbox",
         "image_size": IMAGE_SIZE,
         "preserve_aspect": True,
@@ -522,14 +527,6 @@ def _move_to(obj: Any, device: str) -> Any:
     if callable(to):
         return to(device)
     return obj
-
-
-def _native_max_length(model: Any) -> int | None:
-    generation_config = getattr(model, "generation_config", None)
-    value = getattr(generation_config, "max_length", None)
-    if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
-        return None
-    return value
 
 
 def _read_image(path: Path) -> npt.NDArray[np.uint8]:
@@ -585,6 +582,13 @@ def _paragraph_text(detector: Any, line_engine: _Transcriber, source: object) ->
     return "\n".join(parts)
 
 
+def _generated_length(generated: Any) -> int | None:
+    try:
+        return int(generated.shape[-1])
+    except (AttributeError, IndexError, TypeError, ValueError):
+        return None
+
+
 def _transcribe(
     processor: Any,
     model: Any,
@@ -592,6 +596,7 @@ def _transcribe(
     source: object,
     config: dict[str, Any],
     device: str,
+    stats: dict[str, int] | None = None,
 ) -> str:
     if isinstance(source, (str, Path)):
         image = _read_image(Path(source))
@@ -606,6 +611,13 @@ def _transcribe(
             use_cache=config["use_cache"],
             max_length=config["max_length"],
         )
+    generated_length = _generated_length(generated)
+    if (
+        stats is not None
+        and generated_length is not None
+        and generated_length >= config["max_length"]
+    ):
+        stats["limit_reached"] = stats.get("limit_reached", 0) + 1
     decoded = processor.batch_decode(generated, skip_special_tokens=True)
     text = decoded[0] if decoded else ""
     return str(text).strip()
@@ -831,6 +843,7 @@ def _require_gpu_memory_used() -> int:
 
 __all__ = [
     "IMAGE_SIZE",
+    "MAX_LENGTH",
     "NOT_APPLICABLE_LEVELS",
     "PREDICTION_COLUMNS",
     "SUPPORTED_LEVELS",
