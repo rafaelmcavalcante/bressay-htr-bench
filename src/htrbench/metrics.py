@@ -97,7 +97,7 @@ def normalize_text(text: str) -> str:
 
 def normalize_paragraph_text(text: str) -> str:
     """Apply the annotation cleanup plus BRESSAY paragraph dehyphenation."""
-    dehyphenated = re.sub(r"(\w)-\r?\n[ \t]*", r"\1", text)
+    dehyphenated = re.sub(r"(\w)-[ \t]*\r?\n[ \t]*", r"\1", text)
     return normalize_text(dehyphenated)
 
 
