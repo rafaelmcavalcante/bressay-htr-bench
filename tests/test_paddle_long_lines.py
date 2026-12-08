@@ -493,13 +493,13 @@ class TestWidthSemantics:
         assert set(report["results"]) == {"320", "dynamic"}
 
         numeric_shapes = {
-            list(entry["input_shape"]) for entry in report["results"]["320"]["entries"]
+            tuple(entry["input_shape"]) for entry in report["results"]["320"]["entries"]
         }
         dynamic_shapes = {
-            list(entry["input_shape"]) for entry in report["results"]["dynamic"]["entries"]
+            tuple(entry["input_shape"]) for entry in report["results"]["dynamic"]["entries"]
         }
-        assert numeric_shapes == {[3, 48, 320]}
-        assert dynamic_shapes == {[3, 48, 384]}, (
+        assert numeric_shapes == {(3, 48, 320)}
+        assert dynamic_shapes == {(3, 48, 384)}, (
             "the dynamic width of a 640x80 image is 384, independent of the numeric 320"
         )
         assert sorted(factory.shapes) == [(3, 48, 320), (3, 48, 384)]
