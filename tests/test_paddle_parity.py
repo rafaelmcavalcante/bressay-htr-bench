@@ -435,9 +435,8 @@ class TestParityErrors:
 
 class TestReport:
     def test_report_records_the_full_contract(self, tmp_path: Path, monkeypatch) -> None:
-        from htrbench.paddle_parity import run_parity
-
         import htrbench.paddle as paddle_module
+        from htrbench.paddle_parity import run_parity
 
         index, root, entries = build_mixed_index(tmp_path)
         output = tmp_path / "out"
@@ -526,9 +525,8 @@ class TestEngineBuilding:
     def test_omitted_transcribers_build_both_engines_through_build_engine(
         self, tmp_path: Path, monkeypatch
     ) -> None:
-        from htrbench.paddle_parity import run_parity
-
         import htrbench.paddle as paddle_module
+        from htrbench.paddle_parity import run_parity
 
         calls: dict = {}
         monkeypatch.setattr(
