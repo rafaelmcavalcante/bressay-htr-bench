@@ -11,6 +11,7 @@ checkpoints/
 
 # Ambiente
 .venv/
+.venv-paddle/
 __pycache__/
 *.py[cod]
 .python-version

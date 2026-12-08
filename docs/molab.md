@@ -4,9 +4,10 @@ O molab é hardware efêmero (ADR 0012), não ambiente de desenvolvimento. A
 integração com o GitHub sincroniza **um arquivo de notebook**, não o
 repositório inteiro. O entry point único é
 [`notebooks/molab.py`](../notebooks/molab.py): ele clona a branch, instala as
-dependências, obtém dataset e pesos, e inicia qualquer subcomando do CLI em
-segundo plano. O `manifest.json` e o parquet gerados pelo CLI são a fonte dos
-números publicados; o notebook nunca calcula métricas.
+dependências, prepara o ambiente isolado do Paddle, obtém dataset e pesos, e
+inicia qualquer subcomando do CLI em segundo plano. O `manifest.json` e o
+parquet gerados pelo CLI são a fonte dos números publicados; o notebook nunca
+calcula métricas.
 
 ## O que só o humano faz
 
@@ -76,16 +77,20 @@ marimo pair list --url <url> --token-file ~/.config/htrbench/molab-token
 1. Abra o notebook único pela URL da sessão (o `notebook_id` vem do
    `pair list`).
 2. Peça ao humano para clicar em **1. Preparar ambiente** com os parâmetros
-   default: clone da branch `main`, `uv sync --group ml --locked`, dataset se
-   ausente e download do checkpoint `Qwen/Qwen3-VL-8B-Instruct`. O setup mede e
-   reporta separadamente `clone_seconds`, `deps_seconds`, `dataset_seconds`,
+   default: clone da branch `main`, `uv sync --group ml --locked`, setup do
+   ambiente isolado do Paddle (`scripts/setup_paddle_env.sh`, que cria
+   `.venv-paddle`), dataset se ausente e download do checkpoint
+   `Qwen/Qwen3-VL-8B-Instruct`. O setup mede e reporta separadamente
+   `clone_seconds`, `deps_seconds`, `paddle_env_seconds`, `dataset_seconds`,
    `weights_seconds` e o total, em `results/<run_id>/setup.log`.
 3. Peça ao humano para clicar em **2. Rodar**. O default é o smoke de 20 linhas
    do Qwen na GPU: `benchmark --model qwen --level lines --samples 20 ...`. O
    processo começa em segundo plano com `start_new_session=True` e devolve o
    controle na hora. Qualquer subcomando do CLI pode ser usado mudando `command`
    e `arguments`; os placeholders `{run_id}` e `{repo}` são substituídos sem
-   editar o arquivo.
+   editar o arquivo. Quando o comando é `benchmark --model paddleocr` ou
+   `paddle-parity`, o notebook usa `.venv-paddle/bin/python`; os demais
+   (TrOCR, Qwen, `data`, `metrics`, `collect`) usam `.venv/bin/python`.
 4. Acompanhe a célula **Status** (atualização automática): estado
    (`not started`/`running`/`finished`/`failed`), tempo decorrido, fim do log e
    erros. O exit code é gravado em `results/<run_id>/run.exit` quando o
@@ -116,6 +121,30 @@ uv run htrbench metrics --predictions results/<run_id>/predictions.parquet \
 ```
 
 O notebook não calcula CER, WER, EM nem custo; ele só roda o CLI.
+
+## Ambiente isolado do Paddle e paridade
+
+O Paddle não vive no `.venv` principal. O `paddlex` da linha `paddleocr` 3.5
+fixa `numpy<2.4` e `opencv-contrib-python`, que conflitam com o
+`numpy>=2.4.6`/`opencv-python-headless` do ambiente principal. Por isso o setup
+do molab roda `scripts/setup_paddle_env.sh` sem passo manual e cria
+`.venv-paddle` a partir de `envs/paddle/requirements.txt`.
+
+Localmente, os mesmos alvos existem no `Makefile`:
+
+```bash
+make paddle-env       # cria/atualiza .venv-paddle
+make paddle-parity    # compara os engines paddle e transformers
+```
+
+O smoke de paridade usa o mesmo recorte de palavra e linha nos dois engines,
+com a mesma amostragem/seeds do `benchmark`, e exige igualdade exata de string.
+O relatório fica em `results/paddle-parity/parity.json`; qualquer divergência
+faz o comando sair com código diferente de zero e precisa entrar no protocolo
+antes de comparar com os números v1.
+
+O `manifest.json` de cada run do Paddle registra `device`, `engine` e
+`paddleocr_version`; CPU e GPU compartilham o mesmo caminho de código.
 
 ## Solução de problemas
 
@@ -153,6 +182,9 @@ O notebook não calcula CER, WER, EM nem custo; ele só roda o CLI.
 ## Dependências e ambiente
 
 - Sempre use `uv sync --group ml --locked`; o `uv.lock` é a fonte das versões.
+- O Paddle só é instalado no `.venv-paddle` por `scripts/setup_paddle_env.sh`
+  (pins de `envs/paddle/requirements.txt`). Não adicione `paddleocr`,
+  `paddlepaddle` ou `paddlex` ao `.venv` principal.
 - Não instale pacotes manualmente no notebook: o ambiente do molab pode
   divergir do CI e do checkout local.
 - O `make data` usa a URL oficial do Google Drive. O adapter de download fica
