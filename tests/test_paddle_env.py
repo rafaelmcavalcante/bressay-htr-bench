@@ -108,6 +108,7 @@ def run_setup_script(
     repo: Path | None,
     python_version: str | None,
     path: str | None = None,
+    log: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, "HTRBENCH_PADDLE_VENV": str(venv)}
     if requirements is not None:
@@ -118,6 +119,8 @@ def run_setup_script(
         env["HTRBENCH_PADDLE_PYTHON_VERSION"] = python_version
     if path is not None:
         env["PATH"] = path
+    if log is not None:
+        env["HTRBENCH_FAKE_UV_LOG"] = str(log)
     return subprocess.run(
         ["bash", str(SETUP_SCRIPT_PATH)],
         capture_output=True,
@@ -219,6 +222,7 @@ class TestSetupScript:
             repo=repo,
             python_version="3.9",
             path=f"{fake_dir}{os.pathsep}{PATH_WITHOUT_UV}",
+            log=log,
         )
 
         assert result.returncode == 0, result.stdout + result.stderr
@@ -265,6 +269,7 @@ class TestSetupScript:
                 repo=repo,
                 python_version="3.11",
                 path=f"{fake_dir}{os.pathsep}{PATH_WITHOUT_UV}",
+                log=log,
             )
             assert result.returncode == 0, result.stdout + result.stderr
 
@@ -298,6 +303,7 @@ class TestSetupScript:
             repo=None,
             python_version=None,
             path=f"{fake_dir}{os.pathsep}{PATH_WITHOUT_UV}",
+            log=log,
         )
 
         assert result.returncode == 0, result.stdout + result.stderr
