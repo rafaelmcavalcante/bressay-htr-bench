@@ -66,8 +66,9 @@ fica registrada como sensibilidade, ao lado da versão normalizada.
   manifest registra `device` (o valor pedido), `engine` e
   `paddleocr_version`, além das chaves anteriores.
 - O engine `transformers` exige o ambiente isolado do Paddle (ADR 0014), com
-  `transformers==5.8.0` (piso do engine PP-OCRv6): o `paddlex` da linha 3.5
-  fixa `numpy<2.4` e `opencv-contrib-python`, que conflitam com o
+  `transformers==5.27.0` e `torchvision==0.29.2` (o piso 5.8.0 não carrega o
+  PP-OCRv6): o `paddlex` da linha 3.8 fixa `numpy<2.4` e
+  `opencv-contrib-python`, que conflitam com o
   `numpy>=2.4.6` e o `opencv-python-headless` do ambiente principal. CPU e GPU
   compartilham os requirements comuns; o wheel do Paddle é selecionado pelo
   script de setup.

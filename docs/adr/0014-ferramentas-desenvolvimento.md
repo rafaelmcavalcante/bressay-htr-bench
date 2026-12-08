@@ -53,7 +53,7 @@ comandos determinísticos em `docs/agents/workflow.json`.
 
 - O grupo `paddle` **previsto** em `[dependency-groups]` não é criado: em vez
   dele há um ambiente isolado próprio, `envs/paddle/requirements.txt` (pins
-  comuns de `paddleocr`, `paddlex`, `transformers>=5.8`, `numpy`,
+  comuns de `paddleocr`, `paddlex`, `transformers`, `torchvision`, `numpy`,
   `opencv-contrib-python` e `torch`) criado por
   `scripts/setup_paddle_env.sh` em `.venv-paddle`. Nada disso entra em
   `dependencies` nem no `.venv` principal.
@@ -80,3 +80,15 @@ comandos determinísticos em `docs/agents/workflow.json`.
   seguem no `.venv` principal.
 - O ambiente principal continua sem `paddlepaddle`; o CI segue só com core +
   dev.
+
+## Emenda (2026-12-08) — pins que carregam o PP-OCRv6
+
+- O piso `transformers==5.8.0` não carrega o `PP-OCRv6_medium_rec`: o
+  `paddlex` 3.5 não registra o modelo e o `transformers` 5.8 não reconhece a
+  arquitetura `pp_ocrv6_small_rec`.
+- Pins verificados: `paddleocr==3.8.0`, `paddlex==3.8.0`,
+  `transformers==5.27.0` e `torchvision==0.29.2`. O processor do Hugging Face
+  exige `torchvision`; sem ele o engine `transformers` falha ao construir.
+- O engine `transformers` ignora `input_shape`; o harness aplica a largura
+  antes da inferência, resize para a altura e largura alvo com padding à
+  direita, para que `--input-shape` e o manifest sejam verdadeiros.
