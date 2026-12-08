@@ -12,6 +12,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
 
+import cv2
+import numpy as np
 import pyarrow as pa  # type: ignore[import-untyped]
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
@@ -169,6 +171,13 @@ def build_engine(
         engine=engine,
         input_shape=input_shape,
     )
+    if engine == "transformers":
+        return _Engine(
+            mode="rec",
+            run=lambda path: _recognition_text(
+                recognizer, _resize_to_input_shape(path, input_shape)
+            ),
+        )
     return _Engine(mode="rec", run=lambda path: _recognition_text(recognizer, path))
 
 
@@ -508,8 +517,23 @@ def _require_gpu_memory_used() -> int:
         raise BenchmarkError(str(exc)) from exc
 
 
-def _recognition_text(recognizer: Any, path: Path) -> str:
-    for result in recognizer.predict(input=str(path)) or []:
+def _resize_to_input_shape(image_path: Path, input_shape: tuple[int, int, int]) -> np.ndarray:
+    """Read a crop and resize it to the exact recognizer ``(W, H)``.
+
+    The paddleocr ``transformers`` recognizer loads the HF image processor and
+    ignores the ``input_shape`` constructor kwarg, so the fixed width used by
+    Paddle's own ``RecResizeImg`` has to be applied to the crop here.
+    """
+    image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
+    if image is None:
+        raise BenchmarkError(f"cannot read image: '{image_path}'")
+    _channels, height, width = input_shape
+    return cv2.resize(image, (width, height))
+
+
+def _recognition_text(recognizer: Any, source: Path | np.ndarray) -> str:
+    payload: Any = str(source) if isinstance(source, Path) else source
+    for result in recognizer.predict(input=payload) or []:
         text = _lookup(result, "rec_text")
         if text is not None:
             return str(text)
