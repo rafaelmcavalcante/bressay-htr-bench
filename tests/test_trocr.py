@@ -942,7 +942,9 @@ def build_paragraph_image() -> np.ndarray:
     return image
 
 
-def build_paragraph_index(tmp_path: Path, *, n: int = 2) -> tuple[Path, Path, list[dict]]:
+def build_paragraph_index(
+    tmp_path: Path, *, n: int = 2, text: str | None = None
+) -> tuple[Path, Path, list[dict]]:
     """Synthetic paragraph-level BRESSAY tree; returns (index, root, entries)."""
     root = tmp_path / "bressay"
     entries: list[dict] = []
@@ -960,7 +962,7 @@ def build_paragraph_index(tmp_path: Path, *, n: int = 2) -> tuple[Path, Path, li
                 "page": page,
                 "sample_id": sample_id,
                 "image": rel,
-                "text": f"texto do {sample_id}",
+                "text": text if text is not None else f"texto do {sample_id}",
             }
         )
     index_path = tmp_path / "index.jsonl"
@@ -1094,6 +1096,42 @@ class TestParagraphPipeline:
         polygons = trocr._detected_polygons(Detector(), Path("paragraph.png"))
 
         assert len(polygons) == 2
+
+    def test_paragraph_run_scores_parquet_with_the_paragraph_rule(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        import htrbench.trocr as trocr
+
+        index, root, _ = build_paragraph_index(tmp_path, n=2, text="am-\nplamente")
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+        calls: dict = {}
+        fake = make_detector_module(calls, [LINE1_POLY])
+        monkeypatch.setattr(trocr, "_import_paddleocr", lambda: fake)
+
+        class Transcriber:
+            def transcribe(self, source: object) -> str:
+                return "amplamente"
+
+        trocr.run_benchmark(
+            index,
+            root,
+            tmp_path / "out",
+            level="paragraphs",
+            pipeline=True,
+            det_checkpoint="FAKE-DET",
+            samples=2,
+            seed=42,
+            device="cpu",
+            cost_config=cost_path,
+            transcriber=Transcriber(),
+        )
+
+        rows = pq.read_table(tmp_path / "out" / "predictions.parquet").to_pylist()
+        assert all(row["em"] == 1.0 for row in rows)
+        assert all(row["cer"] == 0.0 for row in rows)
+        assert read_manifest(tmp_path / "out")["config"]["metrics_rule"] == (
+            "paragraph_dehyphenation"
+        )
 
     def test_paragraph_pipeline_detects_orders_warps_and_transcribes_lines(
         self, tmp_path: Path, monkeypatch

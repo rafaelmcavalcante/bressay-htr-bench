@@ -856,6 +856,41 @@ class TestParagraphPipeline:
 
         assert text == "primeira\nsegunda"
 
+    def test_paragraph_run_scores_parquet_with_the_paragraph_rule(self, tmp_path: Path) -> None:
+        from htrbench.paddle import run_benchmark
+
+        index, root, _ = build_index(tmp_path, n=2, level="paragraphs")
+        entries = [
+            json.loads(line)
+            for line in index.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        for entry in entries:
+            entry["text"] = "am-\nplamente"
+        index.write_text("\n".join(json.dumps(entry) for entry in entries) + "\n", encoding="utf-8")
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+
+        run_benchmark(
+            index,
+            root,
+            tmp_path / "out",
+            level="paragraphs",
+            pipeline=True,
+            det_checkpoint="FAKE-DET",
+            samples=2,
+            seed=42,
+            device="cpu",
+            cost_config=cost_path,
+            transcriber=FakeTranscriber(default="amplamente"),
+        )
+
+        rows = pq.read_table(tmp_path / "out" / "predictions.parquet").to_pylist()
+        assert all(row["em"] == 1.0 for row in rows)
+        assert all(row["cer"] == 0.0 for row in rows)
+        assert read_manifest(tmp_path / "out")["config"]["metrics_rule"] == (
+            "paragraph_dehyphenation"
+        )
+
     def test_build_engine_paragraph_pipeline_joins_texts_in_reading_order(
         self, tmp_path: Path, monkeypatch
     ) -> None:

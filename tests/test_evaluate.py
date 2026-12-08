@@ -773,7 +773,10 @@ class TestParagraphModeValidation:
             f"the error must say the paragraph run needs mode=pipeline, got: {excinfo.value}"
         )
 
-    def test_qwen_paragraph_run_with_pipeline_mode_is_rejected(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("bad_mode", ["pipeline", "rec", "line"])
+    def test_qwen_paragraph_run_with_a_non_vlm_mode_is_rejected(
+        self, tmp_path: Path, bad_mode: str
+    ) -> None:
         from htrbench.evaluate import EvaluateError, evaluate
 
         samples_path, entries, run_paths = build_full_fixture(tmp_path)
@@ -783,7 +786,7 @@ class TestParagraphModeValidation:
             "qwen-4b",
             "paragraphs",
             paragraphs,
-            mode="pipeline",
+            mode=bad_mode,
         )
 
         with pytest.raises(EvaluateError) as excinfo:
@@ -796,7 +799,7 @@ class TestParagraphModeValidation:
 
         message = str(excinfo.value).lower()
         assert "qwen-4b" in message
-        assert "pipeline" in message
+        assert bad_mode in message
 
     def test_run_without_mode_is_rejected(self, tmp_path: Path) -> None:
         from htrbench.evaluate import EvaluateError, evaluate
