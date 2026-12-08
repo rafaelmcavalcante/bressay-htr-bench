@@ -22,6 +22,7 @@ import cv2
 
 from htrbench.dataset import _write_text_atomic
 from htrbench.metrics import score
+from htrbench.provenance import current_commit
 
 _COMMAND = "paddle-long-lines"
 _ENGINE = "transformers"
@@ -146,6 +147,7 @@ def run_long_lines(
         "command": _COMMAND,
         "engine": _ENGINE,
         "checkpoint": checkpoint,
+        "commit": current_commit(),
         "device": device,
         "seed": seed,
         "min_chars": min_chars,
