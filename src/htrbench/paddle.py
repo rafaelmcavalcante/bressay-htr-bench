@@ -518,17 +518,26 @@ def _require_gpu_memory_used() -> int:
 
 
 def _resize_to_input_shape(image_path: Path, input_shape: tuple[int, int, int]) -> np.ndarray:
-    """Read a crop and resize it to the exact recognizer ``(W, H)``.
+    """Read a crop and fit it into ``(W, H)`` like Paddle's ``RecResizeImg``.
 
     The paddleocr ``transformers`` recognizer loads the HF image processor and
     ignores the ``input_shape`` constructor kwarg, so the fixed width used by
-    Paddle's own ``RecResizeImg`` has to be applied to the crop here.
+    Paddle's own ``RecResizeImg`` has to be applied to the crop here. The crop
+    is resized to the target height and to at most the target width, then
+    padded on the right so a wide line is never stretched beyond its width.
     """
     image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
     if image is None:
         raise BenchmarkError(f"cannot read image: '{image_path}'")
     _channels, height, width = input_shape
-    return cv2.resize(image, (width, height))
+    source_height, source_width = image.shape[:2]
+    resized_width = min(width, max(1, round(height * source_width / source_height)))
+    resized = cv2.resize(image, (resized_width, height))
+    if resized_width == width:
+        return resized
+    return cv2.copyMakeBorder(
+        resized, 0, 0, 0, width - resized_width, cv2.BORDER_CONSTANT, value=(0, 0, 0)
+    )
 
 
 def _recognition_text(recognizer: Any, source: Path | np.ndarray) -> str:
