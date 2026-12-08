@@ -765,6 +765,30 @@ class ExplodingTranscriber:
 
 
 class TestNotApplicableLevels:
+    def test_pages_with_pipeline_is_rejected(self, tmp_path: Path) -> None:
+        import htrbench.trocr as trocr
+
+        index, root, _ = build_index(tmp_path, n=3, level="pages")
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+        output = tmp_path / "out"
+
+        with pytest.raises(trocr.BenchmarkError):
+            trocr.run_benchmark(
+                index,
+                root,
+                output,
+                level="pages",
+                pipeline=True,
+                samples=3,
+                seed=42,
+                device="cpu",
+                cost_config=cost_path,
+                transcriber=ExplodingTranscriber(),
+            )
+
+        assert not (output / "manifest.json").exists()
+        assert not (output / "predictions.parquet").exists()
+
     @pytest.mark.parametrize("level", ["pages"])
     def test_not_applicable_level_never_imports_or_calls_the_model(
         self, tmp_path: Path, monkeypatch, level: str

@@ -773,6 +773,59 @@ class TestParagraphModeValidation:
             f"the error must say the paragraph run needs mode=pipeline, got: {excinfo.value}"
         )
 
+    def test_qwen_paragraph_run_with_pipeline_mode_is_rejected(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import EvaluateError, evaluate
+
+        samples_path, entries, run_paths = build_full_fixture(tmp_path)
+        paragraphs = [entry for entry in entries if entry["level"] == "paragraphs"]
+        write_run_dir(
+            run_paths["qwen-4b"] / "paragraphs",
+            "qwen-4b",
+            "paragraphs",
+            paragraphs,
+            mode="pipeline",
+        )
+
+        with pytest.raises(EvaluateError) as excinfo:
+            evaluate(
+                {model: [path] for model, path in run_paths.items()},
+                samples_path,
+                tmp_path / "eval-out",
+                resamples=10,
+            )
+
+        message = str(excinfo.value).lower()
+        assert "qwen-4b" in message
+        assert "pipeline" in message
+
+    def test_run_without_mode_is_rejected(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import EvaluateError, evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+        all_entries = [
+            json.loads(line)
+            for line in samples_path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        paragraph_entries = [entry for entry in all_entries if entry["level"] == "paragraphs"]
+        write_run_dir(
+            run_paths["paddleocr"] / "paragraphs",
+            "paddleocr",
+            "paragraphs",
+            paragraph_entries,
+            drop_fields=("mode",),
+        )
+
+        with pytest.raises(EvaluateError) as excinfo:
+            evaluate(
+                {model: [path] for model, path in run_paths.items()},
+                samples_path,
+                tmp_path / "eval-out",
+                resamples=10,
+            )
+
+        assert "mode" in str(excinfo.value).lower()
+
     @pytest.mark.parametrize(
         ("model", "level"), [("paddleocr", "words"), ("paddleocr", "lines"), ("trocr", "lines")]
     )
