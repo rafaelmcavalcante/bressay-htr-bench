@@ -26,6 +26,7 @@ from htrbench.cost import (
     sample_power_watts,
 )
 from htrbench.dataset import _write_text_atomic
+from htrbench.layout import reading_order
 from htrbench.metrics import SampleMetrics, score
 from htrbench.provenance import current_commit
 from htrbench.samples import SamplesError, read_sample_file
@@ -48,7 +49,7 @@ PREDICTION_COLUMNS = (
     "latency_seconds",
 )
 
-_LEVELS = ("words", "lines", "pages")
+_LEVELS = ("words", "lines", "paragraphs", "pages")
 _REC_CHECKPOINT = "PP-OCRv6_medium_rec"
 _DEFAULT_SPLIT = "test"
 _DEFAULT_SAMPLES = 20
@@ -157,6 +158,7 @@ def run_benchmark(
     checkpoint: str = _REC_CHECKPOINT,
     split: str = _DEFAULT_SPLIT,
     crops_per_page: float | None = None,
+    paragraphs_per_page: float | None = None,
     samples_file: str | Path | None = None,
 ) -> BenchmarkResult:
     """Run predictions over sampled images and write the parquet and manifest."""
@@ -232,7 +234,9 @@ def run_benchmark(
             latency = time.perf_counter() - start
             latencies.append(latency)
             ok += 1
-            metrics = score(str(entry.get("text", "")), prediction)
+            metrics = score(
+                str(entry.get("text", "")), prediction, paragraph=(level == "paragraphs")
+            )
             rows.append(
                 _row(
                     entry,
@@ -264,10 +268,19 @@ def run_benchmark(
         hardware=hardware,
         power_samples=tuple(power_samples),
     )
+    per_page = paragraphs_per_page if level == "paragraphs" else crops_per_page
+    if level == "paragraphs" and per_page is None:
+        per_page = 1.0
     try:
-        cost_manifest = build_manifest(measurement, config, crops_per_page=crops_per_page)
+        cost_manifest = build_manifest(measurement, config, crops_per_page=per_page)
     except CostError as exc:
         raise BenchmarkError(str(exc)) from exc
+    if level == "paragraphs" and paragraphs_per_page is None:
+        cost_manifest["per_1000_pages"] = {
+            "seconds": "N/A",
+            "usd": "N/A",
+            "energy_joules": "N/A",
+        }
 
     output.mkdir(parents=True, exist_ok=True)
     parquet_path = output / "predictions.parquet"
@@ -280,7 +293,10 @@ def run_benchmark(
         "split": split,
         "seed": seed,
         "samples": len(selected),
+        "metrics_rule": "paragraph_dehyphenation" if level == "paragraphs" else "plain",
     }
+    if level == "paragraphs":
+        run_config["paragraphs_per_page"] = paragraphs_per_page
     if samples_file is not None:
         run_config["sample_file"] = str(samples_file)
 
@@ -304,6 +320,7 @@ def run_benchmark(
         "latency": cost_manifest["latency"],
         "energy": cost_manifest["energy"],
         "per_1000_pages": cost_manifest["per_1000_pages"],
+        "paragraphs_per_page": (paragraphs_per_page if level == "paragraphs" else "N/A"),
         "pricing": cost_manifest["pricing"],
         "hardware": cost_manifest["hardware"],
         "artifacts": {"predictions": "predictions.parquet"},
@@ -326,13 +343,19 @@ def _validate_combination(level: str, pipeline: bool) -> None:
     if level not in _LEVELS:
         allowed = ", ".join(_LEVELS)
         raise BenchmarkError(f"unknown level '{level}'; expected one of: {allowed}")
+    if level == "paragraphs" and not pipeline:
+        raise BenchmarkError(
+            "paragraph level requires the detector + recognizer pipeline; pass --pipeline "
+            "instead of sending the paragraph crop to the line recognizer"
+        )
     if level == "pages" and not pipeline:
         raise BenchmarkError(
             "page level requires the detector + recognizer pipeline; pass --pipeline"
         )
-    if pipeline and level != "pages":
+    if pipeline and level in ("words", "lines"):
         raise BenchmarkError(
-            f"the pipeline (detector + recognizer) is only valid at page level, not '{level}'"
+            f"the pipeline (detector + recognizer) is only valid at paragraph or page "
+            f"level, not '{level}'"
         )
 
 
@@ -451,7 +474,15 @@ def _pipeline_text(model: Any, path: Path) -> str:
     texts: list[str] = []
     for result in model.predict(input=str(path)) or []:
         lines = _lookup(result, "rec_texts")
-        if lines:
+        if not lines:
+            continue
+        polygons = _lookup(result, "rec_polys")
+        if polygons is None or len(polygons) == 0:
+            polygons = _lookup(result, "dt_polys")
+        if polygons is not None and len(polygons) == len(lines):
+            order = reading_order(polygons)
+            texts.extend(str(lines[index]) for index in order)
+        else:
             texts.extend(str(line) for line in lines)
     return "\n".join(texts)
 

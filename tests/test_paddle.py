@@ -236,6 +236,47 @@ def make_pipeline_module(
     )
 
 
+def make_paragraph_pipeline_module(
+    calls: dict | None = None, entries: Sequence[tuple[str, object]] = ()
+):
+    """Fake paddleocr module for paragraph-level pipeline mode: ``PaddleOCR``
+    returns ``rec_texts`` together with ``rec_polys``; ``entries`` is a list of
+    ``(text, polygon)`` pairs given in an arbitrary (non reading) order, so the
+    test can prove the concatenation follows ``rec_polys`` via the layout
+    reading order, not the order of ``rec_texts``."""
+    calls = {} if calls is None else calls
+
+    class FakePipeline:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            if args:
+                calls.setdefault("pipeline_args", []).extend(args)
+            calls["pipeline_kwargs"] = dict(kwargs)
+
+        def predict(self, input=None, **kwargs: object):  # noqa: A002
+            calls.setdefault("predict_inputs", []).append(input)
+            return [
+                _FakeResult(
+                    {
+                        "rec_texts": [text for text, _poly in entries],
+                        "rec_polys": [np.asarray(poly, dtype=float) for _text, poly in entries],
+                    }
+                )
+            ]
+
+    class UnusedRecognizer:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            calls["recognizer_kwargs"] = dict(kwargs)
+
+        def predict(self, input=None, **kwargs: object):  # noqa: A002
+            return [_FakeResult({"rec_text": "should not be used"})]
+
+    return types.SimpleNamespace(
+        TextRecognition=UnusedRecognizer,
+        TextDetection=UnusedRecognizer,
+        PaddleOCR=FakePipeline,
+    )
+
+
 FAKE_PADDLEOCR_SOURCE = '''\
 """Fake paddleocr package used to drive the benchmark CLI without paddle."""
 import json
@@ -275,6 +316,13 @@ class TextDetection:
         self.args = args
         self.kwargs = kwargs
 
+    def predict(self, input=None, **kwargs):
+        polys = [
+            [[10.0, 40.0], [120.0, 40.0], [120.0, 70.0], [10.0, 70.0]],
+            [[10.0, 10.0], [200.0, 10.0], [200.0, 30.0], [10.0, 30.0]],
+        ]
+        return [_FakeResult({"dt_polys": polys, "dt_scores": [0.9, 0.9]})]
+
 
 class PaddleOCR:
     def __init__(self, *args, **kwargs):
@@ -283,7 +331,15 @@ class PaddleOCR:
         self.kwargs = kwargs
 
     def predict(self, input=None, **kwargs):
-        return [_FakeResult({"rec_texts": ["alpha", "beta"]})]
+        # The fake returns two lines in the SAME vertical band with their
+        # rec_texts order ("alpha" right, "beta" left) deliberately opposite to
+        # the reading order of rec_polys ("beta" is left of "alpha"), so any
+        # test can prove the concatenation follows the polygon order.
+        polys = [
+            [[300.0, 100.0], [380.0, 100.0], [380.0, 130.0], [300.0, 130.0]],
+            [[50.0, 100.0], [180.0, 100.0], [180.0, 130.0], [50.0, 130.0]],
+        ]
+        return [_FakeResult({"rec_texts": ["alpha", "beta"], "rec_polys": polys})]
 '''
 
 
@@ -750,6 +806,266 @@ class TestPagePipeline:
         assert manifest["mode"] == "rec"
         assert manifest["pipeline"]["detector"] is False
         assert manifest["pipeline"]["detector_checkpoint"] is None
+
+
+# ---------------------------------------------------------------------------
+# 5b. Paragraph-level pipeline (issue #38)
+# ---------------------------------------------------------------------------
+
+
+def paragraph_entries() -> list[tuple[str, np.ndarray]]:
+    """Three paragraph lines whose rec_texts order is deliberately shuffled
+    against the reading order of their polygons: rows top to bottom, and left
+    before right within the same vertical band (rows 1 and 2 share a band)."""
+    return [
+        (
+            "segunda linha",
+            np.array([[300.0, 100.0], [380.0, 100.0], [380.0, 130.0], [300.0, 130.0]]),
+        ),
+        (
+            "terceira linha",
+            np.array([[50.0, 200.0], [180.0, 200.0], [180.0, 230.0], [50.0, 230.0]]),
+        ),
+        (
+            "primeira linha",
+            np.array([[50.0, 100.0], [180.0, 100.0], [180.0, 130.0], [50.0, 130.0]]),
+        ),
+    ]
+
+
+class TestParagraphPipeline:
+    def test_pipeline_text_accepts_numpy_rec_polys(self, tmp_path: Path) -> None:
+        import htrbench.paddle as paddle_module
+
+        class Model:
+            def predict(self, input=None, **kwargs: object):  # noqa: A002
+                return [
+                    {
+                        "rec_texts": ["segunda", "primeira"],
+                        "rec_polys": np.array(
+                            [
+                                [[10, 50], [100, 50], [100, 70], [10, 70]],
+                                [[10, 10], [100, 10], [100, 30], [10, 30]],
+                            ],
+                            dtype=float,
+                        ),
+                    }
+                ]
+
+        text = paddle_module._pipeline_text(Model(), tmp_path / "paragraph.png")
+
+        assert text == "primeira\nsegunda"
+
+    def test_paragraph_run_scores_parquet_with_the_paragraph_rule(self, tmp_path: Path) -> None:
+        from htrbench.paddle import run_benchmark
+
+        index, root, _ = build_index(tmp_path, n=2, level="paragraphs")
+        entries = [
+            json.loads(line)
+            for line in index.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        for entry in entries:
+            entry["text"] = "am-\nplamente"
+        index.write_text("\n".join(json.dumps(entry) for entry in entries) + "\n", encoding="utf-8")
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+
+        run_benchmark(
+            index,
+            root,
+            tmp_path / "out",
+            level="paragraphs",
+            pipeline=True,
+            det_checkpoint="FAKE-DET",
+            samples=2,
+            seed=42,
+            device="cpu",
+            cost_config=cost_path,
+            transcriber=FakeTranscriber(default="amplamente"),
+        )
+
+        rows = pq.read_table(tmp_path / "out" / "predictions.parquet").to_pylist()
+        assert all(row["em"] == 1.0 for row in rows)
+        assert all(row["cer"] == 0.0 for row in rows)
+        assert read_manifest(tmp_path / "out")["config"]["metrics_rule"] == (
+            "paragraph_dehyphenation"
+        )
+
+    def test_build_engine_paragraph_pipeline_joins_texts_in_reading_order(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        import htrbench.paddle as paddle_module
+
+        calls: dict = {}
+        monkeypatch.setattr(
+            paddle_module,
+            "_import_paddleocr",
+            lambda: make_paragraph_pipeline_module(calls, paragraph_entries()),
+        )
+
+        engine = paddle_module.build_engine(
+            "paragraphs",
+            checkpoint="PP-OCRv6_medium_rec",
+            pipeline=True,
+            device="cpu",
+            det_checkpoint="FAKE-DET",
+        )
+        assert engine.mode == "pipeline"
+
+        image = tmp_path / "paragraph.png"
+        assert cv2.imwrite(str(image), build_crop(seed=3))
+        text = engine.transcribe(image)
+
+        assert " ".join(text.split()) == "primeira linha segunda linha terceira linha", (
+            "the paragraph text must follow the reading order of rec_polys "
+            "(top to bottom, left to right within a band), not the order of rec_texts"
+        )
+        kwargs = calls["pipeline_kwargs"]
+        assert kwargs.get("text_recognition_model_name") == "PP-OCRv6_medium_rec"
+        assert kwargs.get("text_detection_model_name") == "FAKE-DET"
+        assert "cpu" in str(kwargs.get("device", "")).lower()
+
+    def test_paragraph_run_manifest_records_pipeline_mode_and_level(self, tmp_path: Path) -> None:
+        from htrbench.paddle import run_benchmark
+
+        index, root, _ = build_index(tmp_path, n=3, level="paragraphs")
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+
+        result = run_benchmark(
+            index,
+            root,
+            tmp_path / "out",
+            level="paragraphs",
+            pipeline=True,
+            det_checkpoint="FAKE-DET",
+            samples=3,
+            seed=42,
+            device="cpu",
+            cost_config=cost_path,
+            transcriber=FakeTranscriber(),
+        )
+
+        assert result.ok == 3
+        assert result.errors == 0
+        manifest = read_manifest(tmp_path / "out")
+        assert manifest["mode"] == "pipeline"
+        assert manifest["level"] == "paragraphs"
+        assert manifest["pipeline"]["detector"] is True
+        assert manifest["pipeline"]["recognizer"] is True
+        assert manifest["pipeline"]["detector_checkpoint"] == "FAKE-DET"
+        assert manifest["counts"] == {"total": 3, "ok": 3, "errors": 0}
+
+    def test_paragraph_run_without_pipeline_is_rejected(self, tmp_path: Path) -> None:
+        from htrbench.paddle import BenchmarkError, run_benchmark
+
+        index, root, _ = build_index(tmp_path, n=3, level="paragraphs")
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+        output = tmp_path / "out"
+
+        with pytest.raises(BenchmarkError) as excinfo:
+            run_benchmark(
+                index,
+                root,
+                output,
+                level="paragraphs",
+                pipeline=False,
+                samples=3,
+                seed=42,
+                device="cpu",
+                cost_config=cost_path,
+                transcriber=FakeTranscriber(),
+            )
+
+        assert "paragraph" in str(excinfo.value).lower()
+        assert not (output / "manifest.json").exists()
+        assert not (output / "predictions.parquet").exists()
+
+    @pytest.mark.parametrize("level", ["words", "lines"])
+    def test_pipeline_stays_rejected_for_word_and_line_levels(
+        self, tmp_path: Path, level: str
+    ) -> None:
+        from htrbench.paddle import BenchmarkError, run_benchmark
+
+        index, root, _ = build_index(tmp_path, n=3, level=level)
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+        output = tmp_path / "out"
+
+        with pytest.raises(BenchmarkError) as excinfo:
+            run_benchmark(
+                index,
+                root,
+                output,
+                level=level,
+                pipeline=True,
+                samples=3,
+                seed=42,
+                device="cpu",
+                cost_config=cost_path,
+                transcriber=FakeTranscriber(),
+            )
+
+        assert "pipeline" in str(excinfo.value).lower()
+        assert not (output / "manifest.json").exists()
+
+    def test_paragraph_run_per_1000_pages_is_na_without_paragraphs_per_page(
+        self, tmp_path: Path
+    ) -> None:
+        from htrbench.paddle import run_benchmark
+
+        index, root, _ = build_index(tmp_path, n=3, level="paragraphs")
+        # The cost config still carries the line-level crops_per_page fallback;
+        # a paragraph run must NOT reuse it.
+        cost_path = write_cost_config(tmp_path / "custo.yaml", crops_per_page=3.0)
+
+        run_benchmark(
+            index,
+            root,
+            tmp_path / "out",
+            level="paragraphs",
+            pipeline=True,
+            samples=3,
+            seed=42,
+            device="cpu",
+            cost_config=cost_path,
+            transcriber=FakeTranscriber(),
+        )
+
+        per_1000 = read_manifest(tmp_path / "out")["per_1000_pages"]
+        assert per_1000["seconds"] == "N/A", (
+            f"a paragraph run must not reuse crops_per_page; got {per_1000['seconds']!r}"
+        )
+        assert per_1000["usd"] == "N/A"
+
+    def test_paragraph_run_uses_explicit_paragraphs_per_page(self, tmp_path: Path) -> None:
+        from htrbench.paddle import run_benchmark
+
+        index, root, _ = build_index(tmp_path, n=3, level="paragraphs")
+        cost_path = write_cost_config(tmp_path / "custo.yaml", crops_per_page=3.0)
+
+        run_benchmark(
+            index,
+            root,
+            tmp_path / "out",
+            level="paragraphs",
+            pipeline=True,
+            samples=3,
+            seed=42,
+            device="cpu",
+            cost_config=cost_path,
+            transcriber=FakeTranscriber(),
+            paragraphs_per_page=4.0,
+        )
+
+        manifest = read_manifest(tmp_path / "out")
+        per_1000 = manifest["per_1000_pages"]
+        assert is_number(per_1000["seconds"]) and per_1000["seconds"] > 0
+        assert per_1000["seconds"] == pytest.approx(
+            manifest["latency"]["p50_seconds"] * 4.0 * 1000.0, rel=1e-9
+        ), "per_1000_pages.seconds must use the explicit paragraphs_per_page"
+        recorded = json.dumps(manifest)
+        assert "4.0" in recorded, (
+            "the manifest must record the paragraphs_per_page value explicitly"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -1269,6 +1585,88 @@ class TestBenchmarkCli:
         assert manifest["pipeline"]["detector"] is True
         assert manifest["counts"] == {"total": 3, "ok": 3, "errors": 0}
 
+    def test_paragraphs_pipeline_exits_zero_and_records_mode_and_paragraphs_per_page(
+        self, tmp_path: Path
+    ) -> None:
+        index, root, _ = build_index(tmp_path, n=3, level="paragraphs")
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+        output = tmp_path / "out"
+        marker = tmp_path / "detector-marker.jsonl"
+
+        result = run_benchmark_cli(
+            "benchmark",
+            "--index",
+            str(index),
+            "--root",
+            str(root),
+            "--output",
+            str(output),
+            "--level",
+            "paragraphs",
+            "--pipeline",
+            "--samples",
+            "3",
+            "--seed",
+            "42",
+            "--device",
+            "cpu",
+            "--cost-config",
+            str(cost_path),
+            "--paragraphs-per-page",
+            "4.5",
+            pythonpath=self._fake_module_dir(tmp_path),
+            marker=marker,
+        )
+
+        assert result.returncode == 0, result.stderr
+        combined = result.stdout + result.stderr
+        assert "Traceback" not in combined
+
+        manifest = read_manifest(output)
+        assert manifest["mode"] == "pipeline"
+        assert manifest["level"] == "paragraphs"
+        assert manifest["pipeline"]["detector"] is True
+        assert manifest["counts"] == {"total": 3, "ok": 3, "errors": 0}
+        assert manifest["per_1000_pages"]["seconds"] == pytest.approx(
+            manifest["latency"]["p50_seconds"] * 4.5 * 1000.0, rel=1e-9
+        ), "--paragraphs-per-page must drive the paragraph cost model"
+
+        table = pq.read_table(output / "predictions.parquet")
+        assert table.num_rows == 3
+
+    def test_paragraphs_without_pipeline_exits_non_zero_without_artifacts(
+        self, tmp_path: Path
+    ) -> None:
+        index, root, _ = build_index(tmp_path, n=3, level="paragraphs")
+        output = tmp_path / "out"
+
+        result = run_module(
+            "benchmark",
+            "--index",
+            str(index),
+            "--root",
+            str(root),
+            "--output",
+            str(output),
+            "--level",
+            "paragraphs",
+            "--samples",
+            "3",
+            "--seed",
+            "42",
+        )
+
+        assert result.returncode != 0
+        combined = result.stdout + result.stderr
+        assert "Traceback" not in combined
+        assert "unrecognized arguments" not in combined, (
+            "the benchmark command must accept these arguments and fail on validation"
+        )
+        assert "not implemented" not in combined.lower()
+        assert "paragraph" in combined.lower(), "the error must name the invalid combination"
+        assert not (output / "manifest.json").exists()
+        assert not (output / "predictions.parquet").exists()
+
     def test_pipeline_with_lines_exits_non_zero_without_traceback_or_artifacts(
         self, tmp_path: Path
     ) -> None:
@@ -1300,38 +1698,5 @@ class TestBenchmarkCli:
         )
         assert "not implemented" not in combined.lower()
         assert "pipeline" in combined.lower(), "the error must name the invalid combination"
-        assert not (output / "manifest.json").exists()
-        assert not (output / "predictions.parquet").exists()
-
-    def test_paragraphs_level_exits_non_zero_without_traceback_or_artifacts(
-        self, tmp_path: Path
-    ) -> None:
-        index, root, _ = build_index(tmp_path, n=3)
-        output = tmp_path / "out"
-
-        result = run_module(
-            "benchmark",
-            "--index",
-            str(index),
-            "--root",
-            str(root),
-            "--output",
-            str(output),
-            "--level",
-            "paragraphs",
-            "--samples",
-            "3",
-            "--seed",
-            "42",
-        )
-
-        assert result.returncode != 0
-        combined = result.stdout + result.stderr
-        assert "Traceback" not in combined
-        assert "unrecognized arguments" not in combined, (
-            "the benchmark command must accept these arguments and fail on validation"
-        )
-        assert "not implemented" not in combined.lower()
-        assert "paragraphs" in combined.lower(), "the error must name the invalid level"
         assert not (output / "manifest.json").exists()
         assert not (output / "predictions.parquet").exists()

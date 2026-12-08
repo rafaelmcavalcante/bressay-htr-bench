@@ -260,12 +260,26 @@ def _build_parser() -> argparse.ArgumentParser:
     benchmark_parser.add_argument(
         "--det-checkpoint",
         default=None,
-        help="Detector checkpoint used with --pipeline (default: PaddleOCR default).",
+        help=(
+            "Detector checkpoint used with --pipeline (default: PaddleOCR default; "
+            "PaddleOCR pages or TrOCR paragraphs)."
+        ),
     )
     benchmark_parser.add_argument(
         "--pipeline",
         action="store_true",
-        help="Run the detector + recognizer pipeline (PaddleOCR pages level only).",
+        help=(
+            "Run the detector + recognizer pipeline (PaddleOCR paragraphs/pages, TrOCR paragraphs)."
+        ),
+    )
+    benchmark_parser.add_argument(
+        "--det-device",
+        choices=("auto", "cpu", "gpu"),
+        default=None,
+        help=(
+            "Device for the TrOCR paragraph detector (default: same as --device); "
+            "useful when PaddlePaddle is CPU-only while TrOCR runs on the GPU."
+        ),
     )
     benchmark_parser.add_argument(
         "--legacy",
@@ -283,6 +297,12 @@ def _build_parser() -> argparse.ArgumentParser:
         type=float,
         default=None,
         help="Override the config's crops per page.",
+    )
+    benchmark_parser.add_argument(
+        "--paragraphs-per-page",
+        type=float,
+        default=None,
+        help="Explicit paragraphs per page for paragraph-level cost (default: N/A).",
     )
     benchmark_parser.add_argument(
         "--prompt",
@@ -546,10 +566,13 @@ def _benchmark(args: argparse.Namespace) -> int:
             or args.det_checkpoint is not None
             or args.legacy
             or args.baseline is not None
+            or args.paragraphs_per_page is not None
+            or args.det_device is not None
         ):
             print(
-                "htrbench benchmark: --pipeline, --det-checkpoint, --legacy and --baseline "
-                "are not valid with --model qwen",
+                "htrbench benchmark: --pipeline, --det-checkpoint, --det-device, "
+                "--legacy, --baseline and --paragraphs-per-page are not valid with "
+                "--model qwen",
                 file=sys.stderr,
             )
             return 1
@@ -614,6 +637,12 @@ def _benchmark(args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
             return 1
+        if args.det_device is not None:
+            print(
+                "htrbench benchmark: --det-device is only valid with --model trocr",
+                file=sys.stderr,
+            )
+            return 1
         try:
             result = run_benchmark(
                 args.index,
@@ -629,19 +658,13 @@ def _benchmark(args: argparse.Namespace) -> int:
                 checkpoint=args.checkpoint or _PADDLE_CHECKPOINT,
                 split=args.split,
                 crops_per_page=args.crops_per_page,
+                paragraphs_per_page=args.paragraphs_per_page,
                 samples_file=args.sample_file,
             )
         except BenchmarkError as exc:
             print(f"htrbench benchmark: {exc}", file=sys.stderr)
             return 1
     else:
-        if args.pipeline or args.det_checkpoint is not None:
-            print(
-                "htrbench benchmark: --pipeline and --det-checkpoint are only valid "
-                "with --model paddleocr",
-                file=sys.stderr,
-            )
-            return 1
         try:
             result = trocr.run_benchmark(
                 args.index,
@@ -654,9 +677,13 @@ def _benchmark(args: argparse.Namespace) -> int:
                 cost_config=args.cost_config,
                 legacy=args.legacy,
                 baseline=args.baseline,
+                pipeline=args.pipeline,
+                det_checkpoint=args.det_checkpoint,
+                det_device=args.det_device,
                 checkpoint=args.checkpoint or trocr.TROCR_CHECKPOINT,
                 split=args.split,
                 crops_per_page=args.crops_per_page,
+                paragraphs_per_page=args.paragraphs_per_page,
                 samples_file=args.sample_file,
             )
         except trocr.BenchmarkError as exc:

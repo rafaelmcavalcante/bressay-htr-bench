@@ -38,6 +38,7 @@ import pyarrow.parquet as pq
 import pytest
 from test_cli import run_module
 from test_paddle import (
+    FAKE_PADDLEOCR_SOURCE,
     FakeTranscriber,
     build_crop,
     build_index,
@@ -372,8 +373,10 @@ class TestPublicSurface:
     def test_supported_and_not_applicable_levels(self) -> None:
         import htrbench.trocr as trocr
 
-        assert trocr.SUPPORTED_LEVELS == ("words", "lines")
-        assert trocr.NOT_APPLICABLE_LEVELS == ("paragraphs", "pages")
+        assert trocr.SUPPORTED_LEVELS == ("words", "lines", "paragraphs"), (
+            "since issue #38 paragraphs are supported through the detection + TrOCR pipeline"
+        )
+        assert trocr.NOT_APPLICABLE_LEVELS == ("pages",)
 
     def test_prediction_columns_match_paddle_exactly(self) -> None:
         import htrbench.paddle
@@ -762,7 +765,31 @@ class ExplodingTranscriber:
 
 
 class TestNotApplicableLevels:
-    @pytest.mark.parametrize("level", ["paragraphs", "pages"])
+    def test_pages_with_pipeline_is_rejected(self, tmp_path: Path) -> None:
+        import htrbench.trocr as trocr
+
+        index, root, _ = build_index(tmp_path, n=3, level="pages")
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+        output = tmp_path / "out"
+
+        with pytest.raises(trocr.BenchmarkError):
+            trocr.run_benchmark(
+                index,
+                root,
+                output,
+                level="pages",
+                pipeline=True,
+                samples=3,
+                seed=42,
+                device="cpu",
+                cost_config=cost_path,
+                transcriber=ExplodingTranscriber(),
+            )
+
+        assert not (output / "manifest.json").exists()
+        assert not (output / "predictions.parquet").exists()
+
+    @pytest.mark.parametrize("level", ["pages"])
     def test_not_applicable_level_never_imports_or_calls_the_model(
         self, tmp_path: Path, monkeypatch, level: str
     ) -> None:
@@ -793,7 +820,7 @@ class TestNotApplicableLevels:
         assert result.errors == 0
         assert result.not_applicable == 3
 
-    @pytest.mark.parametrize("level", ["paragraphs", "pages"])
+    @pytest.mark.parametrize("level", ["pages"])
     def test_not_applicable_rows_have_null_predictions_and_metrics(
         self, tmp_path: Path, level: str
     ) -> None:
@@ -836,14 +863,14 @@ class TestNotApplicableLevels:
     def test_not_applicable_manifest_counts_and_levels(self, tmp_path: Path) -> None:
         import htrbench.trocr as trocr
 
-        index, root, _ = build_index(tmp_path, n=3, level="paragraphs")
+        index, root, _ = build_index(tmp_path, n=3, level="pages")
         cost_path = write_cost_config(tmp_path / "custo.yaml")
 
         trocr.run_benchmark(
             index,
             root,
             tmp_path / "out",
-            level="paragraphs",
+            level="pages",
             samples=3,
             seed=42,
             device="cpu",
@@ -854,9 +881,348 @@ class TestNotApplicableLevels:
         manifest = read_manifest(tmp_path / "out")
         assert manifest["command"] == "benchmark"
         assert manifest["model"] == "trocr"
-        assert manifest["level"] == "paragraphs"
+        assert manifest["level"] == "pages"
         assert manifest["counts"] == {"total": 3, "ok": 0, "errors": 0, "not_applicable": 3}
         assert manifest["levels"]["not_applicable_reason"]
+
+    def test_paragraph_level_without_pipeline_is_rejected(self, tmp_path: Path) -> None:
+        from htrbench.trocr import BenchmarkError, run_benchmark
+
+        index, root, _ = build_index(tmp_path, n=3, level="paragraphs")
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+        output = tmp_path / "out"
+
+        with pytest.raises(BenchmarkError) as excinfo:
+            run_benchmark(
+                index,
+                root,
+                output,
+                level="paragraphs",
+                samples=3,
+                seed=42,
+                device="cpu",
+                cost_config=cost_path,
+                transcriber=ExplodingTranscriber(),
+            )
+
+        assert "paragraph" in str(excinfo.value).lower()
+        assert not (output / "manifest.json").exists()
+        assert not (output / "predictions.parquet").exists()
+
+
+# ---------------------------------------------------------------------------
+# 7b. Paragraph pipeline: TextDetection + reading order + warp + TrOCR per
+#     line (issue #38)
+# ---------------------------------------------------------------------------
+
+
+class _DetectorResult(dict):
+    def __getattr__(self, name: str):
+        try:
+            return self[name]
+        except KeyError as exc:
+            raise AttributeError(name) from exc
+
+
+# Two synthetic paragraph "text lines" inside a 240x80 page: line 1 is dark
+# ink, line 2 is mid-gray ink, so a warped line crop can be classified by its
+# ink darkness without any model download.
+LINE1_RECT = (10, 10, 200, 30)
+LINE2_RECT = (10, 40, 120, 70)
+LINE1_POLY = np.array([[10.0, 10.0], [200.0, 10.0], [200.0, 30.0], [10.0, 30.0]], dtype=float)
+LINE2_POLY = np.array([[10.0, 40.0], [120.0, 40.0], [120.0, 70.0], [10.0, 70.0]], dtype=float)
+
+
+def build_paragraph_image() -> np.ndarray:
+    image = np.full((80, 240, 3), 255, dtype=np.uint8)
+    x0, y0, x1, y1 = LINE1_RECT
+    image[y0:y1, x0:x1] = 20
+    x0, y0, x1, y1 = LINE2_RECT
+    image[y0:y1, x0:x1] = 150
+    return image
+
+
+def build_paragraph_index(
+    tmp_path: Path, *, n: int = 2, text: str | None = None
+) -> tuple[Path, Path, list[dict]]:
+    """Synthetic paragraph-level BRESSAY tree; returns (index, root, entries)."""
+    root = tmp_path / "bressay"
+    entries: list[dict] = []
+    for i in range(1, n + 1):
+        page = f"{i:04d}"
+        sample_id = f"{page}-P01"
+        rel = f"data/paragraphs/{page}/{sample_id}.png"
+        path = root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        assert cv2.imwrite(str(path), build_paragraph_image())
+        entries.append(
+            {
+                "level": "paragraphs",
+                "split": "test",
+                "page": page,
+                "sample_id": sample_id,
+                "image": rel,
+                "text": text if text is not None else f"texto do {sample_id}",
+            }
+        )
+    index_path = tmp_path / "index.jsonl"
+    index_path.write_text(
+        "\n".join(json.dumps(entry) for entry in entries) + "\n", encoding="utf-8"
+    )
+    return index_path, root, entries
+
+
+def make_detector_module(calls: dict, polys: list[np.ndarray]):
+    """Fake paddleocr module exposing only ``TextDetection``; it returns the
+    given polygons (in an arbitrary order) as ``dt_polys``."""
+
+    class Exploding:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            raise AssertionError(
+                "only TextDetection must be constructed for the paragraph pipeline"
+            )
+
+    class FakeDetector:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            calls["detector_kwargs"] = dict(kwargs)
+
+        def predict(self, input=None, **kwargs: object):  # noqa: A002
+            calls.setdefault("detector_inputs", []).append(input)
+            return [
+                _DetectorResult(
+                    {
+                        "dt_polys": [np.asarray(poly, dtype=float) for poly in polys],
+                        "dt_scores": [0.9] * len(polys),
+                    }
+                )
+            ]
+
+    return types.SimpleNamespace(
+        TextDetection=FakeDetector,
+        TextRecognition=Exploding,
+        PaddleOCR=Exploding,
+    )
+
+
+class LineInkTranscriber:
+    """Per-line TrOCR stand-in: classifies the warped line crop by ink
+    darkness (dark -> "am-", mid-gray -> "plamente") and records the crops."""
+
+    def __init__(self, calls: dict) -> None:
+        self.calls = calls
+
+    def transcribe(self, source: object) -> str:
+        if isinstance(source, (str, Path)):
+            image = cv2.imread(str(source), cv2.IMREAD_COLOR)
+            assert image is not None, f"cannot read warped line crop {source!r}"
+        else:
+            image = np.asarray(source)
+        ink = float(image.mean())
+        self.calls.setdefault("line_inks", []).append(ink)
+        return "am-" if ink < 100.0 else "plamente"
+
+
+def _install_paragraph_fakes(monkeypatch, tmp_path: Path, calls: dict, polys: list[np.ndarray]):
+    """Wire the fake detector into every plausible import seam and replace the
+    TrOCR engine builder with the ink classifier; returns the classifier."""
+    import htrbench.paddle as paddle_module
+    import htrbench.trocr as trocr_module
+
+    fake = make_detector_module(calls, polys)
+    monkeypatch.setattr(paddle_module, "_import_paddleocr", lambda: fake, raising=False)
+    if hasattr(trocr_module, "_import_paddleocr"):
+        monkeypatch.setattr(trocr_module, "_import_paddleocr", lambda: fake, raising=False)
+
+    classifier = LineInkTranscriber(calls)
+    fake_engine = types.SimpleNamespace(mode="line", config={}, transcribe=classifier.transcribe)
+    monkeypatch.setattr(trocr_module, "build_engine", lambda *a, **k: fake_engine, raising=False)
+    return classifier
+
+
+def run_paragraph_pipeline(
+    tmp_path: Path,
+    monkeypatch,
+    *,
+    extra_kwargs: dict | None = None,
+    device: str = "cpu",
+):
+    """Run a two-paragraph TrOCR pipeline benchmark with the fake detector and
+    the ink-classifier per-line transcriber; returns (result, calls, entries)."""
+    import htrbench.trocr as trocr
+
+    index, root, entries = build_paragraph_index(tmp_path, n=2)
+    cost_path = write_cost_config(tmp_path / "custo.yaml")
+    calls: dict = {}
+    # The detector order is deliberately the reverse of the reading order:
+    # line 2 (below) is reported before line 1 (above).
+    classifier = _install_paragraph_fakes(monkeypatch, tmp_path, calls, [LINE2_POLY, LINE1_POLY])
+    output = tmp_path / "out"
+
+    result = trocr.run_benchmark(
+        index,
+        root,
+        output,
+        level="paragraphs",
+        pipeline=True,
+        det_checkpoint="FAKE-DET",
+        samples=2,
+        seed=42,
+        device=device,
+        cost_config=cost_path,
+        transcriber=classifier,
+        **(extra_kwargs or {}),
+    )
+    return result, calls, entries, output
+
+
+class TestParagraphPipeline:
+    def test_detected_polygons_accepts_numpy_arrays(self) -> None:
+        import htrbench.trocr as trocr
+
+        class Detector:
+            def predict(self, input=None, **kwargs: object):  # noqa: A002
+                return [
+                    {
+                        "dt_polys": np.array(
+                            [
+                                [[10, 10], [100, 10], [100, 30], [10, 30]],
+                                [[10, 50], [100, 50], [100, 70], [10, 70]],
+                            ],
+                            dtype=float,
+                        )
+                    }
+                ]
+
+        polygons = trocr._detected_polygons(Detector(), Path("paragraph.png"))
+
+        assert len(polygons) == 2
+
+    def test_paragraph_run_scores_parquet_with_the_paragraph_rule(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        import htrbench.trocr as trocr
+
+        index, root, _ = build_paragraph_index(tmp_path, n=2, text="am-\nplamente")
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+        calls: dict = {}
+        fake = make_detector_module(calls, [LINE1_POLY])
+        monkeypatch.setattr(trocr, "_import_paddleocr", lambda: fake)
+
+        class Transcriber:
+            def transcribe(self, source: object) -> str:
+                return "amplamente"
+
+        trocr.run_benchmark(
+            index,
+            root,
+            tmp_path / "out",
+            level="paragraphs",
+            pipeline=True,
+            det_checkpoint="FAKE-DET",
+            samples=2,
+            seed=42,
+            device="cpu",
+            cost_config=cost_path,
+            transcriber=Transcriber(),
+        )
+
+        rows = pq.read_table(tmp_path / "out" / "predictions.parquet").to_pylist()
+        assert all(row["em"] == 1.0 for row in rows)
+        assert all(row["cer"] == 0.0 for row in rows)
+        assert read_manifest(tmp_path / "out")["config"]["metrics_rule"] == (
+            "paragraph_dehyphenation"
+        )
+
+    def test_paragraph_pipeline_detects_orders_warps_and_transcribes_lines(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        result, calls, _entries, output = run_paragraph_pipeline(tmp_path, monkeypatch)
+
+        assert result.ok == 2
+        assert result.errors == 0
+
+        predictions = pq.read_table(output / "predictions.parquet").column("prediction").to_pylist()
+        assert len(predictions) == 2
+        for prediction in predictions:
+            assert " ".join(str(prediction).split()) == "am- plamente", (
+                "the paragraph prediction must join the warped lines in reading order: "
+                f"got {prediction!r}"
+            )
+
+        assert calls.get("detector_inputs"), "the detector must be invoked for each paragraph"
+        assert "FAKE-DET" in json.dumps(
+            {key: str(value) for key, value in calls.get("detector_kwargs", {}).items()}
+        ), "the detector must be built with the detection checkpoint"
+        assert len(calls.get("line_inks", [])) == 4, (
+            "each paragraph must be transcribed once per detected line (2 paragraphs x 2 lines)"
+        )
+
+    def test_paragraph_manifest_records_pipeline_detector_and_segmentation(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        from htrbench.trocr import TROCR_CHECKPOINT
+
+        _result, _calls, _entries, output = run_paragraph_pipeline(tmp_path, monkeypatch)
+
+        manifest = read_manifest(output)
+        assert manifest["command"] == "benchmark"
+        assert manifest["model"] == "trocr"
+        assert manifest["checkpoint"] == TROCR_CHECKPOINT
+        assert manifest["mode"] == "pipeline"
+        assert manifest["level"] == "paragraphs"
+        pipeline_block = manifest["pipeline"]
+        assert pipeline_block["detector"], "the manifest must record the detector"
+        assert "segmentation" in pipeline_block, (
+            "the manifest must record the segmentation (reading order) step"
+        )
+        assert "FAKE-DET" in json.dumps(pipeline_block), (
+            "the manifest must register the detector checkpoint"
+        )
+        assert manifest["counts"] == {"total": 2, "ok": 2, "errors": 0}
+
+    def test_paragraph_detector_can_run_on_its_own_device(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        _result, calls, _entries, output = run_paragraph_pipeline(
+            tmp_path,
+            monkeypatch,
+            device="cpu",
+            extra_kwargs={"det_device": "gpu"},
+        )
+
+        assert calls["detector_kwargs"]["device"] == "gpu", (
+            "the paragraph detector must use det_device, not the recognizer device"
+        )
+        manifest = read_manifest(output)
+        assert manifest["pipeline"]["detector_device"] == "gpu"
+
+    def test_paragraph_run_per_1000_pages_is_na_without_paragraphs_per_page(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        _result, _calls, _entries, output = run_paragraph_pipeline(tmp_path, monkeypatch)
+
+        per_1000 = read_manifest(output)["per_1000_pages"]
+        assert per_1000["seconds"] == "N/A", (
+            f"a paragraph run must not reuse crops_per_page; got {per_1000['seconds']!r}"
+        )
+        assert per_1000["usd"] == "N/A"
+
+    def test_paragraph_run_uses_explicit_paragraphs_per_page(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        _result, _calls, _entries, output = run_paragraph_pipeline(
+            tmp_path, monkeypatch, extra_kwargs={"paragraphs_per_page": 3.5}
+        )
+
+        manifest = read_manifest(output)
+        per_1000 = manifest["per_1000_pages"]
+        assert is_number(per_1000["seconds"]) and per_1000["seconds"] > 0
+        assert per_1000["seconds"] == pytest.approx(
+            manifest["latency"]["p50_seconds"] * 3.5 * 1000.0, rel=1e-9
+        ), "per_1000_pages.seconds must use the explicit paragraphs_per_page"
+        assert "3.5" in json.dumps(manifest), (
+            "the manifest must record the paragraphs_per_page value explicitly"
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -926,7 +1292,7 @@ class TestTrocrCli:
         process = [event for event in events if event["event"] == "process"]
         assert process and process[-1]["image_shape"] == [IMAGE_SIZE, IMAGE_SIZE, 3]
 
-    def test_paragraphs_exits_zero_without_importing_transformers_or_torch(
+    def test_paragraphs_without_pipeline_exits_non_zero_without_touching_the_model(
         self, tmp_path: Path
     ) -> None:
         index, root, _ = build_index(tmp_path, n=3, level="paragraphs")
@@ -956,17 +1322,73 @@ class TestTrocrCli:
             pythonpath=_fake_module_dir(tmp_path, exploding=True),
         )
 
-        assert result.returncode == 0, result.stderr
-        assert "Traceback" not in result.stdout + result.stderr, (
+        assert result.returncode != 0, (
+            "a paragraph run without --pipeline must be rejected, not reported as N/A"
+        )
+        combined = result.stdout + result.stderr
+        assert "Traceback" not in combined, (
             "the exploding fake modules prove transformers/torch were never imported"
         )
+        assert "paragraph" in combined.lower(), "the error must name the invalid combination"
+        assert not (output / "manifest.json").exists()
+        assert not (output / "predictions.parquet").exists()
 
-        table = pq.read_table(output / "predictions.parquet")
-        assert table.num_rows == 3
-        assert set(table.column("status").to_pylist()) == {"not_applicable"}
-        assert all(p is None for p in table.column("prediction").to_pylist())
+    def test_paragraphs_pipeline_exits_zero_and_records_the_pipeline_manifest(
+        self, tmp_path: Path
+    ) -> None:
+        index, root, _ = build_paragraph_index(tmp_path, n=2)
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+        output = tmp_path / "out"
+        marker = tmp_path / "trocr-marker.jsonl"
+
+        fake_dir = _fake_module_dir(tmp_path)
+        (fake_dir / "paddleocr.py").write_text(FAKE_PADDLEOCR_SOURCE, encoding="utf-8")
+
+        result = run_benchmark_cli(
+            "benchmark",
+            "--index",
+            str(index),
+            "--root",
+            str(root),
+            "--output",
+            str(output),
+            "--level",
+            "paragraphs",
+            "--pipeline",
+            "--det-checkpoint",
+            "FAKE-DET",
+            "--samples",
+            "2",
+            "--seed",
+            "42",
+            "--device",
+            "cpu",
+            "--cost-config",
+            str(cost_path),
+            "--model",
+            "trocr",
+            pythonpath=fake_dir,
+            marker=marker,
+        )
+
+        assert result.returncode == 0, result.stderr
+        combined = result.stdout + result.stderr
+        assert "Traceback" not in combined
+
         manifest = read_manifest(output)
-        assert manifest["counts"] == {"total": 3, "ok": 0, "errors": 0, "not_applicable": 3}
+        assert manifest["model"] == "trocr"
+        assert manifest["mode"] == "pipeline"
+        assert manifest["level"] == "paragraphs"
+        pipeline_block = manifest["pipeline"]
+        assert pipeline_block["detector"]
+        assert "segmentation" in pipeline_block
+        assert "FAKE-DET" in json.dumps(pipeline_block)
+        assert manifest["counts"] == {"total": 2, "ok": 2, "errors": 0}
+
+        events = read_events(marker)
+        assert any(event["event"] == "generate" for event in events), (
+            "TrOCR generate must run once per detected line"
+        )
 
     def test_baseline_improvement_exits_zero_and_records_the_block(self, tmp_path: Path) -> None:
         index, root, _ = build_index(tmp_path, n=3)

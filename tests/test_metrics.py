@@ -645,6 +645,85 @@ class TestMetricsCommand:
 
 
 # ---------------------------------------------------------------------------
+# 6b. Paragraph normalization and paragraph scoring (issue #38)
+# ---------------------------------------------------------------------------
+
+
+class TestParagraphNormalization:
+    def test_normalize_paragraph_text_dehyphenates_hyphen_line_break(self) -> None:
+        from htrbench.metrics import normalize_paragraph_text
+
+        assert normalize_paragraph_text("am-\nplamente") == "amplamente"
+        assert normalize_paragraph_text("am- \n plamente") == "amplamente"
+        assert normalize_paragraph_text("am- plamente") == "amplamente"
+
+    def test_normalize_paragraph_text_applies_the_base_cleanup(self) -> None:
+        from htrbench.metrics import normalize_paragraph_text, normalize_text
+
+        assert normalize_paragraph_text("##Olá   MUNDO##") == normalize_text("##Olá   MUNDO##")
+        assert normalize_paragraph_text("##Olá   MUNDO##") == "olá mundo"
+        assert normalize_paragraph_text("@@???@@ texto") == "texto"
+
+    def test_normalize_paragraph_text_keeps_regular_hyphenated_words(self) -> None:
+        from htrbench.metrics import normalize_paragraph_text
+
+        assert normalize_paragraph_text("público-privado") == "público-privado"
+        assert normalize_paragraph_text("casa amarela") == "casa amarela"
+        assert normalize_paragraph_text("longa-metragem nacional") == "longa-metragem nacional"
+
+    def test_word_and_line_level_text_is_unchanged_by_paragraph_rule(self) -> None:
+        from htrbench.metrics import normalize_paragraph_text, normalize_text
+
+        for text in ("diagnóstico", "uma linha simples", "público-privado"):
+            assert normalize_paragraph_text(text) == normalize_text(text), (
+                f"paragraph normalization must not alter word/line text: {text!r}"
+            )
+
+    def test_paragraph_score_differs_from_plain_score_on_hyphen_break(self) -> None:
+        from htrbench.metrics import score
+
+        reference = "a am-\nplamente casa"
+        prediction = "a amplamente casa"
+
+        paragraph = score(reference, prediction, paragraph=True)
+        plain = score(reference, prediction, paragraph=False)
+
+        assert paragraph.em == 1.0, "dehyphenation must make the paragraph an exact match"
+        assert paragraph.levenshtein == 0
+        assert plain.em == 0.0, "the plain word/line score must still see the hyphen mismatch"
+        assert plain.levenshtein > 0
+
+    def test_paragraph_score_dehyphenates_reference_and_prediction(self) -> None:
+        from htrbench.metrics import score
+
+        metrics = score("am-\nplamente", "am-\n plamente", paragraph=True)
+        assert metrics.em == 1.0
+        assert metrics.levenshtein == 0
+
+    def test_paragraph_false_preserves_the_current_word_line_behavior_exactly(self) -> None:
+        from htrbench.metrics import score
+
+        pairs = (
+            ("##diagnóstico##", "diagnóstico"),
+            ("a b c d", "a b c x"),
+            ("am-\nplamente", "amplamente"),
+            ("", ""),
+        )
+        for reference, prediction in pairs:
+            assert score(reference, prediction, paragraph=False) == score(reference, prediction), (
+                f"paragraph=False must reproduce the current score for {reference!r}"
+            )
+
+    def test_paragraph_score_is_identical_to_plain_score_without_hyphen_breaks(self) -> None:
+        from htrbench.metrics import score
+
+        for reference, prediction in (("a b c", "a b x"), ("público-privado", "publico privado")):
+            assert score(reference, prediction, paragraph=True) == score(
+                reference, prediction, paragraph=False
+            )
+
+
+# ---------------------------------------------------------------------------
 # 7. Parquet prediction files are supported (issue #34)
 # ---------------------------------------------------------------------------
 
