@@ -65,10 +65,12 @@ fica registrada como sensibilidade, ao lado da versão normalizada.
 - CPU e GPU usam o mesmo caminho; `device` é repassado sem tradução. Cada
   manifest registra `device` (o valor pedido), `engine` e
   `paddleocr_version`, além das chaves anteriores.
-- O engine `transformers` exige o ambiente isolado do Paddle (ADR 0014): o
-  `paddlex` da linha 3.5 fixa `numpy<2.4` e `opencv-contrib-python`, que
-  conflitam com o `numpy>=2.4.6` e o `opencv-python-headless` do ambiente
-  principal.
+- O engine `transformers` exige o ambiente isolado do Paddle (ADR 0014), com
+  `transformers==5.8.0` (piso do engine PP-OCRv6): o `paddlex` da linha 3.5
+  fixa `numpy<2.4` e `opencv-contrib-python`, que conflitam com o
+  `numpy>=2.4.6` e o `opencv-python-headless` do ambiente principal. CPU e GPU
+  compartilham os requirements comuns; o wheel do Paddle é selecionado pelo
+  script de setup.
 - O smoke de paridade (`htrbench paddle-parity`) compara a saída crua dos dois
   engines em recortes de palavra e linha, com a mesma amostragem por nível e
   seed do `benchmark`. Igualdade exata de string é o contrato: qualquer

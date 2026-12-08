@@ -287,6 +287,7 @@ def run_command(
     run_id,
     shlex,
     subprocess,
+    sys,
     threading,
     time,
 ):
@@ -301,17 +302,12 @@ def run_command(
     _rendered = _rendered.replace("{repo}", str(REPO_DIR))
     _tokens = shlex.split(_rendered)
 
-    def _selects_paddleocr(tokens):
-        for index, token in enumerate(tokens):
-            if token == "--model" and index + 1 < len(tokens):
-                return tokens[index + 1] == "paddleocr"
-            if token.startswith("--model="):
-                return token.split("=", 1)[1] == "paddleocr"
-        return True
+    _src = REPO_DIR / "src"
+    if str(_src) not in sys.path:
+        sys.path.insert(0, str(_src))
+    from htrbench.molab_env import selects_isolated_python
 
-    _isolated = command.value == "paddle-parity" or (
-        command.value == "benchmark" and _selects_paddleocr(_tokens)
-    )
+    _isolated = selects_isolated_python(command.value, _tokens)
     _python = REPO_DIR / (".venv-paddle/bin/python" if _isolated else ".venv/bin/python")
     mo.stop(not _python.is_file(), mo.md("Rode o **1. Preparar ambiente** primeiro."))
 

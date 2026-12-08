@@ -44,6 +44,7 @@ paddle-env:
 	bash scripts/setup_paddle_env.sh
 
 paddle-parity:
+	@test -x "$(PADDLE_PYTHON)" || (echo "make paddle-parity: $(PADDLE_PYTHON) ausente; rode 'make paddle-env' primeiro" >&2; exit 1)
 	$(PADDLE_PYTHON) -m htrbench paddle-parity \
 		--index data/bressay-index.jsonl \
 		--root data/bressay \

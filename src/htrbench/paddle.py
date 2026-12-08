@@ -54,8 +54,8 @@ _REC_CHECKPOINT = "PP-OCRv6_medium_rec"
 _DEFAULT_SPLIT = "test"
 _DEFAULT_SAMPLES = 20
 _DEFAULT_SEED = 42
-_ALLOWED_ENGINES = ("transformers", "paddle")
-_DEFAULT_ENGINE = "transformers"
+ALLOWED_ENGINES = ("transformers", "paddle")
+DEFAULT_ENGINE = "transformers"
 
 _COLUMN_TYPES: dict[str, pa.DataType] = {
     "sample_id": pa.string(),
@@ -130,7 +130,7 @@ def build_engine(
     pipeline: bool,
     device: str,
     det_checkpoint: str | None = None,
-    engine: str = _DEFAULT_ENGINE,
+    engine: str = DEFAULT_ENGINE,
 ) -> _Engine:
     """Build a recognizer-only engine or a full page-level pipeline.
 
@@ -187,7 +187,7 @@ def run_benchmark(
     crops_per_page: float | None = None,
     paragraphs_per_page: float | None = None,
     samples_file: str | Path | None = None,
-    engine: str = _DEFAULT_ENGINE,
+    engine: str = DEFAULT_ENGINE,
 ) -> BenchmarkResult:
     """Run predictions over sampled images and write the parquet and manifest."""
     _validate_combination(level, pipeline)
@@ -373,8 +373,8 @@ def run_benchmark(
 
 
 def _validate_engine(engine: str) -> None:
-    if engine not in _ALLOWED_ENGINES:
-        allowed = ", ".join(repr(value) for value in _ALLOWED_ENGINES)
+    if engine not in ALLOWED_ENGINES:
+        allowed = ", ".join(repr(value) for value in ALLOWED_ENGINES)
         raise BenchmarkError(f"unknown engine {engine!r}; expected one of: {allowed}")
 
 
@@ -553,6 +553,8 @@ def _payload(result: Any) -> Any:
 
 
 __all__ = [
+    "ALLOWED_ENGINES",
+    "DEFAULT_ENGINE",
     "PREDICTION_COLUMNS",
     "BenchmarkError",
     "BenchmarkResult",

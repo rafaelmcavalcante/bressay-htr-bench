@@ -1,12 +1,15 @@
-# Isolated environment for the PaddleOCR benchmarks (issue #47).
+# Common requirements for the isolated PaddleOCR environment (issue #47).
 #
-# Paddlex of the paddleocr 3.5 line pins numpy<2.4 and pulls
-# opencv-contrib-python, which conflicts with the main env (numpy>=2.4.6 and
-# opencv-python-headless). Never install this file into the main .venv.
+# These pins are shared by the CPU and GPU variants; the Paddle wheel itself is
+# chosen by scripts/setup_paddle_env.sh. Paddlex of the paddleocr 3.5 line pins
+# numpy<2.4 and pulls opencv-contrib-python, which conflicts with the main env
+# (numpy>=2.4.6 and opencv-python-headless). Never install this file into the
+# main .venv.
+#
+# transformers 5.8 is the floor for the PP-OCRv6 engine.
 paddleocr==3.5.0
-paddlepaddle==3.2.1
 paddlex==3.5.0
-transformers==5.4.0
+transformers==5.8.0
 numpy==2.3.5
 opencv-contrib-python==4.10.0.84
 torch==2.15.0

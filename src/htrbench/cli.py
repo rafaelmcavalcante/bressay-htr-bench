@@ -16,7 +16,13 @@ from htrbench.dataset import DatasetError, compute_stats, fetch
 from htrbench.evaluate import EvaluateError
 from htrbench.evaluate import evaluate as run_evaluate
 from htrbench.metrics import MetricsError, run_metrics
-from htrbench.paddle import BenchmarkError, BenchmarkResult, run_benchmark
+from htrbench.paddle import (
+    ALLOWED_ENGINES,
+    DEFAULT_ENGINE,
+    BenchmarkError,
+    BenchmarkResult,
+    run_benchmark,
+)
 from htrbench.paddle_parity import ParityError, run_parity
 from htrbench.preprocess import VARIANTS, PreprocessError, run_preprocess, run_report
 from htrbench.sampling import SamplingError, sample
@@ -243,7 +249,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     benchmark_parser.add_argument(
         "--engine",
-        choices=("transformers", "paddle"),
+        choices=ALLOWED_ENGINES,
         default=None,
         help=(
             "PaddleOCR inference engine (paddleocr only; default: transformers). "
@@ -706,7 +712,7 @@ def _benchmark(args: argparse.Namespace) -> int:
                 crops_per_page=args.crops_per_page,
                 paragraphs_per_page=args.paragraphs_per_page,
                 samples_file=args.sample_file,
-                engine=args.engine or "transformers",
+                engine=args.engine or DEFAULT_ENGINE,
             )
         except BenchmarkError as exc:
             print(f"htrbench benchmark: {exc}", file=sys.stderr)

@@ -128,7 +128,21 @@ O Paddle não vive no `.venv` principal. O `paddlex` da linha `paddleocr` 3.5
 fixa `numpy<2.4` e `opencv-contrib-python`, que conflitam com o
 `numpy>=2.4.6`/`opencv-python-headless` do ambiente principal. Por isso o setup
 do molab roda `scripts/setup_paddle_env.sh` sem passo manual e cria
-`.venv-paddle` a partir de `envs/paddle/requirements.txt`.
+`.venv-paddle` a partir de `envs/paddle/requirements.txt`, com
+`transformers==5.8.0` (piso do engine PP-OCRv6).
+
+CPU e GPU compartilham os requirements comuns; o script escolhe o wheel do
+Paddle em uma chamada `uv pip install --index-url ...` separada. `CPU` usa
+`paddlepaddle==3.2.1` do índice `stable/cpu/`; GPU usa
+`paddlepaddle-gpu==3.2.1` do índice `stable/cu126/`. A variável
+`HTRBENCH_PADDLE_VARIANT` (`auto`|`cpu`|`gpu`, default `auto`) decide, e `auto`
+só escolhe GPU quando `nvidia-smi -L` funciona; sem o binário ou com falha,
+cai para CPU. `HTRBENCH_PADDLE_PADDLE_INDEX` e
+`HTRBENCH_PADDLE_PADDLE_PACKAGE` sobrescrevem índice e pacote.
+
+O script faz quatro chamadas `uv` ordenadas: `venv`, instalação dos
+requirements comuns, wheel do Paddle da variante e instalação editável do
+repo.
 
 Localmente, os mesmos alvos existem no `Makefile`:
 
@@ -136,6 +150,9 @@ Localmente, os mesmos alvos existem no `Makefile`:
 make paddle-env       # cria/atualiza .venv-paddle
 make paddle-parity    # compara os engines paddle e transformers
 ```
+
+`make paddle-parity` falha com mensagem clara se `.venv-paddle/bin/python` não
+existir; rode `make paddle-env` antes.
 
 O smoke de paridade usa o mesmo recorte de palavra e linha nos dois engines,
 com a mesma amostragem/seeds do `benchmark`, e exige igualdade exata de string.

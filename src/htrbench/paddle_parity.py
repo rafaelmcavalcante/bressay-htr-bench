@@ -19,6 +19,8 @@ from htrbench.paddle import (
     _DEFAULT_SAMPLES,
     _DEFAULT_SEED,
     _REC_CHECKPOINT,
+    ALLOWED_ENGINES,
+    DEFAULT_ENGINE,
     BenchmarkError,
     _read_index,
     _sample_id,
@@ -28,7 +30,7 @@ from htrbench.paddle import (
 )
 
 _PARITY_LEVELS = ("words", "lines")
-_PARITY_ENGINES = ("paddle", "transformers")
+_PARITY_ENGINES = ("paddle", DEFAULT_ENGINE)
 _DEFAULT_DEVICE = "auto"
 _PARITY_COMMAND = "paddle-parity"
 
@@ -182,6 +184,9 @@ def _resolve_engines(
     provided = dict(transcribers or {})
     engines: dict[str, _Transcriber] = {}
     for name in _PARITY_ENGINES:
+        if name not in ALLOWED_ENGINES:
+            allowed = ", ".join(repr(value) for value in ALLOWED_ENGINES)
+            raise ParityError(f"unsupported engine {name!r}; expected one of: {allowed}")
         transcriber = provided.get(name)
         if transcriber is None:
             try:
