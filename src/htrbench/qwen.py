@@ -9,7 +9,7 @@ import math
 import random
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -38,7 +38,13 @@ from htrbench.samples import SamplesError, read_sample_file
 QWEN_CHECKPOINT = "Qwen/Qwen3-VL-8B-Instruct"
 MIN_PIXELS = 1_024
 MAX_PIXELS = 16_777_216
-MAX_NEW_TOKENS = 256
+# Per-level generation caps calibrated from the largest reference observed with
+# the real Qwen tokenizer over the main sample (words=6, lines=54,
+# paragraphs=401 tokens), adding a 1.25 margin and rounding lines/paragraphs up
+# to a multiple of 8; words stay short so a stray word cannot drift into a loop.
+MAX_NEW_TOKENS = {"words": 16, "lines": 72, "paragraphs": 504}
+REPETITION_PENALTY = 1.1
+NO_REPEAT_NGRAM_SIZE = 3
 SUPPORTED_LEVELS = ("words", "lines", "paragraphs")
 RESOLUTION_SCALES = {"low": 0.25, "default": 1.0, "high": 4.0}
 PROMPTS = {
@@ -110,6 +116,7 @@ class _Engine:
     mode: str
     config: dict[str, Any]
     run: Callable[[Path], str]
+    stats: dict[str, int] = field(default_factory=dict)
 
     def transcribe(self, image_path: str | Path) -> str:
         return self.run(Path(image_path))
@@ -191,8 +198,10 @@ def _resolve_config(
     resolution: str,
     max_pixels: int | None,
     checkpoint: str,
+    level: str,
 ) -> dict[str, Any]:
     prompt_id, prompt_text, prompt_sha256 = _resolve_prompt(prompt)
+    _validate_level(level)
     if max_pixels is not None:
         resolution_level = "custom"
         resolution_scale: float | None = None
@@ -217,7 +226,9 @@ def _resolve_config(
         "min_pixels": MIN_PIXELS,
         "max_pixels": MAX_PIXELS,
         "custom_max_pixels": custom_max_pixels,
-        "max_new_tokens": MAX_NEW_TOKENS,
+        "max_new_tokens": MAX_NEW_TOKENS[level],
+        "repetition_penalty": REPETITION_PENALTY,
+        "no_repeat_ngram_size": NO_REPEAT_NGRAM_SIZE,
     }
 
 
@@ -228,10 +239,15 @@ def build_engine(
     resolution: str = _DEFAULT_RESOLUTION,
     max_pixels: int | None = None,
     checkpoint: str = QWEN_CHECKPOINT,
+    level: str = "lines",
 ) -> _Engine:
-    """Build the Qwen3-VL engine for the selected prompt and resolution."""
+    """Build the Qwen3-VL engine for the selected prompt, resolution and level."""
     config = _resolve_config(
-        prompt=prompt, resolution=resolution, max_pixels=max_pixels, checkpoint=checkpoint
+        prompt=prompt,
+        resolution=resolution,
+        max_pixels=max_pixels,
+        checkpoint=checkpoint,
+        level=level,
     )
 
     try:
@@ -259,10 +275,15 @@ def build_engine(
     if callable(eval_fn):
         eval_fn()
 
+    stats: dict[str, int] = {"limit_reached": 0}
+
     return _Engine(
         mode="vlm",
         config=config,
-        run=lambda path: _transcribe(processor, model, torch, path, config, effective_device),
+        run=lambda path: _transcribe(
+            processor, model, torch, path, config, effective_device, stats
+        ),
+        stats=stats,
     )
 
 
@@ -292,7 +313,11 @@ def run_benchmark(
         raise BenchmarkError("samples must be at least 1")
 
     engine_config = _resolve_config(
-        prompt=prompt, resolution=resolution, max_pixels=max_pixels, checkpoint=checkpoint
+        prompt=prompt,
+        resolution=resolution,
+        max_pixels=max_pixels,
+        checkpoint=checkpoint,
+        level=level,
     )
 
     index = Path(index_path)
@@ -322,6 +347,7 @@ def run_benchmark(
 
     if transcriber is not None:
         engine: _Transcriber = transcriber
+        limit_stats: dict[str, int] | None = None
     else:
         built_engine = build_engine(
             device,
@@ -329,8 +355,10 @@ def run_benchmark(
             resolution=resolution,
             max_pixels=max_pixels,
             checkpoint=checkpoint,
+            level=level,
         )
         engine = built_engine
+        limit_stats = built_engine.stats
 
     rows: list[dict[str, Any]] = []
     latencies: list[float] = []
@@ -456,7 +484,13 @@ def run_benchmark(
             "max_pixels": engine_config["max_pixels"],
             "effective_pixels": _effective_pixels(effective_targets),
         },
-        "generation": {"max_new_tokens": engine_config["max_new_tokens"]},
+        "generation": {
+            "caps": dict(MAX_NEW_TOKENS),
+            "max_new_tokens": engine_config["max_new_tokens"],
+            "limit_reached": limit_stats.get("limit_reached", 0) if limit_stats else 0,
+            "repetition_penalty": engine_config["repetition_penalty"],
+            "no_repeat_ngram_size": engine_config["no_repeat_ngram_size"],
+        },
     }
 
     output.mkdir(parents=True, exist_ok=True)
@@ -576,6 +610,13 @@ def _trim_generated(generated: Any, prompt_ids: Any) -> Any:
         return generated
 
 
+def _generated_length(generated: Any) -> int | None:
+    try:
+        return int(generated.shape[-1])
+    except (AttributeError, IndexError, TypeError, ValueError):
+        return None
+
+
 def _transcribe(
     processor: Any,
     model: Any,
@@ -583,6 +624,7 @@ def _transcribe(
     path: Path,
     config: dict[str, Any],
     device: str,
+    stats: dict[str, int] | None = None,
 ) -> str:
     image = preprocess_image(
         _read_image(path),
@@ -603,8 +645,20 @@ def _transcribe(
     inputs = {key: _move_to(value, device) for key, value in raw_inputs.items()}
     inputs.pop("token_type_ids", None)
     with torch.inference_mode():
-        generated = model.generate(**inputs, max_new_tokens=config["max_new_tokens"])
+        generated = model.generate(
+            **inputs,
+            max_new_tokens=config["max_new_tokens"],
+            repetition_penalty=config["repetition_penalty"],
+            no_repeat_ngram_size=config["no_repeat_ngram_size"],
+        )
     trimmed = _trim_generated(generated, inputs.get("input_ids"))
+    generated_length = _generated_length(trimmed)
+    if (
+        stats is not None
+        and generated_length is not None
+        and generated_length >= config["max_new_tokens"]
+    ):
+        stats["limit_reached"] = stats.get("limit_reached", 0) + 1
     decoded = processor.batch_decode(trimmed, skip_special_tokens=True)
     text = decoded[0] if decoded else ""
     return str(text).strip()
