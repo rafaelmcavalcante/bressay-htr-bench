@@ -113,6 +113,11 @@ def _build_parser() -> argparse.ArgumentParser:
         required=True,
         help="Directory where the sets and manifest are written.",
     )
+    sample_parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Print a single JSON object instead of a text line.",
+    )
     sample_parser.set_defaults(func=_data_sample)
 
     metrics_parser = subparsers.add_parser(
@@ -551,10 +556,22 @@ def _data_sample(args: argparse.Namespace) -> int:
     except (DatasetError, SamplingError) as exc:
         print(f"htrbench data sample: {exc}", file=sys.stderr)
         return 1
-    print(
-        f"htrbench data sample: {result.main} main, {result.ablation} ablation, "
-        f"{result.pages} pages at {args.output}"
-    )
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "main": result.main,
+                    "ablation": result.ablation,
+                    "pages": result.pages,
+                    "output": str(args.output),
+                }
+            )
+        )
+    else:
+        print(
+            f"htrbench data sample: {result.main} main, {result.ablation} ablation, "
+            f"{result.pages} pages at {args.output}"
+        )
     return 0
 
 
