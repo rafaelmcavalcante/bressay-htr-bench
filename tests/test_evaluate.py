@@ -833,6 +833,144 @@ class TestCoveragePerDevice:
 
 
 # ---------------------------------------------------------------------------
+# 2c. Empty strata must degrade gracefully, never crash the aggregate
+# ---------------------------------------------------------------------------
+
+
+class TestEmptyStrata:
+    def _rewrite_samples(self, tmp_path: Path, entries: list[dict]) -> Path:
+        path = tmp_path / "main-samples.jsonl"
+        path.write_text("\n".join(json.dumps(entry) for entry in entries) + "\n", encoding="utf-8")
+        return path
+
+    def _rewrite_level_runs(
+        self, run_paths: dict[str, Path], model: str, level: str, entries: list[dict]
+    ) -> None:
+        device = "cpu" if model == "paddleocr" else "gpu"
+        write_run_dir(
+            device_run_dir(run_paths, model, level, device),
+            model,
+            level,
+            entries,
+            device=device if model == "paddleocr" else None,
+            hardware_kind=device,
+        )
+
+    def _device_of(self, model: str) -> str:
+        return "cpu" if model == "paddleocr" else "gpu"
+
+    def test_level_with_only_empty_references_yields_empty_strata(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, entries, run_paths = build_full_fixture(tmp_path)
+        for entry in entries:
+            if entry["level"] == "words":
+                entry["text"] = ""
+        samples_path = self._rewrite_samples(tmp_path, entries)
+        words = [entry for entry in entries if entry["level"] == "words"]
+        for model in MODEL_ORDER:
+            self._rewrite_level_runs(run_paths, model, "words", words)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        for model in MODEL_ORDER:
+            device = self._device_of(model)
+            block = manifest["models"][model]["levels"]["words"]["devices"][device]
+            assert block["discarded"] == SAMPLE_COUNTS["words"], (
+                f"{model}/words: every run row has an empty reference and must be discarded"
+            )
+            for stratum in STRATA_ORDER:
+                stratum_block = block["strata"][stratum]
+                assert stratum_block["samples"] == 0
+                assert stratum_block["metrics"] is None, (
+                    f"{model}/words/{stratum}: an empty stratum must report metrics=None "
+                    "instead of crashing the bootstrap"
+                )
+        assert manifest["discarded"]["empty_reference"] == {
+            "total": SAMPLE_COUNTS["words"] + 1,
+            "by_level": {"words": SAMPLE_COUNTS["words"], "lines": 1, "paragraphs": 0},
+        }, "the discarded report must keep coming from the (rewritten) sample file"
+
+        _, rows = read_summary(result.summary)
+        by_key = {(row[0], row[1], row[3], row[4]): row for row in rows}
+        for model in MODEL_ORDER:
+            device = self._device_of(model)
+            for stratum in STRATA_ORDER:
+                row = by_key[(model, "words", device, stratum)]
+                assert row[SUMMARY_COLUMNS.index("samples")] == "0"
+                assert row[SUMMARY_COLUMNS.index("discarded")] == str(SAMPLE_COUNTS["words"])
+                for metric in METRIC_KEYS:
+                    col = SUMMARY_COLUMNS.index(metric)
+                    assert all(cell == "N/A" for cell in row[col : col + 3]), (
+                        f"{model}/words/{stratum}: every metric cell of an empty stratum "
+                        f"must be N/A, got {row[col : col + 3]!r}"
+                    )
+
+    def test_level_with_only_illegible_references_leaves_no_illegible_empty(
+        self, tmp_path: Path
+    ) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, entries, run_paths = build_full_fixture(tmp_path)
+        for entry in entries:
+            if entry["level"] == "paragraphs":
+                entry["text"] = f"texto de referência {entry['sample_id']} @@?@@"
+        samples_path = self._rewrite_samples(tmp_path, entries)
+        paragraphs = [entry for entry in entries if entry["level"] == "paragraphs"]
+        for model in MODEL_ORDER:
+            self._rewrite_level_runs(run_paths, model, "paragraphs", paragraphs)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        for model in MODEL_ORDER:
+            device = self._device_of(model)
+            block = manifest["models"][model]["levels"]["paragraphs"]["devices"][device]
+            assert block["discarded"] == 0, (
+                f"{model}/paragraphs: @@?@@-marked references are evaluable, not discarded"
+            )
+            all_block = block["strata"]["all"]
+            assert all_block["samples"] == SAMPLE_COUNTS["paragraphs"]
+            assert is_number(all_block["metrics"]["em"]["estimate"]), (
+                f"{model}/paragraphs/all: the non-empty stratum must keep numeric metrics"
+            )
+            empty = block["strata"]["no_illegible"]
+            assert empty["samples"] == 0
+            assert empty["metrics"] is None
+            assert empty.get("raw") is None, (
+                f"{model}/paragraphs/no_illegible: an empty stratum must not carry a raw "
+                "sensitivity block"
+            )
+        assert manifest["discarded"]["empty_reference"] == EXPECTED_DISCARDED, (
+            "no sample became empty, so the discarded report must stay unchanged"
+        )
+
+        _, rows = read_summary(result.summary)
+        by_key = {(row[0], row[1], row[3], row[4]): row for row in rows}
+        for model in MODEL_ORDER:
+            device = self._device_of(model)
+            row_all = by_key[(model, "paragraphs", device, "all")]
+            assert is_number(float(row_all[SUMMARY_COLUMNS.index("em")]))
+            row_empty = by_key[(model, "paragraphs", device, "no_illegible")]
+            assert row_empty[SUMMARY_COLUMNS.index("samples")] == "0"
+            for metric in METRIC_KEYS:
+                col = SUMMARY_COLUMNS.index(metric)
+                assert all(cell == "N/A" for cell in row_empty[col : col + 3]), (
+                    f"{model}/paragraphs/no_illegible: every metric cell of the empty "
+                    f"stratum must be N/A, got {row_empty[col : col + 3]!r}"
+                )
+
+
+# ---------------------------------------------------------------------------
 # 3. Paired comparisons
 # ---------------------------------------------------------------------------
 
