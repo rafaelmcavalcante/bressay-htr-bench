@@ -19,10 +19,12 @@ from htrbench.metrics import MetricsError, run_metrics
 from htrbench.paddle import (
     ALLOWED_ENGINES,
     DEFAULT_ENGINE,
+    DEFAULT_INPUT_SHAPE,
     BenchmarkError,
     BenchmarkResult,
     run_benchmark,
 )
+from htrbench.paddle_long_lines import DEFAULT_WIDTHS, LongLineError, run_long_lines
 from htrbench.paddle_parity import ParityError, run_parity
 from htrbench.preprocess import VARIANTS, PreprocessError, run_preprocess, run_report
 from htrbench.sampling import SamplingError, sample
@@ -257,6 +259,14 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     benchmark_parser.add_argument(
+        "--input-shape",
+        type=int,
+        nargs=3,
+        metavar=("C", "H", "W"),
+        default=None,
+        help=("Recognizer input shape as C H W (paddleocr only; default: 3 48 320)."),
+    )
+    benchmark_parser.add_argument(
         "--cost-config",
         type=Path,
         default=Path("configs/custo.yaml"),
@@ -374,6 +384,46 @@ def _build_parser() -> argparse.ArgumentParser:
         "--checkpoint", default=_PADDLE_CHECKPOINT, help="Recognizer checkpoint override."
     )
     parity_parser.set_defaults(func=_paddle_parity)
+
+    long_lines_parser = subparsers.add_parser(
+        "paddle-long-lines",
+        help="Diagnose the PaddleOCR long-line collapse across recognizer widths.",
+    )
+    long_lines_parser.add_argument("--index", type=Path, required=True, help="JSONL index path.")
+    long_lines_parser.add_argument(
+        "--root", type=Path, required=True, help="Dataset root directory."
+    )
+    long_lines_parser.add_argument(
+        "--output", type=Path, required=True, help="Directory where the reports are written."
+    )
+    long_lines_parser.add_argument(
+        "--widths",
+        nargs="+",
+        default=list(DEFAULT_WIDTHS),
+        help="Recognizer widths to compare (default: 320 640 1280 dynamic).",
+    )
+    long_lines_parser.add_argument(
+        "--samples", type=int, default=50, help="Number of long lines to sample (default: 50)."
+    )
+    long_lines_parser.add_argument(
+        "--min-chars",
+        type=int,
+        default=120,
+        help="Minimum reference length of a long line (default: 120).",
+    )
+    long_lines_parser.add_argument(
+        "--seed", type=int, default=42, help="Sampling seed (default: 42)."
+    )
+    long_lines_parser.add_argument(
+        "--device",
+        choices=("auto", "cpu", "gpu"),
+        default="auto",
+        help="Device for the recognizers; auto prefers a usable NVIDIA GPU (default: auto).",
+    )
+    long_lines_parser.add_argument(
+        "--checkpoint", default=_PADDLE_CHECKPOINT, help="Recognizer checkpoint override."
+    )
+    long_lines_parser.set_defaults(func=_paddle_long_lines)
 
     evaluate_parser = subparsers.add_parser(
         "evaluate", help="Aggregate the four zero-shot model result sets."
@@ -612,6 +662,12 @@ def _benchmark(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+    if args.input_shape is not None and args.model != "paddleocr":
+        print(
+            "htrbench benchmark: --input-shape is only valid with --model paddleocr",
+            file=sys.stderr,
+        )
+        return 1
     if args.model == "qwen":
         if (
             args.pipeline
@@ -713,6 +769,9 @@ def _benchmark(args: argparse.Namespace) -> int:
                 paragraphs_per_page=args.paragraphs_per_page,
                 samples_file=args.sample_file,
                 engine=args.engine or DEFAULT_ENGINE,
+                input_shape=(
+                    tuple(args.input_shape) if args.input_shape is not None else DEFAULT_INPUT_SHAPE
+                ),
             )
         except BenchmarkError as exc:
             print(f"htrbench benchmark: {exc}", file=sys.stderr)
@@ -769,6 +828,29 @@ def _paddle_parity(args: argparse.Namespace) -> int:
         f"report at {result.output / 'parity.json'}"
     )
     return 0 if result.matched == result.total else 1
+
+
+def _paddle_long_lines(args: argparse.Namespace) -> int:
+    try:
+        result = run_long_lines(
+            args.index,
+            args.root,
+            args.output,
+            widths=tuple(args.widths),
+            samples=args.samples,
+            min_chars=args.min_chars,
+            seed=args.seed,
+            device=args.device,
+            checkpoint=args.checkpoint,
+        )
+    except LongLineError as exc:
+        print(f"htrbench paddle-long-lines: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"htrbench paddle-long-lines: {result.samples} long lines across "
+        f"{len(result.widths)} widths, report at {result.report}"
+    )
+    return 0
 
 
 def _evaluate(args: argparse.Namespace) -> int:

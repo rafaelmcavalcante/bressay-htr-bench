@@ -12,6 +12,8 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Protocol
 
+import cv2
+import numpy as np
 import pyarrow as pa  # type: ignore[import-untyped]
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
@@ -56,6 +58,7 @@ _DEFAULT_SAMPLES = 20
 _DEFAULT_SEED = 42
 ALLOWED_ENGINES = ("transformers", "paddle")
 DEFAULT_ENGINE = "transformers"
+DEFAULT_INPUT_SHAPE = (3, 48, 320)
 
 _COLUMN_TYPES: dict[str, pa.DataType] = {
     "sample_id": pa.string(),
@@ -131,6 +134,7 @@ def build_engine(
     device: str,
     det_checkpoint: str | None = None,
     engine: str = DEFAULT_ENGINE,
+    input_shape: tuple[int, int, int] = DEFAULT_INPUT_SHAPE,
 ) -> _Engine:
     """Build a recognizer-only engine or a full page-level pipeline.
 
@@ -165,7 +169,15 @@ def build_engine(
         device=device,
         enable_mkldnn=False,
         engine=engine,
+        input_shape=input_shape,
     )
+    if engine == "transformers":
+        return _Engine(
+            mode="rec",
+            run=lambda path: _recognition_text(
+                recognizer, _resize_to_input_shape(path, input_shape)
+            ),
+        )
     return _Engine(mode="rec", run=lambda path: _recognition_text(recognizer, path))
 
 
@@ -188,6 +200,7 @@ def run_benchmark(
     paragraphs_per_page: float | None = None,
     samples_file: str | Path | None = None,
     engine: str = DEFAULT_ENGINE,
+    input_shape: tuple[int, int, int] = DEFAULT_INPUT_SHAPE,
 ) -> BenchmarkResult:
     """Run predictions over sampled images and write the parquet and manifest."""
     _validate_combination(level, pipeline)
@@ -224,6 +237,7 @@ def run_benchmark(
             device=device,
             det_checkpoint=det_checkpoint,
             engine=engine,
+            input_shape=input_shape,
         )
     )
     mode = "pipeline" if pipeline else "rec"
@@ -323,6 +337,7 @@ def run_benchmark(
         "split": split,
         "seed": seed,
         "samples": len(selected),
+        "input_shape": list(input_shape),
         "metrics_rule": "paragraph_dehyphenation" if level == "paragraphs" else "plain",
     }
     if level == "paragraphs":
@@ -337,6 +352,7 @@ def run_benchmark(
         "mode": mode,
         "device": device,
         "engine": engine,
+        "input_shape": list(input_shape),
         "paddleocr_version": paddleocr_version(),
         "commit": current_commit(),
         "config": run_config,
@@ -501,8 +517,32 @@ def _require_gpu_memory_used() -> int:
         raise BenchmarkError(str(exc)) from exc
 
 
-def _recognition_text(recognizer: Any, path: Path) -> str:
-    for result in recognizer.predict(input=str(path)) or []:
+def _resize_to_input_shape(image_path: Path, input_shape: tuple[int, int, int]) -> np.ndarray:
+    """Read a crop and fit it into ``(W, H)`` like Paddle's ``RecResizeImg``.
+
+    The paddleocr ``transformers`` recognizer loads the HF image processor and
+    ignores the ``input_shape`` constructor kwarg, so the fixed width used by
+    Paddle's own ``RecResizeImg`` has to be applied to the crop here. The crop
+    is resized to the target height and to at most the target width, then
+    padded on the right so a wide line is never stretched beyond its width.
+    """
+    image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
+    if image is None:
+        raise BenchmarkError(f"cannot read image: '{image_path}'")
+    _channels, height, width = input_shape
+    source_height, source_width = image.shape[:2]
+    resized_width = min(width, max(1, round(height * source_width / source_height)))
+    resized = cv2.resize(image, (resized_width, height))
+    if resized_width == width:
+        return resized
+    return cv2.copyMakeBorder(
+        resized, 0, 0, 0, width - resized_width, cv2.BORDER_CONSTANT, value=(0, 0, 0)
+    )
+
+
+def _recognition_text(recognizer: Any, source: Path | np.ndarray) -> str:
+    payload: Any = str(source) if isinstance(source, Path) else source
+    for result in recognizer.predict(input=payload) or []:
         text = _lookup(result, "rec_text")
         if text is not None:
             return str(text)
@@ -555,6 +595,7 @@ def _payload(result: Any) -> Any:
 __all__ = [
     "ALLOWED_ENGINES",
     "DEFAULT_ENGINE",
+    "DEFAULT_INPUT_SHAPE",
     "PREDICTION_COLUMNS",
     "BenchmarkError",
     "BenchmarkResult",

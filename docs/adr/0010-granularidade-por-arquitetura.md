@@ -66,8 +66,9 @@ fica registrada como sensibilidade, ao lado da versão normalizada.
   manifest registra `device` (o valor pedido), `engine` e
   `paddleocr_version`, além das chaves anteriores.
 - O engine `transformers` exige o ambiente isolado do Paddle (ADR 0014), com
-  `transformers==5.8.0` (piso do engine PP-OCRv6): o `paddlex` da linha 3.5
-  fixa `numpy<2.4` e `opencv-contrib-python`, que conflitam com o
+  `transformers==5.27.0` e `torchvision==0.29.2` (o piso 5.8.0 não carrega o
+  PP-OCRv6): o `paddlex` da linha 3.8 fixa `numpy<2.4` e
+  `opencv-contrib-python`, que conflitam com o
   `numpy>=2.4.6` e o `opencv-python-headless` do ambiente principal. CPU e GPU
   compartilham os requirements comuns; o wheel do Paddle é selecionado pelo
   script de setup.
@@ -79,3 +80,24 @@ fica registrada como sensibilidade, ao lado da versão normalizada.
 - Se a paridade não for exata, a diferença entra no protocolo e os números v1
   do Paddle deixam de ser comparáveis; a troca de engine não pode ser
   apresentada como continuidade silenciosa.
+
+## Emenda (2026-12-08) — limite de linha longa do recognizer do Paddle
+
+- O diagnóstico #48 comparou `input_shape` 320, 640, 1280 e largura dinâmica em
+  50 linhas longas do split `test` (≥ 120 caracteres, seed 42), com o engine
+  `transformers` e o mesmo pré-processamento do recognizer. Relatório em
+  [`diagnostico-linha-longa.md`](../diagnostico-linha-longa.md).
+- Resultado: 320 e 640 mantêm CER mediana 1,0 e razão predição/referência 0,0;
+  1280 chega a CER mediana 0,965 e razão 0,038; a largura dinâmica fica em
+  0,991/0,016. Nem a maior largura recupera a linha longa.
+- A decisão é **não adotar a largura maior** no protocolo. O padrão continua
+  `input_shape = [3, 48, 320]`, alinhado a `configs/treino/paddle_rec.yaml`. O
+  manifest do `benchmark` passa a registrar o `input_shape` usado, e um teste
+  falha se a receita de treino divergir do padrão de inferência.
+- Linhas com 120 caracteres ou mais são uma **limitação conhecida** do
+  recognizer zero-shot. A tabela do artigo precisa declarar isso na legenda e
+  não pode usar esse bucket para sustentar afirmação de acurácia; os números
+  agregados excluem a faixa.
+- A largura deve ser revista no fine-tuning (#13/#39), com checkpoint treinado
+  na largura nova, e confirmada antes de #40. O pipeline de parágrafo não
+  herda a limitação porque segmenta a página em linhas curtas.

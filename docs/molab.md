@@ -129,7 +129,11 @@ fixa `numpy<2.4` e `opencv-contrib-python`, que conflitam com o
 `numpy>=2.4.6`/`opencv-python-headless` do ambiente principal. Por isso o setup
 do molab roda `scripts/setup_paddle_env.sh` sem passo manual e cria
 `.venv-paddle` a partir de `envs/paddle/requirements.txt`, com
-`transformers==5.8.0` (piso do engine PP-OCRv6).
+`paddleocr==3.8.0`, `paddlex==3.8.0`, `transformers==5.27.0` e
+`torchvision==0.29.2`. O `paddlex` 3.8 é o primeiro a registrar
+`PP-OCRv6_medium_rec`; o `transformers` 5.27 é a primeira versão verificada com
+a arquitetura `pp_ocrv6_small_rec`, e o `torchvision` é exigido pelo processor
+do Hugging Face.
 
 CPU e GPU compartilham os requirements comuns; o script escolhe o wheel do
 Paddle em uma chamada `uv pip install --index-url ...` separada. `CPU` usa
