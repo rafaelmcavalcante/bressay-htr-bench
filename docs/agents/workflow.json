@@ -23,6 +23,15 @@
     "check": "make check"
   },
   "paths": {
-    "tests": ["tests/**"]
+    "tests": ["tests/**"],
+    "core": [
+      "src/htrbench/evaluate.py",
+      "src/htrbench/metrics.py",
+      "src/htrbench/preprocess.py",
+      "src/htrbench/sampling.py",
+      "src/htrbench/dataset.py",
+      "src/htrbench/provenance.py",
+      "src/htrbench/config.py"
+    ]
   }
 }
