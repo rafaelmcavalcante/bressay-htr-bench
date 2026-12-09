@@ -1,0 +1,2560 @@
+{
+  "buckets": {
+    "120-139": {
+      "max": 139,
+      "min": 120
+    },
+    "140-159": {
+      "max": 159,
+      "min": 140
+    },
+    "160+": {
+      "max": null,
+      "min": 160
+    }
+  },
+  "checkpoint": "PP-OCRv6_medium_rec",
+  "command": "paddle-long-lines",
+  "commit": "90cc3082b4b9548b2d0eec9ff11f7fe16ea3d2d1",
+  "device": "cpu",
+  "engine": "transformers",
+  "min_chars": 120,
+  "results": {
+    "1280": {
+      "buckets": {
+        "120-139": {
+          "cer_mean": 0.908087510462059,
+          "cer_median": 0.976,
+          "count": 41,
+          "prediction_ratio_mean": 0.09592857003842722,
+          "prediction_ratio_median": 0.03125
+        },
+        "140-159": {
+          "cer_mean": 0.7376145971422975,
+          "cer_median": 0.8597486413043478,
+          "count": 8,
+          "prediction_ratio_mean": 0.21466168192810373,
+          "prediction_ratio_median": 0.13314715881495873
+        },
+        "160+": {
+          "cer_mean": 0.9530201342281879,
+          "cer_median": 0.9530201342281879,
+          "count": 1,
+          "prediction_ratio_mean": 0.04046242774566474,
+          "prediction_ratio_median": 0.04046242774566474
+        }
+      },
+      "cer_mean": 0.8817104968062197,
+      "cer_median": 0.9652173913043478,
+      "count": 50,
+      "entries": [
+        {
+          "cer": 0.9928571428571429,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "[V",
+          "prediction_ratio": 0.014285714285714285,
+          "reference": "t\u00e1vel pela sua inerente natureza estimulante. Tal cen\u00e1rio refor\u00e7a a ideia da te\u00f3rica Vera Maria Candau, que afirma que o sistema educacional",
+          "sample_id": "7558-014-03-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "tas vezes, pessoas com transtornos, como a depress\u00e3o, a s\u00edndrome do p\u00e2nico e a bipolaridade, eram marginalizadas e discriminadas, sen-",
+          "sample_id": "0956-041-03-06"
+        },
+        {
+          "cer": 0.9916666666666667,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": " (",
+          "prediction_ratio": 0.016666666666666666,
+          "reference": "adultos e idosos desmerecem a fun\u00e7\u00e3o de psic\u00f3logos e ignoram (ou at\u00e9 criticam) sintomas das enfermidades em quest\u00e3o. Por",
+          "sample_id": "0689-080-03-07"
+        },
+        {
+          "cer": 0.45454545454545453,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "fcicio, ma vez que, no rasl pos-moler,a sass da sute mantal auna ta",
+          "prediction_ratio": 0.46853146853146854,
+          "reference": "ficticio, uma vez que, no Brasil p\u00f3s-moderno, a discuss\u00e3o da sa\u00fade mental ainda \u00e9 ##insuficiente, tendo em vista## --considerada tabu, apesar--",
+          "sample_id": "7802-034-01-04"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "so a esse meio. Diante disso, \u00e9 v\u00e1lida a utiliza\u00e7\u00e3o do conceito de individualidade, proposto pelo soci\u00f3logo Zygmunt Bauman: segundo",
+          "sample_id": "2971-014-02-02"
+        },
+        {
+          "cer": 0.9572649572649573,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "d ddi",
+          "prediction_ratio": 0.03875968992248062,
+          "reference": "Na Antiguidade Cl\u00e1ssica, o fil\u00f3sofo grego Plat\u00e3o acreditava que a sa\u00fade do corpo encontrava-se ##diretamente## --xxx-- relaciona-",
+          "sample_id": "2493-036-01-01"
+        },
+        {
+          "cer": 0.991869918699187,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": ",",
+          "prediction_ratio": 0.008130081300813009,
+          "reference": "valorizando apenas o conte\u00fado te\u00f3rico. Dessa maneira, s\u00e3o necess\u00e1rias medidas no setor educacional para mudar esse cen\u00e1rio.",
+          "sample_id": "1494-039-03-08"
+        },
+        {
+          "cer": 0.7377049180327869,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "RELI-EDRETENTEFALTDEEIMENTODEEAJE",
+          "prediction_ratio": 0.27049180327868855,
+          "reference": "relaciona-se diretamente \u00e0 falta de conhecimento acerca de sa\u00fade mental desde o in\u00edcio da humanidade - na Idade M\u00e9dia, por",
+          "sample_id": "0961-046-02-04"
+        },
+        {
+          "cer": 0.3867924528301887,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "que ostimulem a socidade a guentornegulente  Assim, conme pronnciad po",
+          "prediction_ratio": 0.5737704918032787,
+          "reference": "que estimulem a sociedade a frequentar regularmente ##seus espa\u00e7os## --o cinema--. Assim, conforme pronunciado por J\u00f4 Soa-",
+          "sample_id": "7607-063-04-06"
+        },
+        {
+          "cer": 0.9919354838709677,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": " E",
+          "prediction_ratio": 0.016129032258064516,
+          "reference": "da sociedade com o equil\u00edbrio psicol\u00f3gico. Esses acontecimentos, al\u00e9m de beneficiarem a desconstru\u00e7\u00e3o de estigma presente na",
+          "sample_id": "0956-041-02-09"
+        },
+        {
+          "cer": 0.6991869918699187,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "OSUPERFOLSPENTEUTA,HAUMENFOEEGRAEIAEARREU",
+          "prediction_ratio": 0.3333333333333333,
+          "reference": "dos como sup\u00e9rfolos perante outros. Assim, h\u00e1 uma fentrifica\u00e7\u00e3o dos cinemas, termo geogr\u00e1fico para nomear o processo de mu-",
+          "sample_id": "7572-028-02-05"
+        },
+        {
+          "cer": 0.95,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": ",,i,dd",
+          "prediction_ratio": 0.05,
+          "reference": "dade \u00e0 popula\u00e7\u00e3o. Ademais, as institui\u00e7\u00f5es de ensino, aliadas \u00e0s fam\u00edlias, devem destacar a import\u00e2ncia do acesso ao ci-",
+          "sample_id": "7130-071-04-05"
+        },
+        {
+          "cer": 0.9769230769230769,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "dE,",
+          "prediction_ratio": 0.023076923076923078,
+          "reference": "gem biof\u00edsica para a contempla\u00e7\u00e3o dos aspectos mentais e sociais que afetam a integridade humana. Embora existam, hoje, consider\u00e1-",
+          "sample_id": "0956-041-01-02"
+        },
+        {
+          "cer": 0.9666666666666667,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": " , ,d",
+          "prediction_ratio": 0.041666666666666664,
+          "reference": "mes para as diversas regi\u00f5es do pa\u00eds, mediante o investimento em infraestrutura, como energia e servi\u00e7os de banda larga,",
+          "sample_id": "7147-088-04-06"
+        },
+        {
+          "cer": 0.2235294117647059,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "g expectatiu dar pesas aque ele aea como senao o tivesse Embera o longa-me",
+          "prediction_ratio": 0.5138888888888888,
+          "reference": "##a expectativa das pessoas de que ele agisse## --que as pessoas esperava que ele agisse como se n\u00e3o-- como se n\u00e3o o tivesse. Embora o longa-me-",
+          "sample_id": "4666-229-01-03"
+        },
+        {
+          "cer": 0.9923664122137404,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": ",",
+          "prediction_ratio": 0.007633587786259542,
+          "reference": "garantida. Isso pode ser feito por meio da oferta de sess\u00f5es de alongamento, durante o expediente, organizadas pelas secretarias de",
+          "sample_id": "0689-080-04-03"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": " ",
+          "prediction_ratio": 0.008064516129032258,
+          "reference": "a deplor\u00e1vel presen\u00e7a de estigmas associados a doen\u00e7as mentais no Brasil. Urge, pois, que a sa\u00fade mental do trabalhador seja",
+          "sample_id": "0689-080-04-02"
+        },
+        {
+          "cer": 0.9918032786885246,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "d",
+          "prediction_ratio": 0.00819672131147541,
+          "reference": "social. Sabe-se que, com a transforma\u00e7\u00e3o promovida pela OMS, a qual adiciona os aspectos psicossociais ao debate acerca do",
+          "sample_id": "0956-041-02-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "cesso ao cinema, uma vez que \u00e9 not\u00f3rio a falta de projetos culturais direcionados \u00e0 popula\u00e7\u00e3o, principalmente \u00e0 parcela mar-",
+          "sample_id": "1494-039-02-06"
+        },
+        {
+          "cer": 0.9596774193548387,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "nd, s ",
+          "prediction_ratio": 0.04838709677419355,
+          "reference": "niilista de nietzsche alerta um cen\u00e1rio preocupante, visto que h\u00e1 um contraste entre as infraestruturas dos bens de servi\u00e7os",
+          "sample_id": "1727-016-02-03"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "constru\u00e7\u00e3o pessoal de cada um. Entretanto, na realidade brasileira, \u00e9 percept\u00edvel que o instrumento cinematogr\u00e1fico n\u00e3o al-",
+          "sample_id": "6400-025-01-04"
+        },
+        {
+          "cer": 0.9369369369369369,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "prtir d",
+          "prediction_ratio": 0.05263157894736842,
+          "reference": "port\u00e2ncia de discuss\u00f5es que visem a desconstruir ideias ##indevidamente## --individamente-- utilizados para caracterizar cidad\u00e3os com",
+          "sample_id": "7345-047-03-06"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "  ",
+          "prediction_ratio": 0.015625,
+          "reference": "conseguinte, \u00e9 verdade que a estagna\u00e7\u00e3o de ideias, em contraste com os \u00f4nus da tecnologia contribui para a nega\u00e7\u00e3o de um @@???@@",
+          "sample_id": "0689-080-03-08"
+        },
+        {
+          "cer": 0.9926470588235294,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "[, ",
+          "prediction_ratio": 0.022058823529411766,
+          "reference": "pouco qualificados. Sob esse prisma, ainda que o cinema seja um aspecto espec\u00edfico de um direito previsto na constitui\u00e7\u00e3o, que \u00e9 o aces-",
+          "sample_id": "7147-088-02-05"
+        },
+        {
+          "cer": 0.9779411764705882,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "[DUD",
+          "prediction_ratio": 0.029411764705882353,
+          "reference": "Depreende-se, portanto, que cabe \u00e0 ONU Brasil, em parceiras com as redes de \"streaming\", como a Netflix, a cria\u00e7\u00e3o de projetos educacio-",
+          "sample_id": "0962-047-04-01"
+        },
+        {
+          "cer": 0.9530201342281879,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "dnDe ta",
+          "prediction_ratio": 0.04046242774566474,
+          "reference": "\u00e7\u00e3o de habitantes por sala de cinema. Dessa maneira, nota-se, ##com essa in\u00e9rcia estatal,## --que-- a diminui\u00e7\u00e3o da oferta de lazer, o que impacta a sa\u00fade ##mental## --men--",
+          "sample_id": "7593-049-02-09"
+        },
+        {
+          "cer": 0.9861111111111112,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "[EP",
+          "prediction_ratio": 0.020833333333333332,
+          "reference": "nais. Logo, \u00e9 necess\u00e1rio que a Secretaria Especial de Cultura do Minist\u00e9rio da Cidadania torne tais obras mais alcan\u00e7\u00e1veis ao corpo social. Para",
+          "sample_id": "7558-014-04-02"
+        },
+        {
+          "cer": 0.5,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "cinemas) com e bd elte it luatiidade aa a l en  catays medeatimate",
+          "prediction_ratio": 0.5454545454545454,
+          "reference": "cinemas, com o ##intuito## --(objetivo)-- de obter alta lucratividade, passou a exibir em seus cartazes predominantemente",
+          "sample_id": "7578-034-03-03"
+        },
+        {
+          "cer": 0.4368932038834951,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "usa meta, rele a aa pa re alcansan e que earam dde e e e m\u00f1 desesar se a",
+          "prediction_ratio": 0.5714285714285714,
+          "reference": "essa meta, ##comprimindo## --e se compramos-- nele a culpa por n\u00e3o alcan\u00e7ar o que esperam dele e por ele n\u00e3o desejar ser aqui-",
+          "sample_id": "4560-123-04-08"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "ginalizada, a qual recebe uma renda per capita insuficiente para premuerense enriquecimento cultural. Dessa forma, projetos",
+          "sample_id": "1494-039-02-07"
+        },
+        {
+          "cer": 0.9338842975206612,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": " dica, dd",
+          "prediction_ratio": 0.0743801652892562,
+          "reference": "bui\u00e7\u00e3o estatal desses rem\u00e9dios s\u00e3o causa para isso. Por fim, deve-se prezar pela sa\u00fade de todos, isto \u00e9, coletivo a este.",
+          "sample_id": "4981-037-05-03"
+        },
+        {
+          "cer": 0.9925925925925926,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "d",
+          "prediction_ratio": 0.007407407407407408,
+          "reference": "de representa\u00e7\u00e3o da realidade. Paralelamente, \u00e9 imprescind\u00edvel que o Poder P\u00fablico incentive a expans\u00e3o das empresas exibidoras de fil-",
+          "sample_id": "7147-088-04-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": " ",
+          "prediction_ratio": 0.008064516129032258,
+          "reference": "te, tal individualiza\u00e7\u00e3o se faz presente \u00e0 medida que se observa a intr\u00edseca rela\u00e7\u00e3o do cinema como fonte de lucro para seus",
+          "sample_id": "2971-014-02-04"
+        },
+        {
+          "cer": 0.96875,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "ade,",
+          "prediction_ratio": 0.03125,
+          "reference": "tais. Portanto, faz-se necess\u00e1ria a a\u00e7\u00e3o do Minist\u00e9rio de sa\u00fade, respons\u00e1vel pelas determina\u00e7\u00f5es sanit\u00e1rias no pa\u00eds, conscienti-",
+          "sample_id": "0635-026-04-02"
+        },
+        {
+          "cer": 0.9304347826086956,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "[ roi i a",
+          "prediction_ratio": 0.06206896551724138,
+          "reference": "felicidade, promovido ##no contexto## --nos contextos-- profissional e escolar, e que edifica a cultura --dos-- t\u00f3xica das redes sociais. Portan-",
+          "sample_id": "7802-034-04-02"
+        },
+        {
+          "cer": 0.9637681159420289,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "[QBdda",
+          "prediction_ratio": 0.043478260869565216,
+          "reference": "Observa-se que, no Brasil, tem ocorrido uma n\u00edtida inefic\u00e1cia estatal em garantir a efetividade de direitos b\u00e1sicos presentes na Constitu-",
+          "sample_id": "0962-047-01-01"
+        },
+        {
+          "cer": 0.8130081300813008,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "ARABUDBEORASEDEEEEOO,OD",
+          "prediction_ratio": 0.18699186991869918,
+          "reference": "mizar a busca dos brasileiros por elas. Sendo assim, a democratiza\u00e7\u00e3o dos cinemas e a divers\u00e3o do povo, como tentou D. Jo\u00e3o",
+          "sample_id": "7572-028-04-06"
+        },
+        {
+          "cer": 0.9557522123893806,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "PmnIi",
+          "prediction_ratio": 0.03968253968253968,
+          "reference": "ra. Para isso, cabe ao Minist\u00e9rio da Ci\u00eancia, Tecnologia e Inova\u00e7\u00f5es estabelecer limites - por meio de um --programa-- progra-",
+          "sample_id": "4109-027-04-02"
+        },
+        {
+          "cer": 0.8583333333333333,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "TEEEASEEREEEEEAEE",
+          "prediction_ratio": 0.14166666666666666,
+          "reference": "tem\u00e1tica. Esses programas devem ser realizados em escolas, em empresas p\u00fablicas e na m\u00eddia por psiquiatras e psic\u00f3logos,",
+          "sample_id": "0961-046-04-02"
+        },
+        {
+          "cer": 0.8188976377952756,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "OMETEABRLIDARAUURONOVALAEP",
+          "prediction_ratio": 0.2047244094488189,
+          "reference": "mentos. Somente assim, o brasil caminhar\u00e1 para um futuro no qual fam\u00edlias como a de Fabiano viver\u00e3o bem em seu local de origem.",
+          "sample_id": "1267-041-04-07"
+        },
+        {
+          "cer": 0.5702479338842975,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "e , laecaces sigicatiasit prestar aio ae se as resrefasts",
+          "prediction_ratio": 0.4014084507042254,
+          "reference": "derno. Assim, haver\u00e1 chances significativas de prestar aux\u00edlio aos ##milh\u00f5es de cidad\u00e3os## --onze milh\u00f5es-- que sofrem os efeitos nefastos das",
+          "sample_id": "7802-034-04-07"
+        },
+        {
+          "cer": 0.8584070796460177,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": " e is brmde me i.",
+          "prediction_ratio": 0.1297709923664122,
+          "reference": "xadas pelo processo hist\u00f3rico brasileiro, aumentando a cicatriz - o estigma - ##associada## --associado-- \u00e0 sa\u00fade mental no Brasil.",
+          "sample_id": "4109-027-02-09"
+        },
+        {
+          "cer": 0.7164179104477612,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "Desa, de reerresee red,ea eda deo deseu",
+          "prediction_ratio": 0.2826086956521739,
+          "reference": "Dessa forma, a fim de reverter essa presente realidade, que usurpa ##os direitos## de substancial parcela da popula\u00e7\u00e3o devido \u00e0s desigual-",
+          "sample_id": "4122-040-04-01"
+        },
+        {
+          "cer": 0.976,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "[vEE ",
+          "prediction_ratio": 0.0364963503649635,
+          "reference": "r\u00e1vel melhora. Esses avan\u00e7os podem ser notados no aumento da capacita\u00e7\u00e3o de profissionais espec\u00edficos, como psic\u00f3logos e ##psi-## --xxx--",
+          "sample_id": "0956-041-02-04"
+        },
+        {
+          "cer": 0.7890625,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "emente. Detark,-e darido  ras",
+          "prediction_ratio": 0.20422535211267606,
+          "reference": "plenamente. Destarte, Faz-se mister corrigir essa disparidade ##lament\u00e1vel## --que v-- que j\u00e1 vigora h\u00e1 muito mais do que um s\u00e9culo no Brasil.",
+          "sample_id": "4122-040-01-07"
+        },
+        {
+          "cer": 0.9375,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "aifs dc",
+          "prediction_ratio": 0.058333333333333334,
+          "reference": "\u00e0 uma imagem de infelicidade, e \u00e9 \"mascarada\" nas --int-- redes sociais, haja vista a possibilidade de selecionar apenas",
+          "sample_id": "4114-032-03-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "objetivo de oferecer tratamento os indiv\u00edduos afetados, o minist\u00e9rio da Sa\u00fade deve, em fun\u00e7\u00e3o de seu papel no desenvolvimen-",
+          "sample_id": "7345-047-04-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "[",
+          "prediction_ratio": 0.0072992700729927005,
+          "reference": "a apresentar indiv\u00edduos com surtos repentinos de cegueira. A popula\u00e7\u00e3o \"saud\u00e1vel\", ent\u00e3o, decide segregar os indiv\u00edduos cegos, excluindo-",
+          "sample_id": "2971-014-01-02"
+        },
+        {
+          "cer": 0.9541284403669725,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "d,d ,",
+          "prediction_ratio": 0.03205128205128205,
+          "reference": "des, --o descaso e-- o preconceito, ##nocivo## --nocivos-- \u00e0 sa\u00fade p\u00fablica, ainda ##persiste## --possuem--; e, por isso, medidas para reverter tal concep\u00e7\u00e3o",
+          "sample_id": "0691-082-01-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "que influenciaram ##a## --xxx-- constru\u00e7\u00e3o da sociedade hodierna e a modificaram, o que ##enriquece## --xxx-- o senso cr\u00edtico e intelectual",
+          "sample_id": "7593-049-03-06"
+        }
+      ],
+      "prediction_ratio_mean": 0.11381654509492022,
+      "prediction_ratio_median": 0.03762802014372206
+    },
+    "320": {
+      "buckets": {
+        "120-139": {
+          "cer_mean": 0.9997802680729511,
+          "cer_median": 1.0,
+          "count": 41,
+          "prediction_ratio_mean": 0.0021167287079743376,
+          "prediction_ratio_median": 0.0
+        },
+        "140-159": {
+          "cer_mean": 1.0,
+          "cer_median": 1.0,
+          "count": 8,
+          "prediction_ratio_mean": 0.0,
+          "prediction_ratio_median": 0.0
+        },
+        "160+": {
+          "cer_mean": 1.0,
+          "cer_median": 1.0,
+          "count": 1,
+          "prediction_ratio_mean": 0.0,
+          "prediction_ratio_median": 0.0
+        }
+      },
+      "cer_mean": 0.9998198198198199,
+      "cer_median": 1.0,
+      "count": 50,
+      "entries": [
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "t\u00e1vel pela sua inerente natureza estimulante. Tal cen\u00e1rio refor\u00e7a a ideia da te\u00f3rica Vera Maria Candau, que afirma que o sistema educacional",
+          "sample_id": "7558-014-03-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "tas vezes, pessoas com transtornos, como a depress\u00e3o, a s\u00edndrome do p\u00e2nico e a bipolaridade, eram marginalizadas e discriminadas, sen-",
+          "sample_id": "0956-041-03-06"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "[\u7b54",
+          "prediction_ratio": 0.016666666666666666,
+          "reference": "adultos e idosos desmerecem a fun\u00e7\u00e3o de psic\u00f3logos e ignoram (ou at\u00e9 criticam) sintomas das enfermidades em quest\u00e3o. Por",
+          "sample_id": "0689-080-03-07"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "ficticio, uma vez que, no Brasil p\u00f3s-moderno, a discuss\u00e3o da sa\u00fade mental ainda \u00e9 ##insuficiente, tendo em vista## --considerada tabu, apesar--",
+          "sample_id": "7802-034-01-04"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "so a esse meio. Diante disso, \u00e9 v\u00e1lida a utiliza\u00e7\u00e3o do conceito de individualidade, proposto pelo soci\u00f3logo Zygmunt Bauman: segundo",
+          "sample_id": "2971-014-02-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "Na Antiguidade Cl\u00e1ssica, o fil\u00f3sofo grego Plat\u00e3o acreditava que a sa\u00fade do corpo encontrava-se ##diretamente## --xxx-- relaciona-",
+          "sample_id": "2493-036-01-01"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "valorizando apenas o conte\u00fado te\u00f3rico. Dessa maneira, s\u00e3o necess\u00e1rias medidas no setor educacional para mudar esse cen\u00e1rio.",
+          "sample_id": "1494-039-03-08"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "relaciona-se diretamente \u00e0 falta de conhecimento acerca de sa\u00fade mental desde o in\u00edcio da humanidade - na Idade M\u00e9dia, por",
+          "sample_id": "0961-046-02-04"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "que estimulem a sociedade a frequentar regularmente ##seus espa\u00e7os## --o cinema--. Assim, conforme pronunciado por J\u00f4 Soa-",
+          "sample_id": "7607-063-04-06"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "da sociedade com o equil\u00edbrio psicol\u00f3gico. Esses acontecimentos, al\u00e9m de beneficiarem a desconstru\u00e7\u00e3o de estigma presente na",
+          "sample_id": "0956-041-02-09"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "dos como sup\u00e9rfolos perante outros. Assim, h\u00e1 uma fentrifica\u00e7\u00e3o dos cinemas, termo geogr\u00e1fico para nomear o processo de mu-",
+          "sample_id": "7572-028-02-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "dade \u00e0 popula\u00e7\u00e3o. Ademais, as institui\u00e7\u00f5es de ensino, aliadas \u00e0s fam\u00edlias, devem destacar a import\u00e2ncia do acesso ao ci-",
+          "sample_id": "7130-071-04-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "gem biof\u00edsica para a contempla\u00e7\u00e3o dos aspectos mentais e sociais que afetam a integridade humana. Embora existam, hoje, consider\u00e1-",
+          "sample_id": "0956-041-01-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "mes para as diversas regi\u00f5es do pa\u00eds, mediante o investimento em infraestrutura, como energia e servi\u00e7os de banda larga,",
+          "sample_id": "7147-088-04-06"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "##a expectativa das pessoas de que ele agisse## --que as pessoas esperava que ele agisse como se n\u00e3o-- como se n\u00e3o o tivesse. Embora o longa-me-",
+          "sample_id": "4666-229-01-03"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "garantida. Isso pode ser feito por meio da oferta de sess\u00f5es de alongamento, durante o expediente, organizadas pelas secretarias de",
+          "sample_id": "0689-080-04-03"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "a deplor\u00e1vel presen\u00e7a de estigmas associados a doen\u00e7as mentais no Brasil. Urge, pois, que a sa\u00fade mental do trabalhador seja",
+          "sample_id": "0689-080-04-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "social. Sabe-se que, com a transforma\u00e7\u00e3o promovida pela OMS, a qual adiciona os aspectos psicossociais ao debate acerca do",
+          "sample_id": "0956-041-02-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "[",
+          "prediction_ratio": 0.008064516129032258,
+          "reference": "cesso ao cinema, uma vez que \u00e9 not\u00f3rio a falta de projetos culturais direcionados \u00e0 popula\u00e7\u00e3o, principalmente \u00e0 parcela mar-",
+          "sample_id": "1494-039-02-06"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "niilista de nietzsche alerta um cen\u00e1rio preocupante, visto que h\u00e1 um contraste entre as infraestruturas dos bens de servi\u00e7os",
+          "sample_id": "1727-016-02-03"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "constru\u00e7\u00e3o pessoal de cada um. Entretanto, na realidade brasileira, \u00e9 percept\u00edvel que o instrumento cinematogr\u00e1fico n\u00e3o al-",
+          "sample_id": "6400-025-01-04"
+        },
+        {
+          "cer": 0.990990990990991,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "t",
+          "prediction_ratio": 0.007518796992481203,
+          "reference": "port\u00e2ncia de discuss\u00f5es que visem a desconstruir ideias ##indevidamente## --individamente-- utilizados para caracterizar cidad\u00e3os com",
+          "sample_id": "7345-047-03-06"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "conseguinte, \u00e9 verdade que a estagna\u00e7\u00e3o de ideias, em contraste com os \u00f4nus da tecnologia contribui para a nega\u00e7\u00e3o de um @@???@@",
+          "sample_id": "0689-080-03-08"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "pouco qualificados. Sob esse prisma, ainda que o cinema seja um aspecto espec\u00edfico de um direito previsto na constitui\u00e7\u00e3o, que \u00e9 o aces-",
+          "sample_id": "7147-088-02-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "Depreende-se, portanto, que cabe \u00e0 ONU Brasil, em parceiras com as redes de \"streaming\", como a Netflix, a cria\u00e7\u00e3o de projetos educacio-",
+          "sample_id": "0962-047-04-01"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "\u00e7\u00e3o de habitantes por sala de cinema. Dessa maneira, nota-se, ##com essa in\u00e9rcia estatal,## --que-- a diminui\u00e7\u00e3o da oferta de lazer, o que impacta a sa\u00fade ##mental## --men--",
+          "sample_id": "7593-049-02-09"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "nais. Logo, \u00e9 necess\u00e1rio que a Secretaria Especial de Cultura do Minist\u00e9rio da Cidadania torne tais obras mais alcan\u00e7\u00e1veis ao corpo social. Para",
+          "sample_id": "7558-014-04-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": ".",
+          "prediction_ratio": 0.008264462809917356,
+          "reference": "cinemas, com o ##intuito## --(objetivo)-- de obter alta lucratividade, passou a exibir em seus cartazes predominantemente",
+          "sample_id": "7578-034-03-03"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "]",
+          "prediction_ratio": 0.007936507936507936,
+          "reference": "essa meta, ##comprimindo## --e se compramos-- nele a culpa por n\u00e3o alcan\u00e7ar o que esperam dele e por ele n\u00e3o desejar ser aqui-",
+          "sample_id": "4560-123-04-08"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "ginalizada, a qual recebe uma renda per capita insuficiente para premuerense enriquecimento cultural. Dessa forma, projetos",
+          "sample_id": "1494-039-02-07"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "[",
+          "prediction_ratio": 0.008264462809917356,
+          "reference": "bui\u00e7\u00e3o estatal desses rem\u00e9dios s\u00e3o causa para isso. Por fim, deve-se prezar pela sa\u00fade de todos, isto \u00e9, coletivo a este.",
+          "sample_id": "4981-037-05-03"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "]",
+          "prediction_ratio": 0.007407407407407408,
+          "reference": "de representa\u00e7\u00e3o da realidade. Paralelamente, \u00e9 imprescind\u00edvel que o Poder P\u00fablico incentive a expans\u00e3o das empresas exibidoras de fil-",
+          "sample_id": "7147-088-04-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "[",
+          "prediction_ratio": 0.008064516129032258,
+          "reference": "te, tal individualiza\u00e7\u00e3o se faz presente \u00e0 medida que se observa a intr\u00edseca rela\u00e7\u00e3o do cinema como fonte de lucro para seus",
+          "sample_id": "2971-014-02-04"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "tais. Portanto, faz-se necess\u00e1ria a a\u00e7\u00e3o do Minist\u00e9rio de sa\u00fade, respons\u00e1vel pelas determina\u00e7\u00f5es sanit\u00e1rias no pa\u00eds, conscienti-",
+          "sample_id": "0635-026-04-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "felicidade, promovido ##no contexto## --nos contextos-- profissional e escolar, e que edifica a cultura --dos-- t\u00f3xica das redes sociais. Portan-",
+          "sample_id": "7802-034-04-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "Observa-se que, no Brasil, tem ocorrido uma n\u00edtida inefic\u00e1cia estatal em garantir a efetividade de direitos b\u00e1sicos presentes na Constitu-",
+          "sample_id": "0962-047-01-01"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "mizar a busca dos brasileiros por elas. Sendo assim, a democratiza\u00e7\u00e3o dos cinemas e a divers\u00e3o do povo, como tentou D. Jo\u00e3o",
+          "sample_id": "7572-028-04-06"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "ra. Para isso, cabe ao Minist\u00e9rio da Ci\u00eancia, Tecnologia e Inova\u00e7\u00f5es estabelecer limites - por meio de um --programa-- progra-",
+          "sample_id": "4109-027-04-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "tem\u00e1tica. Esses programas devem ser realizados em escolas, em empresas p\u00fablicas e na m\u00eddia por psiquiatras e psic\u00f3logos,",
+          "sample_id": "0961-046-04-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "mentos. Somente assim, o brasil caminhar\u00e1 para um futuro no qual fam\u00edlias como a de Fabiano viver\u00e3o bem em seu local de origem.",
+          "sample_id": "1267-041-04-07"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "derno. Assim, haver\u00e1 chances significativas de prestar aux\u00edlio aos ##milh\u00f5es de cidad\u00e3os## --onze milh\u00f5es-- que sofrem os efeitos nefastos das",
+          "sample_id": "7802-034-04-07"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "xadas pelo processo hist\u00f3rico brasileiro, aumentando a cicatriz - o estigma - ##associada## --associado-- \u00e0 sa\u00fade mental no Brasil.",
+          "sample_id": "4109-027-02-09"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "Dessa forma, a fim de reverter essa presente realidade, que usurpa ##os direitos## de substancial parcela da popula\u00e7\u00e3o devido \u00e0s desigual-",
+          "sample_id": "4122-040-04-01"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "r\u00e1vel melhora. Esses avan\u00e7os podem ser notados no aumento da capacita\u00e7\u00e3o de profissionais espec\u00edficos, como psic\u00f3logos e ##psi-## --xxx--",
+          "sample_id": "0956-041-02-04"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "plenamente. Destarte, Faz-se mister corrigir essa disparidade ##lament\u00e1vel## --que v-- que j\u00e1 vigora h\u00e1 muito mais do que um s\u00e9culo no Brasil.",
+          "sample_id": "4122-040-01-07"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "\u00e0 uma imagem de infelicidade, e \u00e9 \"mascarada\" nas --int-- redes sociais, haja vista a possibilidade de selecionar apenas",
+          "sample_id": "4114-032-03-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "objetivo de oferecer tratamento os indiv\u00edduos afetados, o minist\u00e9rio da Sa\u00fade deve, em fun\u00e7\u00e3o de seu papel no desenvolvimen-",
+          "sample_id": "7345-047-04-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "[]",
+          "prediction_ratio": 0.014598540145985401,
+          "reference": "a apresentar indiv\u00edduos com surtos repentinos de cegueira. A popula\u00e7\u00e3o \"saud\u00e1vel\", ent\u00e3o, decide segregar os indiv\u00edduos cegos, excluindo-",
+          "sample_id": "2971-014-01-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "des, --o descaso e-- o preconceito, ##nocivo## --nocivos-- \u00e0 sa\u00fade p\u00fablica, ainda ##persiste## --possuem--; e, por isso, medidas para reverter tal concep\u00e7\u00e3o",
+          "sample_id": "0691-082-01-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            320
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "que influenciaram ##a## --xxx-- constru\u00e7\u00e3o da sociedade hodierna e a modificaram, o que ##enriquece## --xxx-- o senso cr\u00edtico e intelectual",
+          "sample_id": "7593-049-03-06"
+        }
+      ],
+      "prediction_ratio_mean": 0.0017357175405389568,
+      "prediction_ratio_median": 0.0
+    },
+    "640": {
+      "buckets": {
+        "120-139": {
+          "cer_mean": 1.0,
+          "cer_median": 1.0,
+          "count": 41,
+          "prediction_ratio_mean": 0.00273530254964433,
+          "prediction_ratio_median": 0.0
+        },
+        "140-159": {
+          "cer_mean": 0.9988636363636364,
+          "cer_median": 1.0,
+          "count": 8,
+          "prediction_ratio_mean": 0.0017361948396431154,
+          "prediction_ratio_median": 0.0
+        },
+        "160+": {
+          "cer_mean": 1.0,
+          "cer_median": 1.0,
+          "count": 1,
+          "prediction_ratio_mean": 0.005780346820809248,
+          "prediction_ratio_median": 0.005780346820809248
+        }
+      },
+      "cer_mean": 0.9998181818181818,
+      "cer_median": 1.0,
+      "count": 50,
+      "entries": [
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "t\u00e1vel pela sua inerente natureza estimulante. Tal cen\u00e1rio refor\u00e7a a ideia da te\u00f3rica Vera Maria Candau, que afirma que o sistema educacional",
+          "sample_id": "7558-014-03-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "tas vezes, pessoas com transtornos, como a depress\u00e3o, a s\u00edndrome do p\u00e2nico e a bipolaridade, eram marginalizadas e discriminadas, sen-",
+          "sample_id": "0956-041-03-06"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "adultos e idosos desmerecem a fun\u00e7\u00e3o de psic\u00f3logos e ignoram (ou at\u00e9 criticam) sintomas das enfermidades em quest\u00e3o. Por",
+          "sample_id": "0689-080-03-07"
+        },
+        {
+          "cer": 0.990909090909091,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "B",
+          "prediction_ratio": 0.006993006993006993,
+          "reference": "ficticio, uma vez que, no Brasil p\u00f3s-moderno, a discuss\u00e3o da sa\u00fade mental ainda \u00e9 ##insuficiente, tendo em vista## --considerada tabu, apesar--",
+          "sample_id": "7802-034-01-04"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "so a esse meio. Diante disso, \u00e9 v\u00e1lida a utiliza\u00e7\u00e3o do conceito de individualidade, proposto pelo soci\u00f3logo Zygmunt Bauman: segundo",
+          "sample_id": "2971-014-02-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "Na Antiguidade Cl\u00e1ssica, o fil\u00f3sofo grego Plat\u00e3o acreditava que a sa\u00fade do corpo encontrava-se ##diretamente## --xxx-- relaciona-",
+          "sample_id": "2493-036-01-01"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "[]",
+          "prediction_ratio": 0.016260162601626018,
+          "reference": "valorizando apenas o conte\u00fado te\u00f3rico. Dessa maneira, s\u00e3o necess\u00e1rias medidas no setor educacional para mudar esse cen\u00e1rio.",
+          "sample_id": "1494-039-03-08"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "relaciona-se diretamente \u00e0 falta de conhecimento acerca de sa\u00fade mental desde o in\u00edcio da humanidade - na Idade M\u00e9dia, por",
+          "sample_id": "0961-046-02-04"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "]",
+          "prediction_ratio": 0.00819672131147541,
+          "reference": "que estimulem a sociedade a frequentar regularmente ##seus espa\u00e7os## --o cinema--. Assim, conforme pronunciado por J\u00f4 Soa-",
+          "sample_id": "7607-063-04-06"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "da sociedade com o equil\u00edbrio psicol\u00f3gico. Esses acontecimentos, al\u00e9m de beneficiarem a desconstru\u00e7\u00e3o de estigma presente na",
+          "sample_id": "0956-041-02-09"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "dos como sup\u00e9rfolos perante outros. Assim, h\u00e1 uma fentrifica\u00e7\u00e3o dos cinemas, termo geogr\u00e1fico para nomear o processo de mu-",
+          "sample_id": "7572-028-02-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "dade \u00e0 popula\u00e7\u00e3o. Ademais, as institui\u00e7\u00f5es de ensino, aliadas \u00e0s fam\u00edlias, devem destacar a import\u00e2ncia do acesso ao ci-",
+          "sample_id": "7130-071-04-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "gem biof\u00edsica para a contempla\u00e7\u00e3o dos aspectos mentais e sociais que afetam a integridade humana. Embora existam, hoje, consider\u00e1-",
+          "sample_id": "0956-041-01-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "mes para as diversas regi\u00f5es do pa\u00eds, mediante o investimento em infraestrutura, como energia e servi\u00e7os de banda larga,",
+          "sample_id": "7147-088-04-06"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "##a expectativa das pessoas de que ele agisse## --que as pessoas esperava que ele agisse como se n\u00e3o-- como se n\u00e3o o tivesse. Embora o longa-me-",
+          "sample_id": "4666-229-01-03"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "garantida. Isso pode ser feito por meio da oferta de sess\u00f5es de alongamento, durante o expediente, organizadas pelas secretarias de",
+          "sample_id": "0689-080-04-03"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "a deplor\u00e1vel presen\u00e7a de estigmas associados a doen\u00e7as mentais no Brasil. Urge, pois, que a sa\u00fade mental do trabalhador seja",
+          "sample_id": "0689-080-04-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "social. Sabe-se que, com a transforma\u00e7\u00e3o promovida pela OMS, a qual adiciona os aspectos psicossociais ao debate acerca do",
+          "sample_id": "0956-041-02-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "cesso ao cinema, uma vez que \u00e9 not\u00f3rio a falta de projetos culturais direcionados \u00e0 popula\u00e7\u00e3o, principalmente \u00e0 parcela mar-",
+          "sample_id": "1494-039-02-06"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "niilista de nietzsche alerta um cen\u00e1rio preocupante, visto que h\u00e1 um contraste entre as infraestruturas dos bens de servi\u00e7os",
+          "sample_id": "1727-016-02-03"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "]",
+          "prediction_ratio": 0.008130081300813009,
+          "reference": "constru\u00e7\u00e3o pessoal de cada um. Entretanto, na realidade brasileira, \u00e9 percept\u00edvel que o instrumento cinematogr\u00e1fico n\u00e3o al-",
+          "sample_id": "6400-025-01-04"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "]",
+          "prediction_ratio": 0.007518796992481203,
+          "reference": "port\u00e2ncia de discuss\u00f5es que visem a desconstruir ideias ##indevidamente## --individamente-- utilizados para caracterizar cidad\u00e3os com",
+          "sample_id": "7345-047-03-06"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "]",
+          "prediction_ratio": 0.0078125,
+          "reference": "conseguinte, \u00e9 verdade que a estagna\u00e7\u00e3o de ideias, em contraste com os \u00f4nus da tecnologia contribui para a nega\u00e7\u00e3o de um @@???@@",
+          "sample_id": "0689-080-03-08"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "pouco qualificados. Sob esse prisma, ainda que o cinema seja um aspecto espec\u00edfico de um direito previsto na constitui\u00e7\u00e3o, que \u00e9 o aces-",
+          "sample_id": "7147-088-02-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "Depreende-se, portanto, que cabe \u00e0 ONU Brasil, em parceiras com as redes de \"streaming\", como a Netflix, a cria\u00e7\u00e3o de projetos educacio-",
+          "sample_id": "0962-047-04-01"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "]",
+          "prediction_ratio": 0.005780346820809248,
+          "reference": "\u00e7\u00e3o de habitantes por sala de cinema. Dessa maneira, nota-se, ##com essa in\u00e9rcia estatal,## --que-- a diminui\u00e7\u00e3o da oferta de lazer, o que impacta a sa\u00fade ##mental## --men--",
+          "sample_id": "7593-049-02-09"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "nais. Logo, \u00e9 necess\u00e1rio que a Secretaria Especial de Cultura do Minist\u00e9rio da Cidadania torne tais obras mais alcan\u00e7\u00e1veis ao corpo social. Para",
+          "sample_id": "7558-014-04-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "cinemas, com o ##intuito## --(objetivo)-- de obter alta lucratividade, passou a exibir em seus cartazes predominantemente",
+          "sample_id": "7578-034-03-03"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "]",
+          "prediction_ratio": 0.007936507936507936,
+          "reference": "essa meta, ##comprimindo## --e se compramos-- nele a culpa por n\u00e3o alcan\u00e7ar o que esperam dele e por ele n\u00e3o desejar ser aqui-",
+          "sample_id": "4560-123-04-08"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "]",
+          "prediction_ratio": 0.008130081300813009,
+          "reference": "ginalizada, a qual recebe uma renda per capita insuficiente para premuerense enriquecimento cultural. Dessa forma, projetos",
+          "sample_id": "1494-039-02-07"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "[]",
+          "prediction_ratio": 0.01652892561983471,
+          "reference": "bui\u00e7\u00e3o estatal desses rem\u00e9dios s\u00e3o causa para isso. Por fim, deve-se prezar pela sa\u00fade de todos, isto \u00e9, coletivo a este.",
+          "sample_id": "4981-037-05-03"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "de representa\u00e7\u00e3o da realidade. Paralelamente, \u00e9 imprescind\u00edvel que o Poder P\u00fablico incentive a expans\u00e3o das empresas exibidoras de fil-",
+          "sample_id": "7147-088-04-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "te, tal individualiza\u00e7\u00e3o se faz presente \u00e0 medida que se observa a intr\u00edseca rela\u00e7\u00e3o do cinema como fonte de lucro para seus",
+          "sample_id": "2971-014-02-04"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "tais. Portanto, faz-se necess\u00e1ria a a\u00e7\u00e3o do Minist\u00e9rio de sa\u00fade, respons\u00e1vel pelas determina\u00e7\u00f5es sanit\u00e1rias no pa\u00eds, conscienti-",
+          "sample_id": "0635-026-04-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "[",
+          "prediction_ratio": 0.006896551724137931,
+          "reference": "felicidade, promovido ##no contexto## --nos contextos-- profissional e escolar, e que edifica a cultura --dos-- t\u00f3xica das redes sociais. Portan-",
+          "sample_id": "7802-034-04-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "Observa-se que, no Brasil, tem ocorrido uma n\u00edtida inefic\u00e1cia estatal em garantir a efetividade de direitos b\u00e1sicos presentes na Constitu-",
+          "sample_id": "0962-047-01-01"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "mizar a busca dos brasileiros por elas. Sendo assim, a democratiza\u00e7\u00e3o dos cinemas e a divers\u00e3o do povo, como tentou D. Jo\u00e3o",
+          "sample_id": "7572-028-04-06"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "\u6ce2",
+          "prediction_ratio": 0.007936507936507936,
+          "reference": "ra. Para isso, cabe ao Minist\u00e9rio da Ci\u00eancia, Tecnologia e Inova\u00e7\u00f5es estabelecer limites - por meio de um --programa-- progra-",
+          "sample_id": "4109-027-04-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "tem\u00e1tica. Esses programas devem ser realizados em escolas, em empresas p\u00fablicas e na m\u00eddia por psiquiatras e psic\u00f3logos,",
+          "sample_id": "0961-046-04-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "mentos. Somente assim, o brasil caminhar\u00e1 para um futuro no qual fam\u00edlias como a de Fabiano viver\u00e3o bem em seu local de origem.",
+          "sample_id": "1267-041-04-07"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "derno. Assim, haver\u00e1 chances significativas de prestar aux\u00edlio aos ##milh\u00f5es de cidad\u00e3os## --onze milh\u00f5es-- que sofrem os efeitos nefastos das",
+          "sample_id": "7802-034-04-07"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "xadas pelo processo hist\u00f3rico brasileiro, aumentando a cicatriz - o estigma - ##associada## --associado-- \u00e0 sa\u00fade mental no Brasil.",
+          "sample_id": "4109-027-02-09"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "Dessa forma, a fim de reverter essa presente realidade, que usurpa ##os direitos## de substancial parcela da popula\u00e7\u00e3o devido \u00e0s desigual-",
+          "sample_id": "4122-040-04-01"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "]",
+          "prediction_ratio": 0.0072992700729927005,
+          "reference": "r\u00e1vel melhora. Esses avan\u00e7os podem ser notados no aumento da capacita\u00e7\u00e3o de profissionais espec\u00edficos, como psic\u00f3logos e ##psi-## --xxx--",
+          "sample_id": "0956-041-02-04"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "plenamente. Destarte, Faz-se mister corrigir essa disparidade ##lament\u00e1vel## --que v-- que j\u00e1 vigora h\u00e1 muito mais do que um s\u00e9culo no Brasil.",
+          "sample_id": "4122-040-01-07"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "]",
+          "prediction_ratio": 0.008333333333333333,
+          "reference": "\u00e0 uma imagem de infelicidade, e \u00e9 \"mascarada\" nas --int-- redes sociais, haja vista a possibilidade de selecionar apenas",
+          "sample_id": "4114-032-03-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "]",
+          "prediction_ratio": 0.008064516129032258,
+          "reference": "objetivo de oferecer tratamento os indiv\u00edduos afetados, o minist\u00e9rio da Sa\u00fade deve, em fun\u00e7\u00e3o de seu papel no desenvolvimen-",
+          "sample_id": "7345-047-04-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "a apresentar indiv\u00edduos com surtos repentinos de cegueira. A popula\u00e7\u00e3o \"saud\u00e1vel\", ent\u00e3o, decide segregar os indiv\u00edduos cegos, excluindo-",
+          "sample_id": "2971-014-01-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "des, --o descaso e-- o preconceito, ##nocivo## --nocivos-- \u00e0 sa\u00fade p\u00fablica, ainda ##persiste## --possuem--; e, por isso, medidas para reverter tal concep\u00e7\u00e3o",
+          "sample_id": "0691-082-01-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            640
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "que influenciaram ##a## --xxx-- constru\u00e7\u00e3o da sociedade hodierna e a modificaram, o que ##enriquece## --xxx-- o senso cr\u00edtico e intelectual",
+          "sample_id": "7593-049-03-06"
+        }
+      ],
+      "prediction_ratio_mean": 0.002636346201467434,
+      "prediction_ratio_median": 0.0
+    },
+    "dynamic": {
+      "buckets": {
+        "120-139": {
+          "cer_mean": 0.9571054777268054,
+          "cer_median": 0.9918032786885246,
+          "count": 41,
+          "prediction_ratio_mean": 0.04750838886167963,
+          "prediction_ratio_median": 0.016129032258064516
+        },
+        "140-159": {
+          "cer_mean": 0.9598857201245272,
+          "cer_median": 0.979539641943734,
+          "count": 8,
+          "prediction_ratio_mean": 0.03855559500062292,
+          "prediction_ratio_median": 0.02076149425287356
+        },
+        "160+": {
+          "cer_mean": 0.9932885906040269,
+          "cer_median": 0.9932885906040269,
+          "count": 1,
+          "prediction_ratio_mean": 0.005780346820809248,
+          "prediction_ratio_median": 0.005780346820809248
+        }
+      },
+      "cer_mean": 0.9582739787679855,
+      "cer_median": 0.9913288288288289,
+      "count": 50,
+      "entries": [
+        {
+          "cer": 0.9928571428571429,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "[V",
+          "prediction_ratio": 0.014285714285714285,
+          "reference": "t\u00e1vel pela sua inerente natureza estimulante. Tal cen\u00e1rio refor\u00e7a a ideia da te\u00f3rica Vera Maria Candau, que afirma que o sistema educacional",
+          "sample_id": "7558-014-03-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1216
+          ],
+          "prediction": "[",
+          "prediction_ratio": 0.007462686567164179,
+          "reference": "tas vezes, pessoas com transtornos, como a depress\u00e3o, a s\u00edndrome do p\u00e2nico e a bipolaridade, eram marginalizadas e discriminadas, sen-",
+          "sample_id": "0956-041-03-06"
+        },
+        {
+          "cer": 0.9916666666666667,
+          "input_shape": [
+            3,
+            48,
+            1120
+          ],
+          "prediction": "(",
+          "prediction_ratio": 0.008333333333333333,
+          "reference": "adultos e idosos desmerecem a fun\u00e7\u00e3o de psic\u00f3logos e ignoram (ou at\u00e9 criticam) sintomas das enfermidades em quest\u00e3o. Por",
+          "sample_id": "0689-080-03-07"
+        },
+        {
+          "cer": 0.9,
+          "input_shape": [
+            3,
+            48,
+            1024
+          ],
+          "prediction": "[o,a  , Baeae ",
+          "prediction_ratio": 0.0979020979020979,
+          "reference": "ficticio, uma vez que, no Brasil p\u00f3s-moderno, a discuss\u00e3o da sa\u00fade mental ainda \u00e9 ##insuficiente, tendo em vista## --considerada tabu, apesar--",
+          "sample_id": "7802-034-01-04"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "so a esse meio. Diante disso, \u00e9 v\u00e1lida a utiliza\u00e7\u00e3o do conceito de individualidade, proposto pelo soci\u00f3logo Zygmunt Bauman: segundo",
+          "sample_id": "2971-014-02-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1024
+          ],
+          "prediction": "[",
+          "prediction_ratio": 0.007751937984496124,
+          "reference": "Na Antiguidade Cl\u00e1ssica, o fil\u00f3sofo grego Plat\u00e3o acreditava que a sa\u00fade do corpo encontrava-se ##diretamente## --xxx-- relaciona-",
+          "sample_id": "2493-036-01-01"
+        },
+        {
+          "cer": 0.991869918699187,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": ",",
+          "prediction_ratio": 0.008130081300813009,
+          "reference": "valorizando apenas o conte\u00fado te\u00f3rico. Dessa maneira, s\u00e3o necess\u00e1rias medidas no setor educacional para mudar esse cen\u00e1rio.",
+          "sample_id": "1494-039-03-08"
+        },
+        {
+          "cer": 0.7377049180327869,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "RELI-EDRETENTEFALTDEEIMENTODEEAJE",
+          "prediction_ratio": 0.27049180327868855,
+          "reference": "relaciona-se diretamente \u00e0 falta de conhecimento acerca de sa\u00fade mental desde o in\u00edcio da humanidade - na Idade M\u00e9dia, por",
+          "sample_id": "0961-046-02-04"
+        },
+        {
+          "cer": 0.9622641509433962,
+          "input_shape": [
+            3,
+            48,
+            1056
+          ],
+          "prediction": "qecd",
+          "prediction_ratio": 0.03278688524590164,
+          "reference": "que estimulem a sociedade a frequentar regularmente ##seus espa\u00e7os## --o cinema--. Assim, conforme pronunciado por J\u00f4 Soa-",
+          "sample_id": "7607-063-04-06"
+        },
+        {
+          "cer": 0.9919354838709677,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": " E",
+          "prediction_ratio": 0.016129032258064516,
+          "reference": "da sociedade com o equil\u00edbrio psicol\u00f3gico. Esses acontecimentos, al\u00e9m de beneficiarem a desconstru\u00e7\u00e3o de estigma presente na",
+          "sample_id": "0956-041-02-09"
+        },
+        {
+          "cer": 0.6991869918699187,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "OSUPERFOLSPENTEUTA,HAUMENFOEEGRAEIAEARREU",
+          "prediction_ratio": 0.3333333333333333,
+          "reference": "dos como sup\u00e9rfolos perante outros. Assim, h\u00e1 uma fentrifica\u00e7\u00e3o dos cinemas, termo geogr\u00e1fico para nomear o processo de mu-",
+          "sample_id": "7572-028-02-05"
+        },
+        {
+          "cer": 0.9583333333333334,
+          "input_shape": [
+            3,
+            48,
+            1216
+          ],
+          "prediction": ",,,dd",
+          "prediction_ratio": 0.041666666666666664,
+          "reference": "dade \u00e0 popula\u00e7\u00e3o. Ademais, as institui\u00e7\u00f5es de ensino, aliadas \u00e0s fam\u00edlias, devem destacar a import\u00e2ncia do acesso ao ci-",
+          "sample_id": "7130-071-04-05"
+        },
+        {
+          "cer": 0.9769230769230769,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "dE,",
+          "prediction_ratio": 0.023076923076923078,
+          "reference": "gem biof\u00edsica para a contempla\u00e7\u00e3o dos aspectos mentais e sociais que afetam a integridade humana. Embora existam, hoje, consider\u00e1-",
+          "sample_id": "0956-041-01-02"
+        },
+        {
+          "cer": 0.9833333333333333,
+          "input_shape": [
+            3,
+            48,
+            1216
+          ],
+          "prediction": ",,",
+          "prediction_ratio": 0.016666666666666666,
+          "reference": "mes para as diversas regi\u00f5es do pa\u00eds, mediante o investimento em infraestrutura, como energia e servi\u00e7os de banda larga,",
+          "sample_id": "7147-088-04-06"
+        },
+        {
+          "cer": 0.9764705882352941,
+          "input_shape": [
+            3,
+            48,
+            960
+          ],
+          "prediction": "eE",
+          "prediction_ratio": 0.013888888888888888,
+          "reference": "##a expectativa das pessoas de que ele agisse## --que as pessoas esperava que ele agisse como se n\u00e3o-- como se n\u00e3o o tivesse. Embora o longa-me-",
+          "sample_id": "4666-229-01-03"
+        },
+        {
+          "cer": 0.9923664122137404,
+          "input_shape": [
+            3,
+            48,
+            1216
+          ],
+          "prediction": ",",
+          "prediction_ratio": 0.007633587786259542,
+          "reference": "garantida. Isso pode ser feito por meio da oferta de sess\u00f5es de alongamento, durante o expediente, organizadas pelas secretarias de",
+          "sample_id": "0689-080-04-03"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1152
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "a deplor\u00e1vel presen\u00e7a de estigmas associados a doen\u00e7as mentais no Brasil. Urge, pois, que a sa\u00fade mental do trabalhador seja",
+          "sample_id": "0689-080-04-02"
+        },
+        {
+          "cer": 0.9918032786885246,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "d",
+          "prediction_ratio": 0.00819672131147541,
+          "reference": "social. Sabe-se que, com a transforma\u00e7\u00e3o promovida pela OMS, a qual adiciona os aspectos psicossociais ao debate acerca do",
+          "sample_id": "0956-041-02-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "cesso ao cinema, uma vez que \u00e9 not\u00f3rio a falta de projetos culturais direcionados \u00e0 popula\u00e7\u00e3o, principalmente \u00e0 parcela mar-",
+          "sample_id": "1494-039-02-06"
+        },
+        {
+          "cer": 0.9838709677419355,
+          "input_shape": [
+            3,
+            48,
+            1248
+          ],
+          "prediction": "n,  ",
+          "prediction_ratio": 0.03225806451612903,
+          "reference": "niilista de nietzsche alerta um cen\u00e1rio preocupante, visto que h\u00e1 um contraste entre as infraestruturas dos bens de servi\u00e7os",
+          "sample_id": "1727-016-02-03"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1120
+          ],
+          "prediction": "[",
+          "prediction_ratio": 0.008130081300813009,
+          "reference": "constru\u00e7\u00e3o pessoal de cada um. Entretanto, na realidade brasileira, \u00e9 percept\u00edvel que o instrumento cinematogr\u00e1fico n\u00e3o al-",
+          "sample_id": "6400-025-01-04"
+        },
+        {
+          "cer": 0.990990990990991,
+          "input_shape": [
+            3,
+            48,
+            896
+          ],
+          "prediction": "p",
+          "prediction_ratio": 0.007518796992481203,
+          "reference": "port\u00e2ncia de discuss\u00f5es que visem a desconstruir ideias ##indevidamente## --individamente-- utilizados para caracterizar cidad\u00e3os com",
+          "sample_id": "7345-047-03-06"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1120
+          ],
+          "prediction": "[",
+          "prediction_ratio": 0.0078125,
+          "reference": "conseguinte, \u00e9 verdade que a estagna\u00e7\u00e3o de ideias, em contraste com os \u00f4nus da tecnologia contribui para a nega\u00e7\u00e3o de um @@???@@",
+          "sample_id": "0689-080-03-08"
+        },
+        {
+          "cer": 0.9926470588235294,
+          "input_shape": [
+            3,
+            48,
+            1152
+          ],
+          "prediction": "[,",
+          "prediction_ratio": 0.014705882352941176,
+          "reference": "pouco qualificados. Sob esse prisma, ainda que o cinema seja um aspecto espec\u00edfico de um direito previsto na constitui\u00e7\u00e3o, que \u00e9 o aces-",
+          "sample_id": "7147-088-02-05"
+        },
+        {
+          "cer": 0.9632352941176471,
+          "input_shape": [
+            3,
+            48,
+            1120
+          ],
+          "prediction": "[DUUDI",
+          "prediction_ratio": 0.04411764705882353,
+          "reference": "Depreende-se, portanto, que cabe \u00e0 ONU Brasil, em parceiras com as redes de \"streaming\", como a Netflix, a cria\u00e7\u00e3o de projetos educacio-",
+          "sample_id": "0962-047-04-01"
+        },
+        {
+          "cer": 0.9932885906040269,
+          "input_shape": [
+            3,
+            48,
+            1056
+          ],
+          "prediction": "D",
+          "prediction_ratio": 0.005780346820809248,
+          "reference": "\u00e7\u00e3o de habitantes por sala de cinema. Dessa maneira, nota-se, ##com essa in\u00e9rcia estatal,## --que-- a diminui\u00e7\u00e3o da oferta de lazer, o que impacta a sa\u00fade ##mental## --men--",
+          "sample_id": "7593-049-02-09"
+        },
+        {
+          "cer": 0.9861111111111112,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "[EP",
+          "prediction_ratio": 0.020833333333333332,
+          "reference": "nais. Logo, \u00e9 necess\u00e1rio que a Secretaria Especial de Cultura do Minist\u00e9rio da Cidadania torne tais obras mais alcan\u00e7\u00e1veis ao corpo social. Para",
+          "sample_id": "7558-014-04-02"
+        },
+        {
+          "cer": 0.9803921568627451,
+          "input_shape": [
+            3,
+            48,
+            1024
+          ],
+          "prediction": "ae",
+          "prediction_ratio": 0.01652892561983471,
+          "reference": "cinemas, com o ##intuito## --(objetivo)-- de obter alta lucratividade, passou a exibir em seus cartazes predominantemente",
+          "sample_id": "7578-034-03-03"
+        },
+        {
+          "cer": 0.7572815533980582,
+          "input_shape": [
+            3,
+            48,
+            1152
+          ],
+          "prediction": "m,e a  racana  que  de e   dea",
+          "prediction_ratio": 0.23809523809523808,
+          "reference": "essa meta, ##comprimindo## --e se compramos-- nele a culpa por n\u00e3o alcan\u00e7ar o que esperam dele e por ele n\u00e3o desejar ser aqui-",
+          "sample_id": "4560-123-04-08"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "ginalizada, a qual recebe uma renda per capita insuficiente para premuerense enriquecimento cultural. Dessa forma, projetos",
+          "sample_id": "1494-039-02-07"
+        },
+        {
+          "cer": 0.9752066115702479,
+          "input_shape": [
+            3,
+            48,
+            1216
+          ],
+          "prediction": "iad",
+          "prediction_ratio": 0.024793388429752067,
+          "reference": "bui\u00e7\u00e3o estatal desses rem\u00e9dios s\u00e3o causa para isso. Por fim, deve-se prezar pela sa\u00fade de todos, isto \u00e9, coletivo a este.",
+          "sample_id": "4981-037-05-03"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1088
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "de representa\u00e7\u00e3o da realidade. Paralelamente, \u00e9 imprescind\u00edvel que o Poder P\u00fablico incentive a expans\u00e3o das empresas exibidoras de fil-",
+          "sample_id": "7147-088-04-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": " ",
+          "prediction_ratio": 0.008064516129032258,
+          "reference": "te, tal individualiza\u00e7\u00e3o se faz presente \u00e0 medida que se observa a intr\u00edseca rela\u00e7\u00e3o do cinema como fonte de lucro para seus",
+          "sample_id": "2971-014-02-04"
+        },
+        {
+          "cer": 0.96875,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "ade,",
+          "prediction_ratio": 0.03125,
+          "reference": "tais. Portanto, faz-se necess\u00e1ria a a\u00e7\u00e3o do Minist\u00e9rio de sa\u00fade, respons\u00e1vel pelas determina\u00e7\u00f5es sanit\u00e1rias no pa\u00eds, conscienti-",
+          "sample_id": "0635-026-04-02"
+        },
+        {
+          "cer": 0.9826086956521739,
+          "input_shape": [
+            3,
+            48,
+            1024
+          ],
+          "prediction": "[ea",
+          "prediction_ratio": 0.020689655172413793,
+          "reference": "felicidade, promovido ##no contexto## --nos contextos-- profissional e escolar, e que edifica a cultura --dos-- t\u00f3xica das redes sociais. Portan-",
+          "sample_id": "7802-034-04-02"
+        },
+        {
+          "cer": 0.9927536231884058,
+          "input_shape": [
+            3,
+            48,
+            1184
+          ],
+          "prediction": "[B",
+          "prediction_ratio": 0.014492753623188406,
+          "reference": "Observa-se que, no Brasil, tem ocorrido uma n\u00edtida inefic\u00e1cia estatal em garantir a efetividade de direitos b\u00e1sicos presentes na Constitu-",
+          "sample_id": "0962-047-01-01"
+        },
+        {
+          "cer": 0.8130081300813008,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "ARABUDBEORASEDEEEEOO,OD",
+          "prediction_ratio": 0.18699186991869918,
+          "reference": "mizar a busca dos brasileiros por elas. Sendo assim, a democratiza\u00e7\u00e3o dos cinemas e a divers\u00e3o do povo, como tentou D. Jo\u00e3o",
+          "sample_id": "7572-028-04-06"
+        },
+        {
+          "cer": 0.9734513274336283,
+          "input_shape": [
+            3,
+            48,
+            1056
+          ],
+          "prediction": "[PHnI",
+          "prediction_ratio": 0.03968253968253968,
+          "reference": "ra. Para isso, cabe ao Minist\u00e9rio da Ci\u00eancia, Tecnologia e Inova\u00e7\u00f5es estabelecer limites - por meio de um --programa-- progra-",
+          "sample_id": "4109-027-04-02"
+        },
+        {
+          "cer": 0.8583333333333333,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "TEEEASEEREEEEEAEE",
+          "prediction_ratio": 0.14166666666666666,
+          "reference": "tem\u00e1tica. Esses programas devem ser realizados em escolas, em empresas p\u00fablicas e na m\u00eddia por psiquiatras e psic\u00f3logos,",
+          "sample_id": "0961-046-04-02"
+        },
+        {
+          "cer": 0.8188976377952756,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "OMETEABRLIDARAUURONOVALAEP",
+          "prediction_ratio": 0.2047244094488189,
+          "reference": "mentos. Somente assim, o brasil caminhar\u00e1 para um futuro no qual fam\u00edlias como a de Fabiano viver\u00e3o bem em seu local de origem.",
+          "sample_id": "1267-041-04-07"
+        },
+        {
+          "cer": 0.9504132231404959,
+          "input_shape": [
+            3,
+            48,
+            1120
+          ],
+          "prediction": "ectpts",
+          "prediction_ratio": 0.04225352112676056,
+          "reference": "derno. Assim, haver\u00e1 chances significativas de prestar aux\u00edlio aos ##milh\u00f5es de cidad\u00e3os## --onze milh\u00f5es-- que sofrem os efeitos nefastos das",
+          "sample_id": "7802-034-04-07"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            928
+          ],
+          "prediction": "]",
+          "prediction_ratio": 0.007633587786259542,
+          "reference": "xadas pelo processo hist\u00f3rico brasileiro, aumentando a cicatriz - o estigma - ##associada## --associado-- \u00e0 sa\u00fade mental no Brasil.",
+          "sample_id": "4109-027-02-09"
+        },
+        {
+          "cer": 0.9477611940298507,
+          "input_shape": [
+            3,
+            48,
+            1184
+          ],
+          "prediction": "De,derd",
+          "prediction_ratio": 0.050724637681159424,
+          "reference": "Dessa forma, a fim de reverter essa presente realidade, que usurpa ##os direitos## de substancial parcela da popula\u00e7\u00e3o devido \u00e0s desigual-",
+          "sample_id": "4122-040-04-01"
+        },
+        {
+          "cer": 0.992,
+          "input_shape": [
+            3,
+            48,
+            1024
+          ],
+          "prediction": "[E]",
+          "prediction_ratio": 0.021897810218978103,
+          "reference": "r\u00e1vel melhora. Esses avan\u00e7os podem ser notados no aumento da capacita\u00e7\u00e3o de profissionais espec\u00edficos, como psic\u00f3logos e ##psi-## --xxx--",
+          "sample_id": "0956-041-02-04"
+        },
+        {
+          "cer": 0.890625,
+          "input_shape": [
+            3,
+            48,
+            1248
+          ],
+          "prediction": "te Deta, rd ra",
+          "prediction_ratio": 0.09859154929577464,
+          "reference": "plenamente. Destarte, Faz-se mister corrigir essa disparidade ##lament\u00e1vel## --que v-- que j\u00e1 vigora h\u00e1 muito mais do que um s\u00e9culo no Brasil.",
+          "sample_id": "4122-040-01-07"
+        },
+        {
+          "cer": 0.9553571428571429,
+          "input_shape": [
+            3,
+            48,
+            1248
+          ],
+          "prediction": "ai dc",
+          "prediction_ratio": 0.041666666666666664,
+          "reference": "\u00e0 uma imagem de infelicidade, e \u00e9 \"mascarada\" nas --int-- redes sociais, haja vista a possibilidade de selecionar apenas",
+          "sample_id": "4114-032-03-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            928
+          ],
+          "prediction": "[]",
+          "prediction_ratio": 0.016129032258064516,
+          "reference": "objetivo de oferecer tratamento os indiv\u00edduos afetados, o minist\u00e9rio da Sa\u00fade deve, em fun\u00e7\u00e3o de seu papel no desenvolvimen-",
+          "sample_id": "7345-047-04-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "[",
+          "prediction_ratio": 0.0072992700729927005,
+          "reference": "a apresentar indiv\u00edduos com surtos repentinos de cegueira. A popula\u00e7\u00e3o \"saud\u00e1vel\", ent\u00e3o, decide segregar os indiv\u00edduos cegos, excluindo-",
+          "sample_id": "2971-014-01-02"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            992
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "des, --o descaso e-- o preconceito, ##nocivo## --nocivos-- \u00e0 sa\u00fade p\u00fablica, ainda ##persiste## --possuem--; e, por isso, medidas para reverter tal concep\u00e7\u00e3o",
+          "sample_id": "0691-082-01-05"
+        },
+        {
+          "cer": 1.0,
+          "input_shape": [
+            3,
+            48,
+            1280
+          ],
+          "prediction": "",
+          "prediction_ratio": 0.0,
+          "reference": "que influenciaram ##a## --xxx-- constru\u00e7\u00e3o da sociedade hodierna e a modificaram, o que ##enriquece## --xxx-- o senso cr\u00edtico e intelectual",
+          "sample_id": "7593-049-03-06"
+        }
+      ],
+      "prediction_ratio_mean": 0.045241381003093155,
+      "prediction_ratio_median": 0.016129032258064516
+    }
+  },
+  "samples": 50,
+  "seed": 42,
+  "widths": [
+    "320",
+    "640",
+    "1280",
+    "dynamic"
+  ]
+}
