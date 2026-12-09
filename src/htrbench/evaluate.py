@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -14,7 +14,14 @@ import pyarrow as pa  # type: ignore[import-untyped]
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
 from htrbench.dataset import _write_text_atomic
-from htrbench.metrics import SampleMetrics, cluster_bootstrap_ci, paired_bootstrap, score
+from htrbench.metrics import (
+    SampleMetrics,
+    cluster_bootstrap_ci,
+    normalize_paragraph_text,
+    normalize_text,
+    paired_bootstrap,
+    score,
+)
 from htrbench.provenance import current_commit
 
 REQUIRED_MODELS = {
@@ -33,13 +40,18 @@ APPLICABLE_LEVELS = {
 
 _MODEL_ORDER = tuple(REQUIRED_MODELS)
 _LEVELS = ("words", "lines", "paragraphs")
+_STRATA = ("all", "no_illegible")
+_DEVICES = ("cpu", "gpu")
 _METRIC_KEYS = ("em", "em80", "cer", "wer", "levenshtein", "similarity")
 _PROVENANCE_FIELDS = ("commit", "seed", "config", "hardware")
 _SUMMARY_COLUMNS = (
     "model",
     "level",
     "mode",
+    "device",
+    "stratum",
     "samples",
+    "discarded",
     "em",
     "em_ci_low",
     "em_ci_high",
@@ -79,6 +91,7 @@ class EvaluateResult:
 class _Sample:
     sample_id: str
     level: str
+    text: str
 
 
 @dataclass(frozen=True)
@@ -106,33 +119,36 @@ def evaluate(
 
     counts: dict[str, int] = {level: 0 for level in _LEVELS}
     ids_by_level: dict[str, set[str]] = {level: set() for level in _LEVELS}
+    discarded_by_level: dict[str, int] = {level: 0 for level in _LEVELS}
     for sample in samples:
         if sample.level not in ids_by_level:
             raise EvaluateError(f"sample file contains unsupported level '{sample.level}'")
         counts[sample.level] += 1
         ids_by_level[sample.level].add(sample.sample_id)
+        if not _normalizer(sample.level)(sample.text):
+            discarded_by_level[sample.level] += 1
 
     models: dict[str, Any] = {}
-    predictions: dict[tuple[str, str], list[_Prediction]] = {}
+    predictions: dict[tuple[str, str, str], list[_Prediction]] = {}
     for model in _MODEL_ORDER:
         run_dirs: list[Path] = []
         for raw_path in grouped[model]:
             run_dirs.extend(_discover_runs(Path(raw_path)))
 
         runs_entries: list[dict[str, Any]] = []
-        per_level: dict[str, list[_Prediction]] = {level: [] for level in APPLICABLE_LEVELS[model]}
-        mode_by_level: dict[str, str] = {}
+        groups: dict[tuple[str, str], list[tuple[str, list[_Prediction]]]] = {}
         for run_dir in run_dirs:
             run_manifest = _load_manifest(run_dir)
             level, run_mode = _validate_source_manifest(model, run_dir, run_manifest)
+            device = _resolve_device(run_manifest)
             run_rows = _load_predictions(run_dir)
-            per_level[level].extend(run_rows)
-            mode_by_level[level] = run_mode
+            groups.setdefault((level, device), []).append((run_mode, run_rows))
             runs_entries.append(
                 {
                     "path": str(run_dir),
                     "manifest": str(run_dir / "manifest.json"),
                     "samples": len(run_rows),
+                    "device": device,
                     "commit": run_manifest["commit"],
                     "seed": run_manifest["seed"],
                     "config": run_manifest["config"],
@@ -140,25 +156,56 @@ def evaluate(
                 }
             )
 
+        for (level, device), members in groups.items():
+            if len(members) > 1:
+                raise EvaluateError(
+                    f"duplicate run for model '{model}', level '{level}', device '{device}'"
+                )
+
         levels: dict[str, Any] = {}
         for level in _LEVELS:
             if level not in APPLICABLE_LEVELS[model]:
                 levels[level] = "N/A"
                 continue
-            rows = per_level[level]
-            _validate_level_rows(model, level, rows, ids_by_level[level])
-            predictions[(model, level)] = rows
             paragraph = level == "paragraphs"
-            scored = [score(row.reference, row.prediction, paragraph=paragraph) for row in rows]
-            entry: dict[str, Any] = {
-                "mode": "pipeline" if mode_by_level.get(level) == "pipeline" else "isolated",
-                "samples": len(rows),
-                "metrics": _metric_blocks(scored, rows, seed=seed, resamples=resamples),
-            }
-            if paragraph:
-                raw_scored = [score(row.reference, row.prediction, paragraph=False) for row in rows]
-                entry["raw"] = _metric_blocks(raw_scored, rows, seed=seed, resamples=resamples)
-            levels[level] = entry
+            normalizer = _normalizer(level)
+            devices: dict[str, Any] = {}
+            for (group_level, device), members in sorted(groups.items()):
+                if group_level != level:
+                    continue
+                run_mode, rows = members[0]
+                _validate_level_rows(model, level, device, rows, ids_by_level[level])
+                predictions[(model, level, device)] = rows
+
+                evaluable = [row for row in rows if normalizer(row.reference)]
+                no_illegible = [
+                    row
+                    for row in evaluable
+                    if not score(row.reference, row.prediction, paragraph=paragraph).has_illegible
+                ]
+                strata: dict[str, Any] = {}
+                for stratum, subset in (("all", evaluable), ("no_illegible", no_illegible)):
+                    scored = [
+                        score(row.reference, row.prediction, paragraph=paragraph) for row in subset
+                    ]
+                    stratum_entry: dict[str, Any] = {
+                        "samples": len(subset),
+                        "metrics": _metric_blocks(scored, subset, seed=seed, resamples=resamples),
+                    }
+                    if paragraph:
+                        raw_scored = [
+                            score(row.reference, row.prediction, paragraph=False) for row in subset
+                        ]
+                        stratum_entry["raw"] = _metric_blocks(
+                            raw_scored, subset, seed=seed, resamples=resamples
+                        )
+                    strata[stratum] = stratum_entry
+                devices[device] = {
+                    "mode": "pipeline" if run_mode == "pipeline" else "isolated",
+                    "discarded": len(rows) - len(evaluable),
+                    "strata": strata,
+                }
+            levels[level] = {"devices": devices}
 
         models[model] = {
             "checkpoint": REQUIRED_MODELS[model],
@@ -169,7 +216,7 @@ def evaluate(
     output = Path(output_dir)
     samples_reference = str(Path(samples_path).resolve())
     hardware = {
-        model: sorted({_hardware_kind(run["hardware"]) for run in model_entry["runs"]})
+        model: sorted({run["device"] for run in model_entry["runs"]})
         for model, model_entry in models.items()
     }
     manifest: dict[str, Any] = {
@@ -185,6 +232,13 @@ def evaluate(
         "seed": seed,
         "resamples": resamples,
         "bootstrap": "cluster_page",
+        "strata": list(_STRATA),
+        "discarded": {
+            "empty_reference": {
+                "total": sum(discarded_by_level.values()),
+                "by_level": discarded_by_level,
+            }
+        },
         "hardware": hardware,
         "artifacts": {
             "manifest": "manifest.json",
@@ -224,6 +278,10 @@ def _model_paths(runs: Mapping[str, Sequence[str | Path]]) -> dict[str, list[Pat
     return {model: [Path(path) for path in runs[model]] for model in _MODEL_ORDER}
 
 
+def _normalizer(level: str) -> Callable[[str], str]:
+    return normalize_paragraph_text if level == "paragraphs" else normalize_text
+
+
 def _load_samples(path: Path) -> list[_Sample]:
     samples: list[_Sample] = []
     for entry in _read_jsonl(path, label="sample file"):
@@ -233,7 +291,7 @@ def _load_samples(path: Path) -> list[_Sample]:
             raise EvaluateError(f"sample file '{path}' has an entry without a sample_id")
         if not isinstance(level, str) or not level:
             raise EvaluateError(f"sample file '{path}' has an entry without a level")
-        samples.append(_Sample(sample_id=sample_id, level=level))
+        samples.append(_Sample(sample_id=sample_id, level=level, text=_as_text(entry.get("text"))))
     return samples
 
 
@@ -307,6 +365,16 @@ def _load_manifest(run_dir: Path) -> dict[str, Any]:
     if not isinstance(raw, dict):
         raise EvaluateError(f"run manifest '{path}' must be an object")
     return cast("dict[str, Any]", raw)
+
+
+def _resolve_device(manifest: Mapping[str, Any]) -> str:
+    device = manifest.get("device")
+    if isinstance(device, str) and device in _DEVICES:
+        return device
+    kind = _hardware_kind(manifest.get("hardware"))
+    if kind in _DEVICES:
+        return kind
+    return "unknown"
 
 
 def _validate_source_manifest(
@@ -398,6 +466,7 @@ def _hardware_kind(hardware: object) -> str:
 def _validate_level_rows(
     model: str,
     level: str,
+    device: str,
     rows: Sequence[_Prediction],
     expected_ids: set[str],
 ) -> None:
@@ -408,7 +477,7 @@ def _validate_level_rows(
     if duplicates:
         sample_id = duplicates[0]
         raise EvaluateError(
-            f"duplicate sample id '{sample_id}' in {model} {level} "
+            f"duplicate sample id '{sample_id}' in {model} {level} device={device} "
             f"({counts[sample_id]} occurrences)"
         )
 
@@ -416,12 +485,14 @@ def _validate_level_rows(
     missing = expected_ids - actual_ids
     if missing:
         raise EvaluateError(
-            f"{model} {level}: {len(missing)} missing sample(s) not covered by the run(s)"
+            f"{model} {level} device={device}: {len(missing)} missing sample(s) "
+            "not covered by the run(s)"
         )
     extra = actual_ids - expected_ids
     if extra:
         raise EvaluateError(
-            f"{model} {level}: {len(extra)} extra sample(s) not present in the sample set"
+            f"{model} {level} device={device}: {len(extra)} extra sample(s) "
+            "not present in the sample set"
         )
 
 
@@ -446,8 +517,22 @@ def _metric_blocks(
     return blocks
 
 
+def _stratum_rows(
+    rows: Sequence[_Prediction], stratum: str, *, paragraph: bool
+) -> list[_Prediction]:
+    normalizer = _normalizer("paragraphs" if paragraph else "words")
+    evaluable = [row for row in rows if normalizer(row.reference)]
+    if stratum == "all":
+        return evaluable
+    return [
+        row
+        for row in evaluable
+        if not score(row.reference, row.prediction, paragraph=paragraph).has_illegible
+    ]
+
+
 def _paired_comparisons(
-    predictions: Mapping[tuple[str, str], Sequence[_Prediction]],
+    predictions: Mapping[tuple[str, str, str], Sequence[_Prediction]],
     *,
     seed: int,
     resamples: int,
@@ -455,34 +540,50 @@ def _paired_comparisons(
     entries: list[dict[str, Any]] = []
     for level in _LEVELS:
         paragraph = level == "paragraphs"
-        applicable = [model for model in _MODEL_ORDER if level in APPLICABLE_LEVELS[model]]
-        for index, first in enumerate(applicable):
-            for second in applicable[index + 1 :]:
-                rows_first = predictions[(first, level)]
-                rows_second = predictions[(second, level)]
-                second_em = {
-                    row.sample_id: score(row.reference, row.prediction, paragraph=paragraph).em
-                    for row in rows_second
+        devices = sorted(
+            {device for (_, group_level, device) in predictions if group_level == level}
+        )
+        for device in devices:
+            models = [model for model in _MODEL_ORDER if (model, level, device) in predictions]
+            for stratum in _STRATA:
+                subsets = {
+                    model: _stratum_rows(
+                        predictions[(model, level, device)], stratum, paragraph=paragraph
+                    )
+                    for model in models
                 }
-                differences = [
-                    second_em[row.sample_id]
-                    - score(row.reference, row.prediction, paragraph=paragraph).em
-                    for row in rows_first
-                ]
-                result = paired_bootstrap(differences, seed=seed, resamples=resamples)
-                entries.append(
-                    {
-                        "level": level,
-                        "a": first,
-                        "b": second,
-                        "metric": "em",
-                        "samples": len(differences),
-                        "estimate": result.estimate,
-                        "ci95": [result.ci_low, result.ci_high],
-                        "p_value": result.p_value,
-                        "indistinguishable": result.indistinguishable,
-                    }
-                )
+                for index, first in enumerate(models):
+                    for second in models[index + 1 :]:
+                        rows_second = {
+                            row.sample_id: row for row in predictions[(second, level, device)]
+                        }
+                        differences = [
+                            score(
+                                rows_second[row.sample_id].reference,
+                                rows_second[row.sample_id].prediction,
+                                paragraph=paragraph,
+                            ).em
+                            - score(row.reference, row.prediction, paragraph=paragraph).em
+                            for row in subsets[first]
+                        ]
+                        if not differences:
+                            continue
+                        result = paired_bootstrap(differences, seed=seed, resamples=resamples)
+                        entries.append(
+                            {
+                                "level": level,
+                                "device": device,
+                                "stratum": stratum,
+                                "a": first,
+                                "b": second,
+                                "metric": "em",
+                                "samples": len(differences),
+                                "estimate": result.estimate,
+                                "ci95": [result.ci_low, result.ci_high],
+                                "p_value": result.p_value,
+                                "indistinguishable": result.indistinguishable,
+                            }
+                        )
     return entries
 
 
@@ -495,18 +596,29 @@ def _summary_text(models: Mapping[str, Any]) -> str:
             if block == "N/A":
                 rows.append([model, level, *(["N/A"] * (len(_SUMMARY_COLUMNS) - 2))])
                 continue
-            cells = [model, level, str(block["mode"]), str(block["samples"])]
-            metrics = block["metrics"]
-            for key in _METRIC_KEYS:
-                metric = metrics[key]
-                cells.extend(
-                    (
-                        _format_number(metric["estimate"]),
-                        _format_number(metric["ci95"][0]),
-                        _format_number(metric["ci95"][1]),
-                    )
-                )
-            rows.append(cells)
+            for device, device_block in sorted(block["devices"].items()):
+                for stratum in _STRATA:
+                    stratum_block = device_block["strata"][stratum]
+                    cells = [
+                        model,
+                        level,
+                        str(device_block["mode"]),
+                        device,
+                        stratum,
+                        str(stratum_block["samples"]),
+                        str(device_block["discarded"]),
+                    ]
+                    metrics = stratum_block["metrics"]
+                    for key in _METRIC_KEYS:
+                        metric = metrics[key]
+                        cells.extend(
+                            (
+                                _format_number(metric["estimate"]),
+                                _format_number(metric["ci95"][0]),
+                                _format_number(metric["ci95"][1]),
+                            )
+                        )
+                    rows.append(cells)
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
     writer.writerows(rows)
