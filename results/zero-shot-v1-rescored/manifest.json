@@ -6,7 +6,7 @@
   },
   "bootstrap": "cluster_page",
   "command": "evaluate",
-  "commit": "be73e59e7bad340fd1a4b577761f4d5a5b73fa90",
+  "commit": "93a8eb36437258a22106e8c1edbeb917a0a34cdc",
   "config": {
     "bootstrap": "cluster_page",
     "confidence": 0.95,
