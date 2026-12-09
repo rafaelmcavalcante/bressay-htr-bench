@@ -1,4 +1,8 @@
 {
+  "verification": {
+    "skill": "verify",
+    "control": ".opencode/skills/verify-htrbench/scripts/control-htrbench"
+  },
   "tracker": {
     "kind": "github",
     "projects": {

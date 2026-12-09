@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Deterministic verification harness for the htrbench CLI.
+# Usage: control-htrbench <doctor|reset|seed|run|evaluate|expect|logs> [args]
+set -euo pipefail
+
+HARNESS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(git -C "$HARNESS_DIR" rev-parse --show-toplevel 2>/dev/null || echo "$HARNESS_DIR/../../..")"
+WORKDIR="${HTRBENCH_VERIFY_DIR:-$REPO_ROOT/.scratch/verify/htrbench}"
+GOLDEN_DIR="$HARNESS_DIR/fixtures/golden"
+
+die() { printf 'control-htrbench: %s\n' "$*" >&2; exit 2; }
+note() { printf '%s\n' "$*"; }
+run_uv() { (cd "$REPO_ROOT" && uv run "$@"); }
+
+doctor() {
+  command -v uv >/dev/null 2>&1 || die "uv not found; install uv"
+  run_uv python -c 'import pyarrow, htrbench' \
+    || die "python env is missing pyarrow/htrbench; run: make install"
+  [ -f "$HARNESS_DIR/scripts/build_fixture.py" ] || die "missing scripts/build_fixture.py"
+  [ -d "$GOLDEN_DIR" ] || die "missing golden directory: $GOLDEN_DIR"
+  note "doctor: ok (repo=$REPO_ROOT workdir=$WORKDIR)"
+}
+
+seed() {
+  rm -rf "$WORKDIR"
+  mkdir -p "$WORKDIR"
+  run_uv python "$HARNESS_DIR/scripts/build_fixture.py" "$WORKDIR"
+}
+
+run() {
+  [ $# -gt 0 ] || die "usage: control-htrbench run <htrbench args...>"
+  run_uv htrbench "$@"
+}
+
+evaluate() {
+  [ -f "$WORKDIR/samples.jsonl" ] || die "run 'control-htrbench seed' first"
+  rm -rf "$WORKDIR/output"
+  mkdir -p "$WORKDIR/output" "$WORKDIR/logs"
+  set +e
+  run_uv htrbench evaluate \
+    --run "paddleocr=$WORKDIR/runs/paddleocr/words-cpu" \
+    --run "trocr=$WORKDIR/runs/trocr/words-cpu" \
+    --run "qwen-4b=$WORKDIR/runs/qwen-4b/words-cpu" \
+    --run "qwen-8b=$WORKDIR/runs/qwen-8b/words-cpu" \
+    --samples "$WORKDIR/samples.jsonl" \
+    --output "$WORKDIR/output" \
+    --seed 42 --resamples 50 \
+    >"$WORKDIR/logs/evaluate.out" 2>"$WORKDIR/logs/evaluate.err"
+  status=$?
+  set -e
+  printf '%s\n' "$status" >"$WORKDIR/logs/evaluate.exit"
+  cat "$WORKDIR/logs/evaluate.out"
+  cat "$WORKDIR/logs/evaluate.err" >&2
+  return "$status"
+}
+
+expect() {
+  name="${1:-summary.csv}"
+  golden="$GOLDEN_DIR/$name"
+  actual="$WORKDIR/output/$name"
+  [ -f "$golden" ] || die "golden not found: $golden"
+  [ -f "$actual" ] || die "actual not found: $actual (run 'evaluate' first)"
+  mkdir -p "$WORKDIR/logs"
+  if diff -u "$golden" "$actual" >"$WORKDIR/logs/expect.diff"; then
+    note "PASS: $name matches $golden"
+    return 0
+  fi
+  note "FAIL: $name differs from $golden"
+  cat "$WORKDIR/logs/expect.diff"
+  return 1
+}
+
+logs() {
+  [ -d "$WORKDIR/logs" ] || die "no logs yet; run 'evaluate'"
+  for file in "$WORKDIR"/logs/*; do
+    [ -f "$file" ] || continue
+    note "== $(basename "$file") =="
+    cat "$file"
+  done
+}
+
+reset() {
+  rm -rf "$WORKDIR"
+  note "reset: removed $WORKDIR"
+}
+
+command="${1:-}"
+shift || true
+case "$command" in
+  doctor) doctor "$@" ;;
+  seed) seed "$@" ;;
+  run) run "$@" ;;
+  evaluate) evaluate "$@" ;;
+  expect) expect "$@" ;;
+  logs) logs "$@" ;;
+  reset) reset "$@" ;;
+  *) die "usage: control-htrbench <doctor|reset|seed|run|evaluate|expect|logs>" ;;
+esac
