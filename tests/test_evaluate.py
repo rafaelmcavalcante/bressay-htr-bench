@@ -432,7 +432,14 @@ class TestEvaluateSuccess:
         assert paddle["checkpoint"] == CHECKPOINTS["paddleocr"]
         run_entry = paddle["runs"][0]
         for key in (
-            "path", "manifest", "samples", "device", "commit", "seed", "config", "hardware"
+            "path",
+            "manifest",
+            "samples",
+            "device",
+            "commit",
+            "seed",
+            "config",
+            "hardware",
         ):
             assert key in run_entry, f"run entry must carry {key!r} from the source manifest"
         assert run_entry["device"] == "cpu", "the explicit manifest device must be reported"
@@ -526,9 +533,9 @@ class TestEvaluateSuccess:
 
         trocr_rows = run_rows(device_run_dir(run_paths, "trocr", "lines", "gpu"))
         evaluable, _ = evaluable_split(list(trocr_rows.values()), paragraph=False)
-        trocr_lines = (
-            manifest["models"]["trocr"]["levels"]["lines"]["devices"]["gpu"]["strata"]["all"]
-        )
+        trocr_lines = manifest["models"]["trocr"]["levels"]["lines"]["devices"]["gpu"]["strata"][
+            "all"
+        ]
         assert trocr_lines["samples"] == len(evaluable)
         em_values = [score(row["reference"], row["prediction"]).em for row in evaluable]
         pages = [row["page"] for row in evaluable]
@@ -541,13 +548,11 @@ class TestEvaluateSuccess:
         assert trocr_lines["metrics"]["em"]["ci95"] == pytest.approx([low, high])
 
         paddle_rows = run_rows(device_run_dir(run_paths, "paddleocr", "lines", "cpu"))
-        paddle_lines = (
-            manifest["models"]["paddleocr"]["levels"]["lines"]["devices"]["cpu"]["strata"]["all"]
-        )
+        paddle_lines = manifest["models"]["paddleocr"]["levels"]["lines"]["devices"]["cpu"][
+            "strata"
+        ]["all"]
         evaluable_paddle, _ = evaluable_split(list(paddle_rows.values()), paragraph=False)
-        paddle_em = [
-            score(row["reference"], row["prediction"]).em for row in evaluable_paddle
-        ]
+        paddle_em = [score(row["reference"], row["prediction"]).em for row in evaluable_paddle]
         assert paddle_lines["metrics"]["em"]["estimate"] == pytest.approx(
             sum(paddle_em) / len(paddle_em)
         )
@@ -571,9 +576,7 @@ class TestEvaluateSuccess:
         for model in MODEL_ORDER:
             for level in LEVEL_ORDER:
                 paragraph = level == "paragraphs"
-                for device, block in manifest["models"][model]["levels"][level][
-                    "devices"
-                ].items():
+                for device, block in manifest["models"][model]["levels"][level]["devices"].items():
                     rows = list(run_rows(device_run_dir(run_paths, model, level, device)).values())
                     evaluable, no_illegible = evaluable_split(rows, paragraph=paragraph)
                     assert block["discarded"] == len(rows) - len(evaluable), (
@@ -581,8 +584,7 @@ class TestEvaluateSuccess:
                         "references"
                     )
                     assert block["strata"]["all"]["samples"] == len(evaluable), (
-                        f"{model}/{level}/{device}: stratum all must include every evaluable "
-                        "sample"
+                        f"{model}/{level}/{device}: stratum all must include every evaluable sample"
                     )
                     assert block["strata"]["no_illegible"]["samples"] == len(no_illegible), (
                         f"{model}/{level}/{device}: stratum no_illegible must exclude exactly "
@@ -596,9 +598,9 @@ class TestEvaluateSuccess:
                             score(row["reference"], row["prediction"], paragraph=paragraph).em
                             for row in subset
                         ]
-                        estimate = strata_entry(manifest, model, level, device, stratum)[
-                            "metrics"
-                        ]["em"]["estimate"]
+                        estimate = strata_entry(manifest, model, level, device, stratum)["metrics"][
+                            "em"
+                        ]["estimate"]
                         assert estimate == pytest.approx(sum(em_values) / len(em_values)), (
                             f"{model}/{level}/{device}/{stratum}: stratum metrics must be "
                             "computed on exactly that stratum's samples"
@@ -629,9 +631,7 @@ class TestEvaluateSuccess:
 
 
 class TestDeviceResolution:
-    def test_paddle_cpu_and_gpu_runs_are_accepted_at_the_same_level(
-        self, tmp_path: Path
-    ) -> None:
+    def test_paddle_cpu_and_gpu_runs_are_accepted_at_the_same_level(self, tmp_path: Path) -> None:
         from htrbench.evaluate import EvaluateResult, evaluate
 
         samples_path, _, run_paths = build_full_fixture(tmp_path, paddle_devices=("cpu", "gpu"))
@@ -868,9 +868,7 @@ class TestPairedComparisons:
                 for stratum in STRATA_ORDER:
                     for i, first in enumerate(models):
                         for second in models[i + 1 :]:
-                            expected.add(
-                                (level, device, stratum, frozenset((first, second)))
-                            )
+                            expected.add((level, device, stratum, frozenset((first, second))))
         assert found == expected, (
             "every model pair needs a paired test per (level, device, stratum); "
             f"missing={expected - found}, extra={found - expected}"
@@ -989,7 +987,7 @@ class TestPairedComparisons:
         )
         rows_a = run_rows(device_run_dir(run_paths, "paddleocr", "paragraphs", "gpu"))
         rows_b = run_rows(device_run_dir(run_paths, "trocr", "paragraphs", "gpu"))
-        evaluable, _ = evaluable_split(list(rows_a.values()), paragraph=True)
+        _, no_illegible = evaluable_split(list(rows_a.values()), paragraph=True)
         differences = [
             score(
                 rows_b[row["sample_id"]]["reference"],
@@ -997,9 +995,12 @@ class TestPairedComparisons:
                 paragraph=True,
             ).em
             - score(row["reference"], row["prediction"], paragraph=True).em
-            for row in evaluable
+            for row in no_illegible
         ]
         expected_result = paired_bootstrap(differences, seed=seed, resamples=resamples)
+        assert comparison["samples"] == len(no_illegible), (
+            "the no_illegible paired comparison must exclude the @@?@@-marked sample"
+        )
         assert comparison["estimate"] == pytest.approx(expected_result.estimate), (
             "paragraph paired comparisons must score both sides with paragraph=True "
             "(dehyphenation); a plain-scored implementation would differ here"
@@ -1184,29 +1185,23 @@ class TestParagraphScoring:
         # strata. TrOCR's fixture prediction mis-spells the dehyphenated word
         # ("amplamentemente"), so the hyphen sample misses: stratum all is 2/3
         # and no_illegible is 1/2.
-        paddle_em = (
-            manifest["models"]["paddleocr"]["levels"]["paragraphs"]["devices"]["cpu"]["strata"][
-                "all"
-            ]["metrics"]["em"]["estimate"]
-        )
+        paddle_em = manifest["models"]["paddleocr"]["levels"]["paragraphs"]["devices"]["cpu"][
+            "strata"
+        ]["all"]["metrics"]["em"]["estimate"]
         assert paddle_em == pytest.approx(1.0), (
             "paddleocr paragraph EM must be computed with paragraph=True "
             f"(dehyphenation), got {paddle_em!r}"
         )
-        trocr_all = (
-            manifest["models"]["trocr"]["levels"]["paragraphs"]["devices"]["gpu"]["strata"]["all"][
-                "metrics"
-            ]["em"]["estimate"]
-        )
+        trocr_all = manifest["models"]["trocr"]["levels"]["paragraphs"]["devices"]["gpu"]["strata"][
+            "all"
+        ]["metrics"]["em"]["estimate"]
         assert trocr_all == pytest.approx(2.0 / 3.0), (
             "trocr paragraph EM must be computed with paragraph=True: the dehyphenated "
             f"reference matches two of three samples, got {trocr_all!r}"
         )
-        trocr_no_il = (
-            manifest["models"]["trocr"]["levels"]["paragraphs"]["devices"]["gpu"]["strata"][
-                "no_illegible"
-            ]["metrics"]["em"]["estimate"]
-        )
+        trocr_no_il = manifest["models"]["trocr"]["levels"]["paragraphs"]["devices"]["gpu"][
+            "strata"
+        ]["no_illegible"]["metrics"]["em"]["estimate"]
         assert trocr_no_il == pytest.approx(0.5), (
             "the no_illegible paragraph stratum drops the illegible sample, leaving 1/2"
         )
@@ -1227,14 +1222,48 @@ class TestParagraphScoring:
         manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
         for model in ("qwen-4b", "qwen-8b"):
             for stratum in STRATA_ORDER:
-                em = (
-                    manifest["models"][model]["levels"]["paragraphs"]["devices"]["gpu"]["strata"][
-                        stratum
-                    ]["metrics"]["em"]["estimate"]
-                )
+                em = manifest["models"][model]["levels"]["paragraphs"]["devices"]["gpu"]["strata"][
+                    stratum
+                ]["metrics"]["em"]["estimate"]
                 assert em == pytest.approx(1.0), (
                     f"{model} paragraph cells must be re-scored with paragraph=True, "
                     f"got {em!r} in stratum {stratum}"
+                )
+
+    def test_paragraph_strata_record_the_raw_sensitivity(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        devices_by_model = {"paddleocr": "cpu", "trocr": "gpu", "qwen-4b": "gpu", "qwen-8b": "gpu"}
+        expected_raw_em = {"all": pytest.approx(2.0 / 3.0), "no_illegible": pytest.approx(0.5)}
+        for model in MODEL_ORDER:
+            device = devices_by_model[model]
+            device_block = manifest["models"][model]["levels"]["paragraphs"]["devices"][device]
+            for stratum in STRATA_ORDER:
+                stratum_block = device_block["strata"][stratum]
+                raw = stratum_block.get("raw")
+                assert isinstance(raw, dict) and raw, (
+                    f"{model}/paragraphs/{stratum} must record the raw/un-normalized "
+                    "sensitivity next to the normalized metrics"
+                )
+                assert set(raw) == set(METRIC_KEYS)
+                for metric in METRIC_KEYS:
+                    block = raw[metric]
+                    assert is_number(block["estimate"]), f"{model}/raw/{metric}"
+                    assert len(block["ci95"]) == 2
+                    assert all(is_number(bound) for bound in block["ci95"])
+                assert raw["em"]["estimate"] == expected_raw_em[stratum], (
+                    f"{model}/paragraphs/{stratum}: raw EM must score the hyphen sample "
+                    "with paragraph=False (the dehyphenated prediction misses), "
+                    f"got {raw['em']['estimate']!r}"
                 )
 
     def test_word_and_line_cells_keep_the_plain_scoring(self, tmp_path: Path) -> None:
@@ -1249,11 +1278,9 @@ class TestParagraphScoring:
         )
 
         manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
-        paddle_lines = (
-            manifest["models"]["paddleocr"]["levels"]["lines"]["devices"]["cpu"]["strata"]["all"][
-                "metrics"
-            ]
-        )
+        paddle_lines = manifest["models"]["paddleocr"]["levels"]["lines"]["devices"]["cpu"][
+            "strata"
+        ]["all"]["metrics"]
         assert paddle_lines["em"]["estimate"] == pytest.approx(2.0 / 3.0), (
             "word/line cells must keep the plain word/line scoring"
         )
@@ -1429,9 +1456,7 @@ class TestMissingModel:
 
 
 class TestCoverageHole:
-    def test_missing_sample_in_a_model_level_device_raises(
-        self, tmp_path: Path
-    ) -> None:
+    def test_missing_sample_in_a_model_level_device_raises(self, tmp_path: Path) -> None:
         from htrbench.evaluate import EvaluateError, evaluate
 
         samples_path, entries, run_paths = build_full_fixture(tmp_path)

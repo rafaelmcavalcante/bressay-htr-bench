@@ -60,8 +60,7 @@ EXPECTED_DISCARDED = {
 }
 
 
-def read_summary() -> tuple[list[str], list[list[str]]]:
-    path = RESCORE_DIR / "summary.csv"
+def read_summary(path: Path = RESCORE_DIR / "summary.csv") -> tuple[list[str], list[list[str]]]:
     reader = list(csv.reader(path.read_text(encoding="utf-8").splitlines()))
     return reader[0], reader[1:]
 
@@ -103,10 +102,7 @@ def strata_entry(manifest: dict, model: str, level: str, device: str, stratum: s
 
 
 def v1_runs_mapping() -> dict[str, list[Path]]:
-    return {
-        model: [RESULTS_DIR / name for name in names]
-        for model, names in V1_RUN_DIRS.items()
-    }
+    return {model: [RESULTS_DIR / name for name in names] for model, names in V1_RUN_DIRS.items()}
 
 
 class TestRescoredArtifactExists:
@@ -282,17 +278,13 @@ class TestRescoredReproducibility:
             "the regeneration uses fewer bootstrap resamples)"
         )
 
-        regen_manifest = json.loads(
-            (result.output / "manifest.json").read_text(encoding="utf-8")
-        )
+        regen_manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
         assert regen_manifest["discarded"] == artifact_manifest["discarded"]
         for model in MODEL_ORDER:
             for level in LEVEL_ORDER:
                 device = EXPECTED_DEVICE[model]
                 for stratum in STRATA_ORDER:
-                    artifact_block = strata_entry(
-                        artifact_manifest, model, level, device, stratum
-                    )
+                    artifact_block = strata_entry(artifact_manifest, model, level, device, stratum)
                     regen_block = strata_entry(regen_manifest, model, level, device, stratum)
                     assert regen_block["samples"] == artifact_block["samples"], (
                         f"{model}/{level}/{device}/{stratum}: stratum samples must match"
