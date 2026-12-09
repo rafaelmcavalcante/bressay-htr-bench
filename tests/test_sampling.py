@@ -87,9 +87,17 @@ def index_path(index_entries: list[dict[str, str]], tmp_path: Path) -> Path:
     return tmp_path / "index.jsonl"
 
 
-def run_sample(index: Path, output: Path, seed: int) -> Any:
+def run_sample(index: Path, output: Path, seed: int, *extra: str) -> Any:
     return run_module(
-        "data", "sample", "--index", str(index), "--seed", str(seed), "--output", str(output)
+        "data",
+        "sample",
+        "--index",
+        str(index),
+        "--seed",
+        str(seed),
+        "--output",
+        str(output),
+        *extra,
     )
 
 
@@ -367,3 +375,55 @@ class TestInsufficientSamples:
         assert re.search(r"not enough|insufficient|unavailable", combined, re.IGNORECASE), (
             "error should name the insufficient samples or the requested target"
         )
+
+
+# ---------------------------------------------------------------------------
+# 10. --json output for scripts
+# ---------------------------------------------------------------------------
+
+
+class TestJsonOutput:
+    def test_json_flag_prints_one_object_with_result_fields(
+        self, index_path: Path, tmp_path: Path
+    ) -> None:
+        output = tmp_path / "out"
+
+        result = run_sample(index_path, output, 7, "--json")
+
+        assert result.returncode == 0, result.stderr
+        assert result.stderr == ""
+        assert result.stdout.count("\n") == 1, result.stdout
+        payload = json.loads(result.stdout)
+        assert payload == {
+            "main": sum(MAIN_COUNTS.values()),
+            "ablation": sum(ABLATION_COUNTS.values()),
+            "pages": TEST_PAGES,
+            "output": str(output),
+        }
+
+    def test_default_text_line_is_unchanged_without_json(
+        self, index_path: Path, tmp_path: Path
+    ) -> None:
+        output = tmp_path / "out"
+
+        result = run_sample(index_path, output, seed=7)
+
+        assert result.returncode == 0, result.stderr
+        assert result.stderr == ""
+        assert result.stdout == (
+            f"htrbench data sample: {sum(MAIN_COUNTS.values())} main, "
+            f"{sum(ABLATION_COUNTS.values())} ablation, "
+            f"{TEST_PAGES} pages at {output}\n"
+        )
+
+    def test_json_flag_failure_prints_error_without_json(self, tmp_path: Path) -> None:
+        small = tmp_path / "small-index.jsonl"
+        build_index(small, {"test": 5, "training": 2})
+        output = tmp_path / "out"
+
+        result = run_sample(small, output, 7, "--json")
+
+        assert result.returncode == 1
+        assert result.stdout == ""
+        assert result.stderr != ""
+        assert "Traceback" not in result.stderr
