@@ -1,13 +1,17 @@
-"""Black-box tests for the zero-shot evaluation (issue #12).
+"""Black-box tests for the zero-shot evaluation (issues #12, #38 and #49).
 
 Three layers are exercised:
 
 - The ``htrbench.evaluate`` public seam (``EvaluateError``, ``EvaluateResult``,
   ``REQUIRED_MODELS``, ``APPLICABLE_LEVELS``, ``evaluate``) against small
   synthetic fixtures built at runtime in ``tmp_path``: a samples JSONL with
-  words/lines/paragraphs ids and run directories (``predictions.parquet`` +
-  ``manifest.json``) for the four models — since issue #38, paddle/trocr
-  paragraph runs use ``mode=pipeline`` and every model covers all three levels.
+  words/lines/paragraphs ids — including illegible (``@@?@@``) and fully empty
+  references — and run directories (``predictions.parquet`` +
+  ``manifest.json``).  Since issue #49 every model covers all three levels,
+  runs carry a resolvable ``device`` (explicit ``manifest["device"]`` with the
+  ``manifest["hardware"]["kind"]`` fallback), PaddleOCR may contribute CPU and
+  GPU runs at the same level, and each ``(model, level, device)`` cell is
+  scored on two strata (``all`` and ``no_illegible``).
 - The ``htrbench evaluate`` CLI subcommand, run as ``python -m htrbench`` with
   the same subprocess harness as ``test_cli.py``.
 - The benchmark ``--sample-file`` / ``samples_file`` support and the
@@ -48,19 +52,23 @@ MODEL_LEVELS = {
     "qwen-8b": ("words", "lines", "paragraphs"),
 }
 
-SAMPLE_COUNTS = {"words": 3, "lines": 3, "paragraphs": 2}
+SAMPLE_COUNTS = {"words": 5, "lines": 4, "paragraphs": 3}
 TOTAL_SAMPLES = sum(SAMPLE_COUNTS.values())
 LEVEL_ORDER = ("words", "lines", "paragraphs")
 MODEL_ORDER = ("paddleocr", "trocr", "qwen-4b", "qwen-8b")
+STRATA_ORDER = ("all", "no_illegible")
 
 METRIC_KEYS = ("em", "em80", "cer", "wer", "levenshtein", "similarity")
 
 SUMMARY_HEADER = (
-    "model,level,mode,samples,em,em_ci_low,em_ci_high,em80,em80_ci_low,em80_ci_high,"
+    "model,level,mode,device,stratum,samples,discarded,"
+    "em,em_ci_low,em_ci_high,em80,em80_ci_low,em80_ci_high,"
     "cer,cer_ci_low,cer_ci_high,wer,wer_ci_low,wer_ci_high,"
     "levenshtein,levenshtein_ci_low,levenshtein_ci_high,"
     "similarity,similarity_ci_low,similarity_ci_high"
 )
+
+SUMMARY_COLUMNS = SUMMARY_HEADER.split(",")
 
 PREDICTION_SCHEMA = pa.schema(
     [
@@ -84,10 +92,6 @@ IMPERFECT_PREDICTION = "texto de referência lines-002 extra"
 HYPHEN_REFERENCE = "texto am-\nplamente publicado"
 HYPHEN_SAMPLE = "paragraphs-001"
 
-# Plain (un-dehyphenated) scoring of the paragraph cells: the hyphen sample
-# misses under the raw rule for every model, the other sample matches.
-RAW_PARAGRAPH_EM = 0.5
-
 PARAGRAPH_PREDICTIONS: dict[str, dict[str, str]] = {
     "paddleocr": {HYPHEN_SAMPLE: "texto amplamente publicado"},
     "qwen-4b": {HYPHEN_SAMPLE: "texto amplamente publicado"},
@@ -97,10 +101,37 @@ PARAGRAPH_PREDICTIONS: dict[str, dict[str, str]] = {
     "trocr": {HYPHEN_SAMPLE: "texto amplamentemente publicado"},
 }
 
+# Issue #49 fixtures: one illegible reference per level (marker @@?@@ on an
+# otherwise evaluable text) and fully empty references on words and lines.
+ILLEGIBLE_SAMPLES = {"words": "words-004", "lines": "lines-003", "paragraphs": "paragraphs-003"}
+EMPTY_SAMPLES = {"words": "words-005", "lines": "lines-004"}
+
+# Expected (model, level, device) strata counts for the synthetic fixture:
+# discarded = fully empty references, excluded from both strata.
+EXPECTED_STRATA_COUNTS = {
+    "words": {"all": 4, "no_illegible": 3, "discarded": 1},
+    "lines": {"all": 3, "no_illegible": 2, "discarded": 1},
+    "paragraphs": {"all": 3, "no_illegible": 2, "discarded": 0},
+}
+
+# Aggregate discarded report over the synthetic fixture.
+EXPECTED_DISCARDED = {"total": 2, "by_level": {"words": 1, "lines": 1, "paragraphs": 0}}
+
 
 # ---------------------------------------------------------------------------
 # Synthetic fixtures: samples JSONL and run directories
 # ---------------------------------------------------------------------------
+
+
+def sample_text(sample_id: str, level: str) -> str:
+    """Raw reference text for one synthetic sample."""
+    if sample_id == HYPHEN_SAMPLE:
+        return HYPHEN_REFERENCE
+    if sample_id in EMPTY_SAMPLES.values():
+        return ""
+    if sample_id == ILLEGIBLE_SAMPLES[level]:
+        return f"texto de referência {sample_id} @@?@@"
+    return f"texto de referência {sample_id}"
 
 
 def write_samples_jsonl(tmp_path: Path) -> tuple[Path, list[dict]]:
@@ -109,18 +140,13 @@ def write_samples_jsonl(tmp_path: Path) -> tuple[Path, list[dict]]:
     for level in LEVEL_ORDER:
         for i in range(1, SAMPLE_COUNTS[level] + 1):
             sample_id = f"{level}-{i:03d}"
-            text = (
-                HYPHEN_REFERENCE
-                if sample_id == HYPHEN_SAMPLE
-                else f"texto de referência {sample_id}"
-            )
             entries.append(
                 {
                     "sample_id": sample_id,
                     "level": level,
                     "page": f"page{(i - 1) // 2 + 1:02d}",
                     "split": "test",
-                    "text": text,
+                    "text": sample_text(sample_id, level),
                 }
             )
     path = tmp_path / "main-samples.jsonl"
@@ -146,8 +172,15 @@ def write_run_dir(
     manifest_overrides: dict | None = None,
     drop_fields: Sequence[str] = (),
     mode: str | None = None,
+    device: str | None = None,
+    hardware_kind: str = "cpu",
 ) -> Path:
-    """Write one run directory (predictions.parquet + manifest.json)."""
+    """Write one run directory (predictions.parquet + manifest.json).
+
+    ``device`` writes the explicit ``manifest["device"]`` field; when ``None``
+    the manifest carries no device and evaluation must fall back to
+    ``manifest["hardware"]["kind"]``.
+    """
     path.mkdir(parents=True, exist_ok=True)
     rows = [
         {
@@ -179,8 +212,10 @@ def write_run_dir(
             "split": "test",
             "seed": 42,
         },
-        "hardware": {"kind": "cpu", "name": "test-cpu", "cpu_count": 4},
+        "hardware": {"kind": hardware_kind, "name": f"test-{hardware_kind}", "cpu_count": 4},
     }
+    if device is not None:
+        manifest["device"] = device
     manifest.update(manifest_overrides or {})
     for field in drop_fields:
         manifest.pop(field, None)
@@ -188,11 +223,21 @@ def write_run_dir(
     return path
 
 
-def build_full_fixture(tmp_path: Path) -> tuple[Path, list[dict], dict[str, Path]]:
+def device_run_dir(run_paths: dict[str, Path], model: str, level: str, device: str) -> Path:
+    """The run directory written for one (model, level, device) cell."""
+    return run_paths[model] / f"{level}-{device}"
+
+
+def build_full_fixture(
+    tmp_path: Path, *, paddle_devices: Sequence[str] = ("cpu",)
+) -> tuple[Path, list[dict], dict[str, Path]]:
     """Build the samples file plus run trees for all four models.
 
-    Returns (samples path, entries, mapping of canonical model id to its run
-    parent directory, whose subdirectories hold one run per level).
+    PaddleOCR gets one run per requested device (explicit ``device`` field);
+    the other models get a single run with no ``device`` field and
+    ``hardware.kind=gpu`` so resolution must fall back to hardware.  Returns
+    (samples path, entries, mapping of canonical model id to its run parent
+    directory, whose subdirectories hold one run per level and device).
     """
     samples_path, entries = write_samples_jsonl(tmp_path)
     by_level = {level: [e for e in entries if e["level"] == level] for level in SAMPLE_COUNTS}
@@ -200,19 +245,34 @@ def build_full_fixture(tmp_path: Path) -> tuple[Path, list[dict], dict[str, Path
     run_paths: dict[str, Path] = {}
     for model, levels in MODEL_LEVELS.items():
         run_paths[model] = runs_root / model
+        devices = paddle_devices if model == "paddleocr" else ("gpu",)
         for level in levels:
-            prediction_for: dict[str, str] = {}
-            if model == "paddleocr" and level == "lines":
-                prediction_for[IMPERFECT_SAMPLE] = IMPERFECT_PREDICTION
-            if level == "paragraphs":
-                prediction_for.update(PARAGRAPH_PREDICTIONS[model])
-            write_run_dir(
-                runs_root / model / level,
-                model,
-                level,
-                by_level[level],
-                prediction_for=prediction_for,
-            )
+            for device in devices:
+                prediction_for: dict[str, str] = {}
+                if model == "paddleocr" and level == "lines" and device == "cpu":
+                    prediction_for[IMPERFECT_SAMPLE] = IMPERFECT_PREDICTION
+                if level == "paragraphs":
+                    prediction_for.update(PARAGRAPH_PREDICTIONS[model])
+                if model == "paddleocr":
+                    write_run_dir(
+                        device_run_dir(run_paths, model, level, device),
+                        model,
+                        level,
+                        by_level[level],
+                        prediction_for=prediction_for,
+                        device=device,
+                        hardware_kind=device,
+                    )
+                else:
+                    write_run_dir(
+                        device_run_dir(run_paths, model, level, device),
+                        model,
+                        level,
+                        by_level[level],
+                        prediction_for=prediction_for,
+                        device=None,
+                        hardware_kind="gpu",
+                    )
     return samples_path, entries, run_paths
 
 
@@ -233,6 +293,36 @@ def read_summary(path: Path) -> tuple[list[str], list[list[str]]]:
 
 def is_number(value: object) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def expected_summary_keys(paddle_devices: Sequence[str] = ("cpu",)) -> list[tuple[str, ...]]:
+    """The (model, level, device, stratum) rows summary.csv must contain, in order."""
+    keys: list[tuple[str, ...]] = []
+    for model in MODEL_ORDER:
+        devices = paddle_devices if model == "paddleocr" else ("gpu",)
+        for level in LEVEL_ORDER:
+            for device in devices:
+                for stratum in STRATA_ORDER:
+                    keys.append((model, level, device, stratum))
+    return keys
+
+
+def strata_entry(manifest: dict, model: str, level: str, device: str, stratum: str) -> dict:
+    return manifest["models"][model]["levels"][level]["devices"][device]["strata"][stratum]
+
+
+def evaluable_split(rows: Sequence[dict], *, paragraph: bool) -> tuple[list[dict], list[dict]]:
+    """Split run rows into evaluable samples and the no_illegible subset."""
+    from htrbench.metrics import normalize_paragraph_text, normalize_text, score
+
+    normalize = normalize_paragraph_text if paragraph else normalize_text
+    evaluable = [row for row in rows if normalize(row["reference"])]
+    no_illegible = [
+        row
+        for row in evaluable
+        if not score(row["reference"], row["prediction"], paragraph=paragraph).has_illegible
+    ]
+    return evaluable, no_illegible
 
 
 # ---------------------------------------------------------------------------
@@ -303,6 +393,25 @@ class TestEvaluateSuccess:
         assert manifest["samples"]["count"] == TOTAL_SAMPLES
         assert manifest["samples"]["levels"] == SAMPLE_COUNTS
         assert "main-samples.jsonl" in manifest["samples"]["path"]
+        assert manifest["strata"] == ["all", "no_illegible"], (
+            "the aggregate manifest must declare the two strata of issue #49"
+        )
+
+    def test_aggregate_manifest_records_discarded_empty_references(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["discarded"]["empty_reference"] == EXPECTED_DISCARDED, (
+            "fully empty references must be counted per level and in total"
+        )
 
     def test_aggregate_manifest_models_carry_source_manifest_provenance(
         self, tmp_path: Path
@@ -322,14 +431,53 @@ class TestEvaluateSuccess:
         paddle = manifest["models"]["paddleocr"]
         assert paddle["checkpoint"] == CHECKPOINTS["paddleocr"]
         run_entry = paddle["runs"][0]
-        for key in ("path", "manifest", "commit", "seed", "config", "hardware"):
+        for key in (
+            "path",
+            "manifest",
+            "samples",
+            "device",
+            "commit",
+            "seed",
+            "config",
+            "hardware",
+        ):
             assert key in run_entry, f"run entry must carry {key!r} from the source manifest"
+        assert run_entry["device"] == "cpu", "the explicit manifest device must be reported"
         assert run_entry["commit"] == "f" * 40
         assert run_entry["seed"] == 42
         assert run_entry["config"]["cost_config"] == "configs/custo.yaml"
         assert run_entry["hardware"]["kind"] == "cpu"
 
-    def test_aggregate_levels_have_all_six_metrics_with_ci_for_every_model_level(
+        trocr_entry = manifest["models"]["trocr"]["runs"][0]
+        assert trocr_entry["device"] == "gpu", (
+            "without an explicit device the run must fall back to hardware.kind"
+        )
+
+    def test_aggregate_manifest_groups_levels_by_device(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        paddle_words = manifest["models"]["paddleocr"]["levels"]["words"]
+        assert "N/A" not in (paddle_words,), "no level may remain N/A in the complete fixture"
+        cpu_block = paddle_words["devices"]["cpu"]
+        assert cpu_block["mode"] == "isolated"
+        assert cpu_block["discarded"] == EXPECTED_STRATA_COUNTS["words"]["discarded"]
+        assert set(cpu_block["strata"]) == {"all", "no_illegible"}
+
+        trocr_paragraphs = manifest["models"]["trocr"]["levels"]["paragraphs"]
+        assert set(trocr_paragraphs["devices"]) == {"gpu"}, (
+            "trocr must be grouped under the hardware-fallback gpu device"
+        )
+
+    def test_aggregate_levels_have_all_six_metrics_with_ci_for_every_stratum(
         self, tmp_path: Path
     ) -> None:
         from htrbench.evaluate import evaluate
@@ -343,24 +491,28 @@ class TestEvaluateSuccess:
         )
 
         manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
-        for model, levels in MODEL_LEVELS.items():
-            model_entry = manifest["models"][model]
-            for level in ("words", "lines", "paragraphs"):
-                assert level in levels, (
+        for model in MODEL_ORDER:
+            for level in LEVEL_ORDER:
+                level_entry = manifest["models"][model]["levels"][level]
+                assert level_entry != "N/A", (
                     f"since issue #38 every model covers {level}; {model} must not be N/A"
                 )
-                level_entry = model_entry["levels"][level]
-                assert level_entry["samples"] == SAMPLE_COUNTS[level]
-                assert set(level_entry["metrics"]) == set(METRIC_KEYS)
-                for metric in METRIC_KEYS:
-                    block = level_entry["metrics"][metric]
-                    assert is_number(block["estimate"])
-                    assert len(block["ci95"]) == 2
-                    assert all(is_number(bound) for bound in block["ci95"])
-                    assert (
-                        block["ci95"][0] <= block["estimate"] <= block["ci95"][1]
-                        or block["ci95"][0] == block["ci95"][1]
-                    ), f"{model}/{level}/{metric}: CI must bracket the estimate or degenerate"
+                for device, device_block in level_entry["devices"].items():
+                    for stratum, stratum_block in device_block["strata"].items():
+                        assert stratum in STRATA_ORDER
+                        assert set(stratum_block["metrics"]) == set(METRIC_KEYS)
+                        for metric in METRIC_KEYS:
+                            block = stratum_block["metrics"][metric]
+                            assert is_number(block["estimate"])
+                            assert len(block["ci95"]) == 2
+                            assert all(is_number(bound) for bound in block["ci95"])
+                            assert (
+                                block["ci95"][0] <= block["estimate"] <= block["ci95"][1]
+                                or block["ci95"][0] == block["ci95"][1]
+                            ), (
+                                f"{model}/{level}/{device}/{stratum}/{metric}: CI must bracket "
+                                "the estimate or degenerate"
+                            )
 
     def test_metrics_are_recomputed_from_reference_and_prediction(self, tmp_path: Path) -> None:
         from htrbench.evaluate import evaluate
@@ -379,10 +531,14 @@ class TestEvaluateSuccess:
 
         manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
 
-        trocr_rows = run_rows(run_paths["trocr"] / "lines")
-        trocr_lines = manifest["models"]["trocr"]["levels"]["lines"]
-        em_values = [score(row["reference"], row["prediction"]).em for row in trocr_rows.values()]
-        pages = [row["page"] for row in trocr_rows.values()]
+        trocr_rows = run_rows(device_run_dir(run_paths, "trocr", "lines", "gpu"))
+        evaluable, _ = evaluable_split(list(trocr_rows.values()), paragraph=False)
+        trocr_lines = manifest["models"]["trocr"]["levels"]["lines"]["devices"]["gpu"]["strata"][
+            "all"
+        ]
+        assert trocr_lines["samples"] == len(evaluable)
+        em_values = [score(row["reference"], row["prediction"]).em for row in evaluable]
+        pages = [row["page"] for row in evaluable]
         assert trocr_lines["metrics"]["em"]["estimate"] == pytest.approx(
             sum(em_values) / len(em_values)
         )
@@ -391,9 +547,12 @@ class TestEvaluateSuccess:
         )
         assert trocr_lines["metrics"]["em"]["ci95"] == pytest.approx([low, high])
 
-        paddle_rows = run_rows(run_paths["paddleocr"] / "lines")
-        paddle_lines = manifest["models"]["paddleocr"]["levels"]["lines"]
-        paddle_em = [score(row["reference"], row["prediction"]).em for row in paddle_rows.values()]
+        paddle_rows = run_rows(device_run_dir(run_paths, "paddleocr", "lines", "cpu"))
+        paddle_lines = manifest["models"]["paddleocr"]["levels"]["lines"]["devices"]["cpu"][
+            "strata"
+        ]["all"]
+        evaluable_paddle, _ = evaluable_split(list(paddle_rows.values()), paragraph=False)
+        paddle_em = [score(row["reference"], row["prediction"]).em for row in evaluable_paddle]
         assert paddle_lines["metrics"]["em"]["estimate"] == pytest.approx(
             sum(paddle_em) / len(paddle_em)
         )
@@ -401,11 +560,428 @@ class TestEvaluateSuccess:
             "the imperfect prediction must lower the aggregate EM"
         )
 
-    def test_paired_comparisons_cover_every_comparable_pair(self, tmp_path: Path) -> None:
+    def test_strata_split_evaluable_samples_and_report_discards(self, tmp_path: Path) -> None:
         from htrbench.evaluate import evaluate
-        from htrbench.metrics import paired_bootstrap, score
+        from htrbench.metrics import score
 
         samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        for model in MODEL_ORDER:
+            for level in LEVEL_ORDER:
+                paragraph = level == "paragraphs"
+                for device, block in manifest["models"][model]["levels"][level]["devices"].items():
+                    rows = list(run_rows(device_run_dir(run_paths, model, level, device)).values())
+                    evaluable, no_illegible = evaluable_split(rows, paragraph=paragraph)
+                    assert block["discarded"] == len(rows) - len(evaluable), (
+                        f"{model}/{level}/{device}: discarded must count only fully empty "
+                        "references"
+                    )
+                    assert block["strata"]["all"]["samples"] == len(evaluable), (
+                        f"{model}/{level}/{device}: stratum all must include every evaluable sample"
+                    )
+                    assert block["strata"]["no_illegible"]["samples"] == len(no_illegible), (
+                        f"{model}/{level}/{device}: stratum no_illegible must exclude exactly "
+                        "the @@?@@-marked samples"
+                    )
+                    for stratum, subset in (
+                        ("all", evaluable),
+                        ("no_illegible", no_illegible),
+                    ):
+                        em_values = [
+                            score(row["reference"], row["prediction"], paragraph=paragraph).em
+                            for row in subset
+                        ]
+                        estimate = strata_entry(manifest, model, level, device, stratum)["metrics"][
+                            "em"
+                        ]["estimate"]
+                        assert estimate == pytest.approx(sum(em_values) / len(em_values)), (
+                            f"{model}/{level}/{device}/{stratum}: stratum metrics must be "
+                            "computed on exactly that stratum's samples"
+                        )
+
+    def test_expected_strata_and_discard_counts_per_level(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        for level, expected in EXPECTED_STRATA_COUNTS.items():
+            block = manifest["models"]["paddleocr"]["levels"][level]["devices"]["cpu"]
+            assert block["discarded"] == expected["discarded"]
+            assert block["strata"]["all"]["samples"] == expected["all"]
+            assert block["strata"]["no_illegible"]["samples"] == expected["no_illegible"]
+
+
+# ---------------------------------------------------------------------------
+# 2b. Device resolution and CPU/GPU coexistence (issue #49)
+# ---------------------------------------------------------------------------
+
+
+class TestDeviceResolution:
+    def test_paddle_cpu_and_gpu_runs_are_accepted_at_the_same_level(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import EvaluateResult, evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path, paddle_devices=("cpu", "gpu"))
+        output = tmp_path / "eval-out"
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            output,
+        )
+
+        assert isinstance(result, EvaluateResult)
+        assert result.models == 4
+        assert (output / "summary.csv").exists()
+
+        _, rows = read_summary(result.summary)
+        paddle_rows = [row for row in rows if row[0] == "paddleocr"]
+        paddle_devices = {row[3] for row in paddle_rows}
+        assert paddle_devices == {"cpu", "gpu"}, (
+            "Paddle must contribute one device cell for cpu and one for gpu"
+        )
+
+    def test_paddle_cpu_and_gpu_cells_keep_independent_metrics(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path, paddle_devices=("cpu", "gpu"))
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        lines = manifest["models"]["paddleocr"]["levels"]["lines"]["devices"]
+        cpu_em = lines["cpu"]["strata"]["all"]["metrics"]["em"]["estimate"]
+        gpu_em = lines["gpu"]["strata"]["all"]["metrics"]["em"]["estimate"]
+        assert cpu_em == pytest.approx(2.0 / 3.0), "the imperfect prediction belongs to the cpu run"
+        assert gpu_em == pytest.approx(1.0), "the gpu run has exact predictions"
+        assert cpu_em != gpu_em, "cpu and gpu cells must be scored as separate groups"
+
+    def test_explicit_device_wins_over_hardware_kind(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, entries, run_paths = build_full_fixture(tmp_path)
+        words = [entry for entry in entries if entry["level"] == "words"]
+        write_run_dir(
+            device_run_dir(run_paths, "paddleocr", "words", "cpu"),
+            "paddleocr",
+            "words",
+            words,
+            device="gpu",
+            hardware_kind="cpu",
+        )
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        _, rows = read_summary(result.summary)
+        keys = {(row[0], row[1], row[3]) for row in rows}
+        assert ("paddleocr", "words", "gpu") in keys, (
+            "an explicit manifest['device']='gpu' must win over hardware.kind='cpu'"
+        )
+        assert ("paddleocr", "words", "cpu") not in keys
+
+    def test_device_is_unknown_when_no_source_matches(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, entries, run_paths = build_full_fixture(tmp_path)
+        words = [entry for entry in entries if entry["level"] == "words"]
+        write_run_dir(
+            device_run_dir(run_paths, "trocr", "words", "gpu"),
+            "trocr",
+            "words",
+            words,
+            device=None,
+            hardware_kind="tpu",
+        )
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        _, rows = read_summary(result.summary)
+        keys = {(row[0], row[1], row[3]) for row in rows}
+        assert ("trocr", "words", "unknown") in keys, (
+            "a run with neither device nor a cpu/gpu hardware kind must resolve to 'unknown'"
+        )
+
+
+class TestDuplicateRuns:
+    def test_two_runs_for_the_same_model_level_device_raise_duplicate_error(
+        self, tmp_path: Path
+    ) -> None:
+        from htrbench.evaluate import EvaluateError, evaluate
+
+        samples_path, entries, run_paths = build_full_fixture(
+            tmp_path, paddle_devices=("cpu", "gpu")
+        )
+        lines = [entry for entry in entries if entry["level"] == "lines"]
+        repeated = write_run_dir(
+            tmp_path / "runs" / "paddleocr-lines-gpu-repeat",
+            "paddleocr",
+            "lines",
+            lines,
+            device="gpu",
+            hardware_kind="gpu",
+        )
+
+        with pytest.raises(EvaluateError) as excinfo:
+            evaluate(
+                {"paddleocr": [run_paths["paddleocr"], repeated]}
+                | {model: [path] for model, path in run_paths.items() if model != "paddleocr"},
+                samples_path,
+                tmp_path / "eval-out",
+                resamples=10,
+            )
+
+        message = str(excinfo.value).lower()
+        assert "duplicate" in message
+        assert "paddleocr" in message
+        assert "lines" in message
+        assert "gpu" in message, (
+            f"the error must cite the colliding (model, level, device), got: {excinfo.value}"
+        )
+
+    def test_runs_resolved_to_the_same_device_by_hardware_fallback_collide(
+        self, tmp_path: Path
+    ) -> None:
+        from htrbench.evaluate import EvaluateError, evaluate
+
+        samples_path, entries, run_paths = build_full_fixture(tmp_path)
+        lines = [entry for entry in entries if entry["level"] == "lines"]
+        fallback = write_run_dir(
+            tmp_path / "runs" / "paddleocr-lines-fallback",
+            "paddleocr",
+            "lines",
+            lines,
+            device=None,
+            hardware_kind="cpu",
+        )
+
+        with pytest.raises(EvaluateError) as excinfo:
+            evaluate(
+                {"paddleocr": [run_paths["paddleocr"], fallback]}
+                | {model: [path] for model, path in run_paths.items() if model != "paddleocr"},
+                samples_path,
+                tmp_path / "eval-out",
+                resamples=10,
+            )
+
+        message = str(excinfo.value).lower()
+        assert "duplicate" in message
+        assert "paddleocr" in message
+        assert "lines" in message
+        assert "cpu" in message, (
+            f"a hardware fallback to cpu must collide with the explicit cpu run, "
+            f"got: {excinfo.value}"
+        )
+
+
+class TestCoveragePerDevice:
+    def test_coverage_is_validated_per_device_not_across_devices(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import EvaluateError, evaluate
+
+        samples_path, entries, run_paths = build_full_fixture(
+            tmp_path, paddle_devices=("cpu", "gpu")
+        )
+        words = [entry for entry in entries if entry["level"] == "words"]
+        write_run_dir(
+            device_run_dir(run_paths, "paddleocr", "words", "cpu"),
+            "paddleocr",
+            "words",
+            words[:-1],
+            device="cpu",
+            hardware_kind="cpu",
+        )
+
+        with pytest.raises(EvaluateError) as excinfo:
+            evaluate(
+                {model: [path] for model, path in run_paths.items()},
+                samples_path,
+                tmp_path / "eval-out",
+                resamples=10,
+            )
+
+        message = str(excinfo.value)
+        assert "paddleocr" in message
+        assert "words" in message
+        assert "1" in message, "the error must report the number of missing samples"
+        assert "missing" in message.lower(), (
+            "the gpu run must not compensate the cpu run's missing sample"
+        )
+
+
+# ---------------------------------------------------------------------------
+# 2c. Empty strata must degrade gracefully, never crash the aggregate
+# ---------------------------------------------------------------------------
+
+
+class TestEmptyStrata:
+    def _rewrite_samples(self, tmp_path: Path, entries: list[dict]) -> Path:
+        path = tmp_path / "main-samples.jsonl"
+        path.write_text("\n".join(json.dumps(entry) for entry in entries) + "\n", encoding="utf-8")
+        return path
+
+    def _rewrite_level_runs(
+        self, run_paths: dict[str, Path], model: str, level: str, entries: list[dict]
+    ) -> None:
+        device = "cpu" if model == "paddleocr" else "gpu"
+        write_run_dir(
+            device_run_dir(run_paths, model, level, device),
+            model,
+            level,
+            entries,
+            device=device if model == "paddleocr" else None,
+            hardware_kind=device,
+        )
+
+    def _device_of(self, model: str) -> str:
+        return "cpu" if model == "paddleocr" else "gpu"
+
+    def test_level_with_only_empty_references_yields_empty_strata(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, entries, run_paths = build_full_fixture(tmp_path)
+        for entry in entries:
+            if entry["level"] == "words":
+                entry["text"] = ""
+        samples_path = self._rewrite_samples(tmp_path, entries)
+        words = [entry for entry in entries if entry["level"] == "words"]
+        for model in MODEL_ORDER:
+            self._rewrite_level_runs(run_paths, model, "words", words)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        for model in MODEL_ORDER:
+            device = self._device_of(model)
+            block = manifest["models"][model]["levels"]["words"]["devices"][device]
+            assert block["discarded"] == SAMPLE_COUNTS["words"], (
+                f"{model}/words: every run row has an empty reference and must be discarded"
+            )
+            for stratum in STRATA_ORDER:
+                stratum_block = block["strata"][stratum]
+                assert stratum_block["samples"] == 0
+                assert stratum_block["metrics"] is None, (
+                    f"{model}/words/{stratum}: an empty stratum must report metrics=None "
+                    "instead of crashing the bootstrap"
+                )
+        assert manifest["discarded"]["empty_reference"] == {
+            "total": SAMPLE_COUNTS["words"] + 1,
+            "by_level": {"words": SAMPLE_COUNTS["words"], "lines": 1, "paragraphs": 0},
+        }, "the discarded report must keep coming from the (rewritten) sample file"
+
+        _, rows = read_summary(result.summary)
+        by_key = {(row[0], row[1], row[3], row[4]): row for row in rows}
+        for model in MODEL_ORDER:
+            device = self._device_of(model)
+            for stratum in STRATA_ORDER:
+                row = by_key[(model, "words", device, stratum)]
+                assert row[SUMMARY_COLUMNS.index("samples")] == "0"
+                assert row[SUMMARY_COLUMNS.index("discarded")] == str(SAMPLE_COUNTS["words"])
+                for metric in METRIC_KEYS:
+                    col = SUMMARY_COLUMNS.index(metric)
+                    assert all(cell == "N/A" for cell in row[col : col + 3]), (
+                        f"{model}/words/{stratum}: every metric cell of an empty stratum "
+                        f"must be N/A, got {row[col : col + 3]!r}"
+                    )
+
+    def test_level_with_only_illegible_references_leaves_no_illegible_empty(
+        self, tmp_path: Path
+    ) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, entries, run_paths = build_full_fixture(tmp_path)
+        for entry in entries:
+            if entry["level"] == "paragraphs":
+                entry["text"] = f"texto de referência {entry['sample_id']} @@?@@"
+        samples_path = self._rewrite_samples(tmp_path, entries)
+        paragraphs = [entry for entry in entries if entry["level"] == "paragraphs"]
+        for model in MODEL_ORDER:
+            self._rewrite_level_runs(run_paths, model, "paragraphs", paragraphs)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        for model in MODEL_ORDER:
+            device = self._device_of(model)
+            block = manifest["models"][model]["levels"]["paragraphs"]["devices"][device]
+            assert block["discarded"] == 0, (
+                f"{model}/paragraphs: @@?@@-marked references are evaluable, not discarded"
+            )
+            all_block = block["strata"]["all"]
+            assert all_block["samples"] == SAMPLE_COUNTS["paragraphs"]
+            assert is_number(all_block["metrics"]["em"]["estimate"]), (
+                f"{model}/paragraphs/all: the non-empty stratum must keep numeric metrics"
+            )
+            empty = block["strata"]["no_illegible"]
+            assert empty["samples"] == 0
+            assert empty["metrics"] is None
+            assert empty.get("raw") is None, (
+                f"{model}/paragraphs/no_illegible: an empty stratum must not carry a raw "
+                "sensitivity block"
+            )
+        assert manifest["discarded"]["empty_reference"] == EXPECTED_DISCARDED, (
+            "no sample became empty, so the discarded report must stay unchanged"
+        )
+
+        _, rows = read_summary(result.summary)
+        by_key = {(row[0], row[1], row[3], row[4]): row for row in rows}
+        for model in MODEL_ORDER:
+            device = self._device_of(model)
+            row_all = by_key[(model, "paragraphs", device, "all")]
+            assert is_number(float(row_all[SUMMARY_COLUMNS.index("em")]))
+            row_empty = by_key[(model, "paragraphs", device, "no_illegible")]
+            assert row_empty[SUMMARY_COLUMNS.index("samples")] == "0"
+            for metric in METRIC_KEYS:
+                col = SUMMARY_COLUMNS.index(metric)
+                assert all(cell == "N/A" for cell in row_empty[col : col + 3]), (
+                    f"{model}/paragraphs/no_illegible: every metric cell of the empty "
+                    f"stratum must be N/A, got {row_empty[col : col + 3]!r}"
+                )
+
+
+# ---------------------------------------------------------------------------
+# 3. Paired comparisons
+# ---------------------------------------------------------------------------
+
+
+class TestPairedComparisons:
+    def test_paired_comparisons_cover_every_comparable_pair_per_device_and_stratum(
+        self, tmp_path: Path
+    ) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path, paddle_devices=("cpu", "gpu"))
         seed, resamples = 42, 2000
 
         result = evaluate(
@@ -418,35 +994,79 @@ class TestEvaluateSuccess:
 
         manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
         paired = manifest["paired"]
-        found = {(entry["level"], frozenset((entry["a"], entry["b"]))) for entry in paired}
-        expected: set[tuple[str, frozenset[str]]] = set()
+        found = {
+            (entry["level"], entry["device"], entry["stratum"], frozenset((entry["a"], entry["b"])))
+            for entry in paired
+        }
+        expected: set[tuple[str, str, str, frozenset[str]]] = set()
         for level in LEVEL_ORDER:
-            applicable = [model for model in MODEL_ORDER if level in MODEL_LEVELS[model]]
-            for i, a in enumerate(applicable):
-                for b in applicable[i + 1 :]:
-                    expected.add((level, frozenset((a, b))))
-        assert found == expected, "every applicable model pair needs a paired test per level"
+            for device, models in (("cpu", ["paddleocr"]), ("gpu", list(MODEL_ORDER))):
+                if len(models) < 2:
+                    continue
+                for stratum in STRATA_ORDER:
+                    for i, first in enumerate(models):
+                        for second in models[i + 1 :]:
+                            expected.add((level, device, stratum, frozenset((first, second))))
+        assert found == expected, (
+            "every model pair needs a paired test per (level, device, stratum); "
+            f"missing={expected - found}, extra={found - expected}"
+        )
 
         for entry in paired:
+            for key in (
+                "level",
+                "device",
+                "stratum",
+                "a",
+                "b",
+                "metric",
+                "samples",
+                "estimate",
+                "ci95",
+                "p_value",
+                "indistinguishable",
+            ):
+                assert key in entry, f"paired entries must carry {key!r}"
             assert entry["metric"] == "em"
-            assert entry["samples"] == SAMPLE_COUNTS[entry["level"]]
+            assert entry["stratum"] in STRATA_ORDER
             assert is_number(entry["estimate"])
             assert len(entry["ci95"]) == 2
             assert all(is_number(bound) for bound in entry["ci95"])
             assert is_number(entry["p_value"])
             assert isinstance(entry["indistinguishable"], bool)
 
+    def test_paired_comparison_is_computed_on_the_stratum_samples(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+        from htrbench.metrics import paired_bootstrap, score
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path, paddle_devices=("cpu", "gpu"))
+        seed, resamples = 42, 2000
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+            seed=seed,
+            resamples=resamples,
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
         comparison = next(
             entry
-            for entry in paired
-            if entry["level"] == "lines" and {entry["a"], entry["b"]} == {"paddleocr", "trocr"}
+            for entry in manifest["paired"]
+            if (entry["level"], entry["device"], entry["stratum"]) == ("lines", "gpu", "all")
+            and {entry["a"], entry["b"]} == {"paddleocr", "trocr"}
         )
-        rows_a = run_rows(run_paths[comparison["a"]] / "lines")
-        rows_b = run_rows(run_paths[comparison["b"]] / "lines")
+        rows_a = run_rows(device_run_dir(run_paths, "paddleocr", "lines", "gpu"))
+        rows_b = run_rows(device_run_dir(run_paths, "trocr", "lines", "gpu"))
+        evaluable, _ = evaluable_split(list(rows_a.values()), paragraph=False)
+        assert comparison["samples"] == len(evaluable), (
+            "the paired comparison must cover the stratum's evaluable samples"
+        )
         differences = [
-            score(rows_b[sample_id]["reference"], rows_b[sample_id]["prediction"]).em
-            - score(rows_a[sample_id]["reference"], rows_a[sample_id]["prediction"]).em
-            for sample_id in rows_a
+            score(rows_b[row["sample_id"]]["reference"], rows_b[row["sample_id"]]["prediction"]).em
+            - score(row["reference"], row["prediction"]).em
+            for row in evaluable
         ]
         expected_result = paired_bootstrap(differences, seed=seed, resamples=resamples)
         assert comparison["estimate"] == pytest.approx(expected_result.estimate)
@@ -456,45 +1076,84 @@ class TestEvaluateSuccess:
         assert comparison["p_value"] == pytest.approx(expected_result.p_value)
         assert comparison["indistinguishable"] == expected_result.indistinguishable
 
-        paragraph_comparison = next(
+        no_illegible = next(
             entry
-            for entry in paired
-            if entry["level"] == "paragraphs" and {entry["a"], entry["b"]} == {"paddleocr", "trocr"}
+            for entry in manifest["paired"]
+            if (entry["level"], entry["device"], entry["stratum"])
+            == ("lines", "gpu", "no_illegible")
+            and {entry["a"], entry["b"]} == {"paddleocr", "trocr"}
         )
-        rows_a = run_rows(run_paths[paragraph_comparison["a"]] / "paragraphs")
-        rows_b = run_rows(run_paths[paragraph_comparison["b"]] / "paragraphs")
+        no_il_rows, _ = evaluable_split(list(rows_a.values()), paragraph=False)
+        no_il_rows = [
+            row
+            for row in no_il_rows
+            if not score(row["reference"], row["prediction"]).has_illegible
+        ]
+        assert no_illegible["samples"] == len(no_il_rows), (
+            "the no_illegible paired comparison must exclude exactly the @@?@@-marked samples"
+        )
         differences = [
-            score(
-                rows_b[sample_id]["reference"],
-                rows_b[sample_id]["prediction"],
-                paragraph=True,
-            ).em
-            - score(
-                rows_a[sample_id]["reference"],
-                rows_a[sample_id]["prediction"],
-                paragraph=True,
-            ).em
-            for sample_id in rows_a
+            score(rows_b[row["sample_id"]]["reference"], rows_b[row["sample_id"]]["prediction"]).em
+            - score(row["reference"], row["prediction"]).em
+            for row in no_il_rows
         ]
         expected_result = paired_bootstrap(differences, seed=seed, resamples=resamples)
-        assert paragraph_comparison["estimate"] == pytest.approx(expected_result.estimate), (
+        assert no_illegible["estimate"] == pytest.approx(expected_result.estimate)
+
+    def test_paragraph_paired_comparisons_use_dehyphenation(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+        from htrbench.metrics import paired_bootstrap, score
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path, paddle_devices=("cpu", "gpu"))
+        seed, resamples = 42, 2000
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+            seed=seed,
+            resamples=resamples,
+        )
+
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        comparison = next(
+            entry
+            for entry in manifest["paired"]
+            if (entry["level"], entry["device"], entry["stratum"])
+            == ("paragraphs", "gpu", "no_illegible")
+            and {entry["a"], entry["b"]} == {"paddleocr", "trocr"}
+        )
+        rows_a = run_rows(device_run_dir(run_paths, "paddleocr", "paragraphs", "gpu"))
+        rows_b = run_rows(device_run_dir(run_paths, "trocr", "paragraphs", "gpu"))
+        _, no_illegible = evaluable_split(list(rows_a.values()), paragraph=True)
+        differences = [
+            score(
+                rows_b[row["sample_id"]]["reference"],
+                rows_b[row["sample_id"]]["prediction"],
+                paragraph=True,
+            ).em
+            - score(row["reference"], row["prediction"], paragraph=True).em
+            for row in no_illegible
+        ]
+        expected_result = paired_bootstrap(differences, seed=seed, resamples=resamples)
+        assert comparison["samples"] == len(no_illegible), (
+            "the no_illegible paired comparison must exclude the @@?@@-marked sample"
+        )
+        assert comparison["estimate"] == pytest.approx(expected_result.estimate), (
             "paragraph paired comparisons must score both sides with paragraph=True "
             "(dehyphenation); a plain-scored implementation would differ here"
         )
-        assert paragraph_comparison["ci95"] == pytest.approx(
-            [expected_result.ci_low, expected_result.ci_high]
-        )
-        assert paragraph_comparison["p_value"] == pytest.approx(expected_result.p_value)
-        assert paragraph_comparison["indistinguishable"] == expected_result.indistinguishable
 
 
 # ---------------------------------------------------------------------------
-# 3. summary.csv
+# 4. summary.csv
 # ---------------------------------------------------------------------------
 
 
 class TestSummaryCsv:
-    def test_header_and_one_row_per_model_and_level_in_order(self, tmp_path: Path) -> None:
+    def test_header_and_one_row_per_model_level_device_stratum_in_order(
+        self, tmp_path: Path
+    ) -> None:
         from htrbench.evaluate import evaluate
 
         samples_path, _, run_paths = build_full_fixture(tmp_path)
@@ -506,13 +1165,34 @@ class TestSummaryCsv:
         )
 
         header, rows = read_summary(result.summary)
-        assert header == SUMMARY_HEADER.split(","), (
-            "the summary header must be exactly the agreed column list, with 'mode' "
-            "right after 'level'"
+        assert header == SUMMARY_COLUMNS, (
+            "the summary header must be exactly the agreed column list, with device and "
+            "stratum between mode and samples"
         )
-        assert [(row[0], row[1]) for row in rows] == [
-            (model, level) for model in MODEL_ORDER for level in LEVEL_ORDER
-        ]
+        assert [(row[0], row[1], row[3], row[4]) for row in rows] == expected_summary_keys(), (
+            "one row per (model, level, device, stratum), models in canonical order, "
+            "stratum 'all' before 'no_illegible'"
+        )
+
+    def test_each_combination_appears_exactly_once(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path, paddle_devices=("cpu", "gpu"))
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+        )
+
+        header, rows = read_summary(result.summary)
+        assert header == SUMMARY_COLUMNS
+        keys = [(row[0], row[1], row[3], row[4]) for row in rows]
+        assert len(keys) == len(set(keys)), "no (model, level, device, stratum) may repeat"
+        assert keys == expected_summary_keys(("cpu", "gpu")), (
+            "with two paddle devices the summary must stay ordered: model, level, "
+            "device (alphabetical), stratum"
+        )
 
     def test_mode_column_distinguishes_isolated_from_pipeline(self, tmp_path: Path) -> None:
         from htrbench.evaluate import evaluate
@@ -527,19 +1207,19 @@ class TestSummaryCsv:
 
         header, rows = read_summary(result.summary)
         assert header[2] == "mode"
-        mode_by_key = {(row[0], row[1]): row[2] for row in rows}
-        for model in ("paddleocr", "trocr"):
-            assert mode_by_key[(model, "paragraphs")] == "pipeline", (
+        mode_by_key = {(row[0], row[1], row[3]): row[2] for row in rows}
+        for model, device in (("paddleocr", "cpu"), ("trocr", "gpu")):
+            assert mode_by_key[(model, "paragraphs", device)] == "pipeline", (
                 f"{model} paragraphs must be labelled mode=pipeline"
             )
-            assert mode_by_key[(model, "words")] == "isolated"
-            assert mode_by_key[(model, "lines")] == "isolated"
+            assert mode_by_key[(model, "words", device)] == "isolated"
+            assert mode_by_key[(model, "lines", device)] == "isolated"
         for model in ("qwen-4b", "qwen-8b"):
-            assert mode_by_key[(model, "paragraphs")] == "isolated", (
+            assert mode_by_key[(model, "paragraphs", "gpu")] == "isolated", (
                 f"{model} paragraphs stay isolated (vlm), never pipeline"
             )
-            assert mode_by_key[(model, "words")] == "isolated"
-            assert mode_by_key[(model, "lines")] == "isolated"
+            assert mode_by_key[(model, "words", "gpu")] == "isolated"
+            assert mode_by_key[(model, "lines", "gpu")] == "isolated"
 
     def test_no_na_cells_remain(self, tmp_path: Path) -> None:
         from htrbench.evaluate import evaluate
@@ -558,10 +1238,10 @@ class TestSummaryCsv:
                 f"no cell may remain N/A now that paragraphs are covered: {row!r}"
             )
 
-    def test_paragraph_cells_are_numeric(self, tmp_path: Path) -> None:
+    def test_samples_and_discarded_columns_match_the_manifest(self, tmp_path: Path) -> None:
         from htrbench.evaluate import evaluate
 
-        samples_path, _, run_paths = build_full_fixture(tmp_path)
+        samples_path, _, run_paths = build_full_fixture(tmp_path, paddle_devices=("cpu", "gpu"))
 
         result = evaluate(
             {model: [path] for model, path in run_paths.items()},
@@ -569,18 +1249,19 @@ class TestSummaryCsv:
             tmp_path / "eval-out",
         )
 
-        _, rows = read_summary(result.summary)
-        by_key = {(row[0], row[1]): row for row in rows}
-        for model in MODEL_ORDER:
-            row = by_key[(model, "paragraphs")]
-            assert row[3] == str(SAMPLE_COUNTS["paragraphs"])
-            # Metric estimates sit at every third cell starting at index 4.
-            for index in (4, 7, 10, 13, 16, 19):
-                assert is_number(float(row[index])), (
-                    f"{model} paragraphs metric cell {header_name(index)} must be numeric"
-                )
-                assert is_number(float(row[index + 1])), "CI low must be numeric"
-                assert is_number(float(row[index + 2])), "CI high must be numeric"
+        header, rows = read_summary(result.summary)
+        manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        samples_col = SUMMARY_COLUMNS.index("samples")
+        discarded_col = SUMMARY_COLUMNS.index("discarded")
+        for row in rows:
+            block = strata_entry(manifest, row[0], row[1], row[3], row[4])
+            assert row[samples_col] == str(block["samples"]), (
+                f"the samples column must mirror the stratum count for {row!r}"
+            )
+            device_block = manifest["models"][row[0]]["levels"][row[1]]["devices"][row[3]]
+            assert row[discarded_col] == str(device_block["discarded"]), (
+                f"the discarded column must mirror the per-device discard count for {row!r}"
+            )
 
     def test_numeric_cells_match_the_aggregated_metrics(self, tmp_path: Path) -> None:
         from htrbench.evaluate import evaluate
@@ -594,32 +1275,33 @@ class TestSummaryCsv:
         )
 
         _, rows = read_summary(result.summary)
-        by_key = {(row[0], row[1]): row for row in rows}
+        by_key = {(row[0], row[1], row[3], row[4]): row for row in rows}
 
-        trocr_words = by_key[("trocr", "words")]
-        assert trocr_words[3] == str(SAMPLE_COUNTS["words"])
-        assert float(trocr_words[4]) == 1.0, "trocr words predictions are exact matches"
-        for cell in trocr_words[4:6]:
-            assert is_number(float(cell))
-
-        paddle_lines = by_key[("paddleocr", "lines")]
-        assert float(paddle_lines[4]) == pytest.approx(2.0 / 3.0), (
-            "one imperfect prediction among three must give EM 2/3"
+        trocr_words = by_key[("trocr", "words", "gpu", "all")]
+        assert trocr_words[SUMMARY_COLUMNS.index("samples")] == str(
+            EXPECTED_STRATA_COUNTS["words"]["all"]
         )
-        for index in (4, 7, 10, 13, 16, 19):
-            assert is_number(float(paddle_lines[index])), (
-                "every metric estimate cell must be a number"
-            )
-            assert is_number(float(paddle_lines[index + 1]))
-            assert is_number(float(paddle_lines[index + 2]))
+        assert float(trocr_words[SUMMARY_COLUMNS.index("em")]) == 1.0, (
+            "trocr words predictions are exact matches"
+        )
+        for metric in METRIC_KEYS:
+            col = SUMMARY_COLUMNS.index(metric)
+            assert is_number(float(trocr_words[col]))
+            assert is_number(float(trocr_words[col + 1]))
+            assert is_number(float(trocr_words[col + 2]))
 
-
-def header_name(index: int) -> str:
-    return SUMMARY_HEADER.split(",")[index]
+        paddle_lines = by_key[("paddleocr", "lines", "cpu", "all")]
+        assert float(paddle_lines[SUMMARY_COLUMNS.index("em")]) == pytest.approx(2.0 / 3.0), (
+            "one imperfect prediction among three evaluable lines must give EM 2/3"
+        )
+        paddle_lines_no_il = by_key[("paddleocr", "lines", "cpu", "no_illegible")]
+        assert float(paddle_lines_no_il[SUMMARY_COLUMNS.index("em")]) == pytest.approx(0.5), (
+            "the no_illegible stratum drops the illegible line, leaving EM 1/2"
+        )
 
 
 # ---------------------------------------------------------------------------
-# 3b. Paragraph scoring, raw sensitivity and mode validation (issue #38)
+# 4b. Paragraph scoring and mode validation (issues #38/#49)
 # ---------------------------------------------------------------------------
 
 
@@ -637,19 +1319,29 @@ class TestParagraphScoring:
 
         manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
         # PaddleOCR's paragraph prediction for the hyphen sample is the exact
-        # dehyphenated reference, so paragraph=True gives EM 1.0. TrOCR's
-        # fixture prediction mis-spells the dehyphenated word ("amplamentemente"),
-        # so only the other paragraph sample matches and paragraph=True gives
-        # EM 0.5 — which also keeps the paired comparison non-trivial.
-        paddle_em = manifest["models"]["paddleocr"]["levels"]["paragraphs"]["metrics"]["em"]
-        assert paddle_em["estimate"] == pytest.approx(1.0), (
+        # dehyphenated reference, so paragraph=True gives EM 1.0 on both
+        # strata. TrOCR's fixture prediction mis-spells the dehyphenated word
+        # ("amplamentemente"), so the hyphen sample misses: stratum all is 2/3
+        # and no_illegible is 1/2.
+        paddle_em = manifest["models"]["paddleocr"]["levels"]["paragraphs"]["devices"]["cpu"][
+            "strata"
+        ]["all"]["metrics"]["em"]["estimate"]
+        assert paddle_em == pytest.approx(1.0), (
             "paddleocr paragraph EM must be computed with paragraph=True "
-            f"(dehyphenation), got {paddle_em['estimate']!r}"
+            f"(dehyphenation), got {paddle_em!r}"
         )
-        trocr_em = manifest["models"]["trocr"]["levels"]["paragraphs"]["metrics"]["em"]
-        assert trocr_em["estimate"] == pytest.approx(0.5), (
+        trocr_all = manifest["models"]["trocr"]["levels"]["paragraphs"]["devices"]["gpu"]["strata"][
+            "all"
+        ]["metrics"]["em"]["estimate"]
+        assert trocr_all == pytest.approx(2.0 / 3.0), (
             "trocr paragraph EM must be computed with paragraph=True: the dehyphenated "
-            f"reference matches only one of two samples, got {trocr_em['estimate']!r}"
+            f"reference matches two of three samples, got {trocr_all!r}"
+        )
+        trocr_no_il = manifest["models"]["trocr"]["levels"]["paragraphs"]["devices"]["gpu"][
+            "strata"
+        ]["no_illegible"]["metrics"]["em"]["estimate"]
+        assert trocr_no_il == pytest.approx(0.5), (
+            "the no_illegible paragraph stratum drops the illegible sample, leaving 1/2"
         )
 
     def test_qwen_paragraph_cells_are_rescored_with_paragraph_normalization(
@@ -667,13 +1359,16 @@ class TestParagraphScoring:
 
         manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
         for model in ("qwen-4b", "qwen-8b"):
-            em = manifest["models"][model]["levels"]["paragraphs"]["metrics"]["em"]
-            assert em["estimate"] == pytest.approx(1.0), (
-                f"{model} paragraph cells must be re-scored with paragraph=True, "
-                f"got {em['estimate']!r}"
-            )
+            for stratum in STRATA_ORDER:
+                em = manifest["models"][model]["levels"]["paragraphs"]["devices"]["gpu"]["strata"][
+                    stratum
+                ]["metrics"]["em"]["estimate"]
+                assert em == pytest.approx(1.0), (
+                    f"{model} paragraph cells must be re-scored with paragraph=True, "
+                    f"got {em!r} in stratum {stratum}"
+                )
 
-    def test_paragraph_cells_record_the_raw_unnormalized_scores(self, tmp_path: Path) -> None:
+    def test_paragraph_strata_record_the_raw_sensitivity(self, tmp_path: Path) -> None:
         from htrbench.evaluate import evaluate
 
         samples_path, _, run_paths = build_full_fixture(tmp_path)
@@ -685,19 +1380,29 @@ class TestParagraphScoring:
         )
 
         manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+        devices_by_model = {"paddleocr": "cpu", "trocr": "gpu", "qwen-4b": "gpu", "qwen-8b": "gpu"}
+        expected_raw_em = {"all": pytest.approx(2.0 / 3.0), "no_illegible": pytest.approx(0.5)}
         for model in MODEL_ORDER:
-            level_entry = manifest["models"][model]["levels"]["paragraphs"]
-            raw = level_entry.get("raw") or level_entry.get("sensitivity")
-            assert isinstance(raw, dict) and raw, (
-                f"{model} paragraph cell must record the raw/un-normalized scores"
-            )
-            raw_em = raw["em"]
-            assert raw_em["estimate"] == pytest.approx(RAW_PARAGRAPH_EM), (
-                f"{model} raw paragraph EM must reflect the plain (un-dehyphenated) "
-                f"scoring ({RAW_PARAGRAPH_EM}), got {raw_em['estimate']!r}"
-            )
-            assert len(raw_em["ci95"]) == 2
-            assert all(is_number(bound) for bound in raw_em["ci95"])
+            device = devices_by_model[model]
+            device_block = manifest["models"][model]["levels"]["paragraphs"]["devices"][device]
+            for stratum in STRATA_ORDER:
+                stratum_block = device_block["strata"][stratum]
+                raw = stratum_block.get("raw")
+                assert isinstance(raw, dict) and raw, (
+                    f"{model}/paragraphs/{stratum} must record the raw/un-normalized "
+                    "sensitivity next to the normalized metrics"
+                )
+                assert set(raw) == set(METRIC_KEYS)
+                for metric in METRIC_KEYS:
+                    block = raw[metric]
+                    assert is_number(block["estimate"]), f"{model}/raw/{metric}"
+                    assert len(block["ci95"]) == 2
+                    assert all(is_number(bound) for bound in block["ci95"])
+                assert raw["em"]["estimate"] == expected_raw_em[stratum], (
+                    f"{model}/paragraphs/{stratum}: raw EM must score the hyphen sample "
+                    "with paragraph=False (the dehyphenated prediction misses), "
+                    f"got {raw['em']['estimate']!r}"
+                )
 
     def test_word_and_line_cells_keep_the_plain_scoring(self, tmp_path: Path) -> None:
         from htrbench.evaluate import evaluate
@@ -711,14 +1416,16 @@ class TestParagraphScoring:
         )
 
         manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
-        paddle_lines = manifest["models"]["paddleocr"]["levels"]["lines"]["metrics"]
+        paddle_lines = manifest["models"]["paddleocr"]["levels"]["lines"]["devices"]["cpu"][
+            "strata"
+        ]["all"]["metrics"]
         assert paddle_lines["em"]["estimate"] == pytest.approx(2.0 / 3.0), (
             "word/line cells must keep the plain word/line scoring"
         )
 
 
 class TestAggregateMode:
-    def test_aggregate_manifest_records_mode_per_cell(self, tmp_path: Path) -> None:
+    def test_aggregate_manifest_records_mode_per_device(self, tmp_path: Path) -> None:
         from htrbench.evaluate import evaluate
 
         samples_path, _, run_paths = build_full_fixture(tmp_path)
@@ -730,15 +1437,15 @@ class TestAggregateMode:
         )
 
         manifest = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
-        for model in ("paddleocr", "trocr"):
-            levels = manifest["models"][model]["levels"]
-            assert levels["paragraphs"]["mode"] == "pipeline"
-            assert levels["words"]["mode"] == "isolated"
-            assert levels["lines"]["mode"] == "isolated"
+        for model, device in (("paddleocr", "cpu"), ("trocr", "gpu")):
+            devices = manifest["models"][model]["levels"]
+            assert devices["paragraphs"]["devices"][device]["mode"] == "pipeline"
+            assert devices["words"]["devices"][device]["mode"] == "isolated"
+            assert devices["lines"]["devices"][device]["mode"] == "isolated"
         for model in ("qwen-4b", "qwen-8b"):
-            levels = manifest["models"][model]["levels"]
-            assert levels["paragraphs"]["mode"] == "isolated"
-            assert levels["words"]["mode"] == "isolated"
+            devices = manifest["models"][model]["levels"]
+            assert devices["paragraphs"]["devices"]["gpu"]["mode"] == "isolated"
+            assert devices["words"]["devices"]["gpu"]["mode"] == "isolated"
 
 
 class TestParagraphModeValidation:
@@ -751,11 +1458,13 @@ class TestParagraphModeValidation:
         samples_path, entries, run_paths = build_full_fixture(tmp_path)
         paragraphs = [entry for entry in entries if entry["level"] == "paragraphs"]
         write_run_dir(
-            run_paths["paddleocr"] / "paragraphs",
+            device_run_dir(run_paths, "paddleocr", "paragraphs", "cpu"),
             "paddleocr",
             "paragraphs",
             paragraphs,
             mode=bad_mode,
+            device="cpu",
+            hardware_kind="cpu",
         )
 
         with pytest.raises(EvaluateError) as excinfo:
@@ -782,11 +1491,13 @@ class TestParagraphModeValidation:
         samples_path, entries, run_paths = build_full_fixture(tmp_path)
         paragraphs = [entry for entry in entries if entry["level"] == "paragraphs"]
         write_run_dir(
-            run_paths["qwen-4b"] / "paragraphs",
+            device_run_dir(run_paths, "qwen-4b", "paragraphs", "gpu"),
             "qwen-4b",
             "paragraphs",
             paragraphs,
             mode=bad_mode,
+            device=None,
+            hardware_kind="gpu",
         )
 
         with pytest.raises(EvaluateError) as excinfo:
@@ -804,19 +1515,16 @@ class TestParagraphModeValidation:
     def test_run_without_mode_is_rejected(self, tmp_path: Path) -> None:
         from htrbench.evaluate import EvaluateError, evaluate
 
-        samples_path, _, run_paths = build_full_fixture(tmp_path)
-        all_entries = [
-            json.loads(line)
-            for line in samples_path.read_text(encoding="utf-8").splitlines()
-            if line.strip()
-        ]
-        paragraph_entries = [entry for entry in all_entries if entry["level"] == "paragraphs"]
+        samples_path, entries, run_paths = build_full_fixture(tmp_path)
+        paragraph_entries = [entry for entry in entries if entry["level"] == "paragraphs"]
         write_run_dir(
-            run_paths["paddleocr"] / "paragraphs",
+            device_run_dir(run_paths, "paddleocr", "paragraphs", "cpu"),
             "paddleocr",
             "paragraphs",
             paragraph_entries,
             drop_fields=("mode",),
+            device="cpu",
+            hardware_kind="cpu",
         )
 
         with pytest.raises(EvaluateError) as excinfo:
@@ -830,21 +1538,24 @@ class TestParagraphModeValidation:
         assert "mode" in str(excinfo.value).lower()
 
     @pytest.mark.parametrize(
-        ("model", "level"), [("paddleocr", "words"), ("paddleocr", "lines"), ("trocr", "lines")]
+        ("model", "level", "device"),
+        [("paddleocr", "words", "cpu"), ("paddleocr", "lines", "cpu"), ("trocr", "lines", "gpu")],
     )
     def test_word_or_line_run_with_pipeline_mode_is_rejected(
-        self, tmp_path: Path, model: str, level: str
+        self, tmp_path: Path, model: str, level: str, device: str
     ) -> None:
         from htrbench.evaluate import EvaluateError, evaluate
 
         samples_path, entries, run_paths = build_full_fixture(tmp_path)
         level_entries = [entry for entry in entries if entry["level"] == level]
         write_run_dir(
-            run_paths[model] / level,
+            device_run_dir(run_paths, model, level, device),
             model,
             level,
             level_entries,
             mode="pipeline",
+            device=device,
+            hardware_kind=device,
         )
 
         with pytest.raises(EvaluateError) as excinfo:
@@ -864,7 +1575,7 @@ class TestParagraphModeValidation:
 
 
 # ---------------------------------------------------------------------------
-# 4. Validation errors
+# 5. Validation errors
 # ---------------------------------------------------------------------------
 
 
@@ -883,18 +1594,18 @@ class TestMissingModel:
 
 
 class TestCoverageHole:
-    def test_missing_sample_in_a_model_level_raises_naming_model_level_and_count(
-        self, tmp_path: Path
-    ) -> None:
+    def test_missing_sample_in_a_model_level_device_raises(self, tmp_path: Path) -> None:
         from htrbench.evaluate import EvaluateError, evaluate
 
         samples_path, entries, run_paths = build_full_fixture(tmp_path)
         words = [entry for entry in entries if entry["level"] == "words"]
         write_run_dir(
-            run_paths["paddleocr"] / "words",
+            device_run_dir(run_paths, "paddleocr", "words", "cpu"),
             "paddleocr",
             "words",
             words[:-1],
+            device="cpu",
+            hardware_kind="cpu",
         )
 
         with pytest.raises(EvaluateError) as excinfo:
@@ -910,17 +1621,19 @@ class TestCoverageHole:
         assert "words" in message
         assert "1" in message, "the error must report the number of missing samples"
 
-    def test_extra_sample_in_a_model_level_raises(self, tmp_path: Path) -> None:
+    def test_extra_sample_in_a_model_level_device_raises(self, tmp_path: Path) -> None:
         from htrbench.evaluate import EvaluateError, evaluate
 
         samples_path, entries, run_paths = build_full_fixture(tmp_path)
         words = [entry for entry in entries if entry["level"] == "words"]
         extra = dict(words[0], sample_id="words-999", text="texto extra")
         write_run_dir(
-            run_paths["paddleocr"] / "words",
+            device_run_dir(run_paths, "paddleocr", "words", "cpu"),
             "paddleocr",
             "words",
             [*words, extra],
+            device="cpu",
+            hardware_kind="cpu",
         )
 
         with pytest.raises(EvaluateError) as excinfo:
@@ -937,28 +1650,31 @@ class TestCoverageHole:
 
 
 class TestDuplicateSampleId:
-    def test_duplicate_sample_id_across_a_models_runs_raises(self, tmp_path: Path) -> None:
+    def test_duplicate_sample_id_within_one_run_raises(self, tmp_path: Path) -> None:
         from htrbench.evaluate import EvaluateError, evaluate
 
-        samples_path, entries, run_paths = build_full_fixture(tmp_path)
-        words = [entry for entry in entries if entry["level"] == "words"]
-        repeated = write_run_dir(
-            tmp_path / "runs" / "paddleocr-words-repeat",
-            "paddleocr",
-            "words",
-            words,
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+        # A duplicate sample_id inside a single run (one parquet carrying the
+        # same row twice) is always invalid — unlike two runs for the same
+        # model/level on different devices, which are separate groups.
+        run_dir = device_run_dir(run_paths, "paddleocr", "words", "cpu")
+        table = pq.read_table(run_dir / "predictions.parquet")
+        pq.write_table(
+            pa.concat_tables([table, table.slice(0, 1)]), run_dir / "predictions.parquet"
         )
 
         with pytest.raises(EvaluateError) as excinfo:
             evaluate(
-                {"paddleocr": [run_paths["paddleocr"], repeated]}
-                | {model: [path] for model, path in run_paths.items() if model != "paddleocr"},
+                {model: [path] for model, path in run_paths.items()},
                 samples_path,
                 tmp_path / "eval-out",
                 resamples=10,
             )
 
-        assert "duplicate" in str(excinfo.value).lower()
+        message = str(excinfo.value).lower()
+        assert "duplicate" in message
+        assert "paddleocr" in message
+        assert "words" in message
 
 
 class TestSourceManifestFields:
@@ -971,11 +1687,13 @@ class TestSourceManifestFields:
         samples_path, entries, run_paths = build_full_fixture(tmp_path)
         words = [entry for entry in entries if entry["level"] == "words"]
         write_run_dir(
-            run_paths["qwen-4b"] / "words",
+            device_run_dir(run_paths, "qwen-4b", "words", "gpu"),
             "qwen-4b",
             "words",
             words,
             drop_fields=(field,),
+            device=None,
+            hardware_kind="gpu",
         )
 
         with pytest.raises(EvaluateError) as excinfo:
@@ -998,11 +1716,13 @@ class TestCheckpointMismatch:
         samples_path, entries, run_paths = build_full_fixture(tmp_path)
         words = [entry for entry in entries if entry["level"] == "words"]
         write_run_dir(
-            run_paths["qwen-4b"] / "words",
+            device_run_dir(run_paths, "qwen-4b", "words", "gpu"),
             "qwen-4b",
             "words",
             words,
             checkpoint=CHECKPOINTS["qwen-8b"],
+            device=None,
+            hardware_kind="gpu",
         )
 
         with pytest.raises(EvaluateError) as excinfo:
@@ -1017,7 +1737,7 @@ class TestCheckpointMismatch:
 
 
 # ---------------------------------------------------------------------------
-# 5. CLI: htrbench evaluate
+# 6. CLI: htrbench evaluate
 # ---------------------------------------------------------------------------
 
 
@@ -1056,7 +1776,9 @@ class TestCliEvaluate:
         combined = result.stdout + result.stderr
         assert "Traceback" not in combined
         assert re.search(r"\b4\b", result.stdout), "the summary must print the model count"
-        assert re.search(r"\b8\b", result.stdout), "the summary must print the sample count"
+        assert re.search(rf"\b{TOTAL_SAMPLES}\b", result.stdout), (
+            "the summary must print the sample count"
+        )
         assert (output / "manifest.json").exists()
         assert (output / "summary.csv").exists()
 
@@ -1105,7 +1827,7 @@ class TestCliEvaluate:
 
 
 # ---------------------------------------------------------------------------
-# 6. Benchmark --sample-file / samples_file support
+# 7. Benchmark --sample-file / samples_file support
 # ---------------------------------------------------------------------------
 
 
@@ -1252,7 +1974,7 @@ class TestQwenSampleFile:
 
 
 # ---------------------------------------------------------------------------
-# 7. Provenance: current_commit and manifest provenance
+# 8. Provenance: current_commit and manifest provenance
 # ---------------------------------------------------------------------------
 
 
