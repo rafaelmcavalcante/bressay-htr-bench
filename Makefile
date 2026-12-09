@@ -17,13 +17,13 @@ test-gpu:
 	uv run pytest -q -m gpu
 
 lint:
-	uv run ruff check .
+	uv run ruff check --no-cache .
 
 format:
 	uv run ruff format .
 
 format-check:
-	uv run ruff format --check .
+	uv run ruff format --check --no-cache .
 
 typecheck:
 	uv run mypy src
