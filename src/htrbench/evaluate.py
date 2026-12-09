@@ -185,6 +185,13 @@ def evaluate(
                 ]
                 strata: dict[str, Any] = {}
                 for stratum, subset in (("all", evaluable), ("no_illegible", no_illegible)):
+                    if not subset:
+                        strata[stratum] = {
+                            "samples": 0,
+                            "metrics": None,
+                            **({"raw": None} if paragraph else {}),
+                        }
+                        continue
                     scored = [
                         score(row.reference, row.prediction, paragraph=paragraph) for row in subset
                     ]
@@ -609,15 +616,18 @@ def _summary_text(models: Mapping[str, Any]) -> str:
                         str(device_block["discarded"]),
                     ]
                     metrics = stratum_block["metrics"]
-                    for key in _METRIC_KEYS:
-                        metric = metrics[key]
-                        cells.extend(
-                            (
-                                _format_number(metric["estimate"]),
-                                _format_number(metric["ci95"][0]),
-                                _format_number(metric["ci95"][1]),
+                    if metrics is None:
+                        cells.extend(["N/A"] * (len(_METRIC_KEYS) * 3))
+                    else:
+                        for key in _METRIC_KEYS:
+                            metric = metrics[key]
+                            cells.extend(
+                                (
+                                    _format_number(metric["estimate"]),
+                                    _format_number(metric["ci95"][0]),
+                                    _format_number(metric["ci95"][1]),
+                                )
                             )
-                        )
                     rows.append(cells)
     buffer = io.StringIO()
     writer = csv.writer(buffer, lineterminator="\n")
