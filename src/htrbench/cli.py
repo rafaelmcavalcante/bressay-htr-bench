@@ -264,9 +264,7 @@ def _build_parser() -> argparse.ArgumentParser:
         nargs=3,
         metavar=("C", "H", "W"),
         default=None,
-        help=(
-            "Recognizer input shape as C H W (paddleocr only; default: 3 48 320)."
-        ),
+        help=("Recognizer input shape as C H W (paddleocr only; default: 3 48 320)."),
     )
     benchmark_parser.add_argument(
         "--cost-config",
@@ -772,9 +770,7 @@ def _benchmark(args: argparse.Namespace) -> int:
                 samples_file=args.sample_file,
                 engine=args.engine or DEFAULT_ENGINE,
                 input_shape=(
-                    tuple(args.input_shape)
-                    if args.input_shape is not None
-                    else DEFAULT_INPUT_SHAPE
+                    tuple(args.input_shape) if args.input_shape is not None else DEFAULT_INPUT_SHAPE
                 ),
             )
         except BenchmarkError as exc:

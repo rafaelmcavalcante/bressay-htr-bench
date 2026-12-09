@@ -192,14 +192,10 @@ def _parse_width(label: str) -> int | None:
     if label == _DYNAMIC:
         return None
     if not label.isdigit():
-        raise LongLineError(
-            f"invalid width {label!r}; expected 'dynamic' or a positive integer"
-        )
+        raise LongLineError(f"invalid width {label!r}; expected 'dynamic' or a positive integer")
     value = int(label)
     if value <= 0:
-        raise LongLineError(
-            f"invalid width {label!r}; expected 'dynamic' or a positive integer"
-        )
+        raise LongLineError(f"invalid width {label!r}; expected 'dynamic' or a positive integer")
     return value
 
 
@@ -241,9 +237,7 @@ def _evaluate_width(
             if recognizer is None:
                 recognizer = factory(shape)
                 cache[shape] = recognizer
-            records.append(
-                _transcribe_entry(entry, image, recognizer, shape, sample_id_of)
-            )
+            records.append(_transcribe_entry(entry, image, recognizer, shape, sample_id_of))
         return records
 
     shape = (_CHANNELS, _HEIGHT, parsed)
