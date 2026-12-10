@@ -32,6 +32,13 @@ STRATA = ("all", "no_illegible")
 DEVICES = ("cpu", "gpu")
 
 V1_DEVICE = {"paddleocr": "cpu", "trocr": "gpu", "qwen-4b": "gpu", "qwen-8b": "gpu"}
+DISPLAY_MODEL = {
+    "PaddleOCR": "paddleocr",
+    "TrOCR": "trocr",
+    "Qwen 4B": "qwen-4b",
+    "Qwen 8B": "qwen-8b",
+}
+DISPLAY_LEVEL = {"palavra": "words", "linha": "lines", "parágrafo": "paragraphs"}
 MANIFEST_MODEL = {
     "paddleocr": "paddleocr",
     "trocr": "trocr",
@@ -92,6 +99,18 @@ def _doc() -> str:
 
 def _cells(line: str) -> list[str]:
     return [cell.strip() for cell in line.strip().strip("|").split("|")]
+
+
+def _row_key(row: dict[str, str]) -> tuple[str, str, str, str]:
+    model = DISPLAY_MODEL.get(row["Modelo"])
+    level = DISPLAY_LEVEL.get(row["Nível"])
+    assert model is not None, f"unknown model label {row['Modelo']!r} in the published table"
+    assert level is not None, f"unknown level label {row['Nível']!r} in the published table"
+    return model, level, row["Device"], row["Estrato"]
+
+
+def _run_id(value: str) -> str:
+    return value.strip("`").strip()
 
 
 def _table(name: str) -> tuple[list[str], list[dict[str, str]]]:
@@ -377,7 +396,7 @@ def test_main_table_has_device_and_stratum_columns() -> None:
 def test_main_table_covers_every_v2_cell_once() -> None:
     header, rows = _table("zero-shot-v2-main")
     assert header == MAIN_HEADER
-    keys = [(row["Modelo"], row["Nível"], row["Device"], row["Estrato"]) for row in rows]
+    keys = [_row_key(row) for row in rows]
     expected = [
         (model, level, device, stratum)
         for model, level, device in _expected_v2_cells()
@@ -398,23 +417,18 @@ def test_every_main_table_number_matches_its_manifest() -> None:
     aggregate = _aggregate_manifest()
 
     for row in rows:
-        model, level, device, stratum = (
-            row["Modelo"],
-            row["Nível"],
-            row["Device"],
-            row["Estrato"],
-        )
+        model, level, device, stratum = _row_key(row)
         where = f"{model}/{level}/{device}/{stratum}"
         summary_row = _summary_row(summary, model, level, device, stratum, "v2 summary")
         metrics = _stratum_metrics(aggregate, model, level, device, stratum)
         _assert_published_numbers(row, summary_row, metrics, where)
-        _assert_v2_run(row["Run"], model, level, device)
+        _assert_v2_run(_run_id(row["Run"]), model, level, device)
 
 
 def test_no_v2_aggregate_row_is_missing_from_the_main_table() -> None:
     header, rows = _table("zero-shot-v2-main")
     assert header == MAIN_HEADER
-    published = {(row["Modelo"], row["Nível"], row["Device"], row["Estrato"]) for row in rows}
+    published = {_row_key(row) for row in rows}
     summary = _summary_rows(V2_AGGREGATE / "summary.csv")
     aggregate_keys = {
         (row["model"], row["level"], row["device"], row["stratum"]) for row in summary
@@ -435,7 +449,7 @@ def test_v1_sensitivity_table_sits_next_to_the_main_table() -> None:
 
     header, rows = _table("v1-sensitivity")
     assert header == V1_HEADER
-    keys = [(row["Modelo"], row["Nível"], row["Device"], row["Estrato"]) for row in rows]
+    keys = [_row_key(row) for row in rows]
     expected = [
         (model, level, device, stratum)
         for model, level, device in _expected_v1_cells()
@@ -454,27 +468,22 @@ def test_every_v1_sensitivity_row_has_an_origin_manifest() -> None:
     rescored = _rescored_manifest()
 
     for row in rows:
-        model, level, device, stratum = (
-            row["Modelo"],
-            row["Nível"],
-            row["Device"],
-            row["Estrato"],
-        )
+        model, level, device, stratum = _row_key(row)
         where = f"v1 {model}/{level}/{device}/{stratum}"
         summary_row = _summary_row(summary, model, level, device, stratum, "v1 re-score")
         metrics = _stratum_metrics(rescored, model, level, device, stratum)
         _assert_published_numbers(row, summary_row, metrics, where)
         expected_origin = _v1_run_id(model, level)
-        assert row["Origem"] == expected_origin, (
+        assert _run_id(row["Origem"]) == expected_origin, (
             f"{where}: the origin run must be {expected_origin!r}, got {row['Origem']!r}"
         )
-        _assert_v1_run(row["Origem"], model, level, device)
+        _assert_v1_run(expected_origin, model, level, device)
 
 
 def test_no_v1_rescored_row_is_missing_from_the_sensitivity_table() -> None:
     header, rows = _table("v1-sensitivity")
     assert header == V1_HEADER
-    published = {(row["Modelo"], row["Nível"], row["Device"], row["Estrato"]) for row in rows}
+    published = {_row_key(row) for row in rows}
     summary = _summary_rows(V1_RESCORED / "summary.csv")
     aggregate_keys = {
         (row["model"], row["level"], row["device"], row["stratum"]) for row in summary
