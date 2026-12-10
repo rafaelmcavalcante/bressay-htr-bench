@@ -121,7 +121,7 @@ class TestPaddleDataset:
             max_text_length=40,
         )
 
-        assert json.dumps(dataset.train_count) == "1"
+        assert dataset.train_count == 1
         assert dataset.train_list.read_text(encoding="utf-8").split("\t")[1].strip() == long_label
 
     def test_rejects_a_label_above_the_limit_instead_of_truncating(self, tmp_path: Path) -> None:
@@ -300,9 +300,18 @@ class TestTrainerOrchestration:
 
 
 class _RecordingTrainer:
-    def __init__(self, output: Path, *, stop_after: int | None = None) -> None:
+    def __init__(
+        self,
+        output: Path,
+        *,
+        stop_after: int | None = None,
+        gpu_hours_value: float = 0.0,
+        lr_value: float | None = None,
+    ) -> None:
         self.output = output
         self.stop_after = stop_after
+        self.gpu_hours_value = gpu_hours_value
+        self.lr_value = lr_value
         self.epoch = 0
 
     def train_epoch(self, epoch: int) -> float:
@@ -328,7 +337,10 @@ class _RecordingTrainer:
         return target
 
     def gpu_hours(self) -> float:
-        return 0.0
+        return self.gpu_hours_value
+
+    def current_lr(self) -> float | None:
+        return self.lr_value
 
     def should_stop(self) -> bool:
         return self.stop_after is not None and self.epoch >= self.stop_after
@@ -382,6 +394,67 @@ class TestRunTrainingWiring:
         assert manifest["epochs_override"] == 2
         assert manifest["max_steps"] == 1
         assert manifest["early_stopped"] is False
+        history = [
+            json.loads(line)
+            for line in (output / "history.jsonl").read_text(encoding="utf-8").splitlines()
+            if line
+        ]
+        assert [row["lr"] for row in history] == [0.00005, 0.00005], (
+            "a trainer that reports no current LR must fall back to the config LR"
+        )
+
+    def test_resume_accumulates_gpu_hours_from_the_previous_history(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        from htrbench import paddle_training
+        from htrbench.training import run_training
+
+        index_path, root, _ = build_index(tmp_path)
+        config = write_training_config(
+            tmp_path,
+            model="paddleocr",
+            base_checkpoint="PP-OCRv6_medium_rec",
+            training={"epochs": 2, "learning_rate": 0.0001},
+        )
+
+        def factory(config_obj, data, root_obj, out, device, **kwargs):
+            return _RecordingTrainer(out, gpu_hours_value=1.0)
+
+        monkeypatch.setattr(paddle_training, "build_paddle_trainer", factory)
+        output = tmp_path / "run"
+        run_training(
+            config,
+            output,
+            index_path=index_path,
+            root=root,
+            smoke=False,
+            device="cpu",
+            epochs_override=1,
+        )
+        factory = lambda config_obj, data, root_obj, out, device, **kwargs: _RecordingTrainer(  # noqa: E731
+            out, gpu_hours_value=2.0
+        )
+        monkeypatch.setattr(paddle_training, "build_paddle_trainer", factory)
+        run_training(
+            config,
+            output,
+            data_manifest=output / "data" / "samples.jsonl",
+            root=root,
+            smoke=False,
+            device="cpu",
+            epochs_override=2,
+            resume=True,
+        )
+
+        rows = [
+            json.loads(line)
+            for line in (output / "history.jsonl").read_text(encoding="utf-8").splitlines()
+            if line
+        ]
+        assert [row["gpu_hours_cumulative"] for row in rows] == [1.0, 3.0]
+        manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["gpu_hours"] == 3.0
+        assert manifest["resumed_from_epoch"] == 1
 
     def test_records_early_stopping_in_the_manifest(self, tmp_path: Path, monkeypatch) -> None:
         from htrbench import paddle_training

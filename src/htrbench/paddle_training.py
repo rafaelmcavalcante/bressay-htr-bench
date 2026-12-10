@@ -7,7 +7,8 @@ history, checkpoint contract and export ordering). This module is the real
 - it trains ``PP-OCRv6_medium_rec`` from the official pretrained checkpoint;
 - it writes one ``history.jsonl`` record per epoch, with ``val_cer`` computed by
   ``htrbench.metrics`` over the validation split;
-- it keeps the best checkpoint by validation accuracy and stops early;
+- it keeps the best checkpoint by validation accuracy (tie-broken by CER) and
+  stops early;
 - it exports the best weights to the Paddle inference format consumed by
   ``paddle.build_engine(model_dir=...)``;
 - it never truncates a label: the training data writer refuses a label above
@@ -22,6 +23,7 @@ module and exercise the data/selection seams with fakes.
 from __future__ import annotations
 
 import json
+import math
 import shutil
 import subprocess
 import sys
@@ -117,9 +119,6 @@ def write_paddle_dataset(
     if use_space_char:
         characters.append(" ")
     allowed = set(characters)
-    if " " in allowed:
-        # PaddleOCR inserts the space character itself when use_space_char.
-        pass
 
     train_list = output / "train.txt"
     val_list = output / "val.txt"
@@ -543,10 +542,11 @@ class PaddleRuntime:
         cfg["PostProcess"]["character_dict_path"] = str(dataset.dict_path)
         cfg["Train"]["dataset"]["data_dir"] = str(dataset.root)
         cfg["Train"]["dataset"]["label_file_list"] = [str(dataset.train_list)]
-        cfg["Train"]["dataset"]["transforms"][1]["RecConAug"]["max_text_length"] = limit
+        for transform in cfg["Train"]["dataset"]["transforms"]:
+            if isinstance(transform, dict) and "RecConAug" in transform:
+                transform["RecConAug"]["max_text_length"] = limit
         cfg["Eval"]["dataset"]["data_dir"] = str(dataset.root)
         cfg["Eval"]["dataset"]["label_file_list"] = [str(dataset.val_list)]
-        cfg["Eval"]["dataset"]["transforms"][0].setdefault("DecodeImage", {})
         cfg["Train"]["loader"]["num_workers"] = max(
             0, int(cfg["Train"]["loader"].get("num_workers", 0))
         )
@@ -646,7 +646,7 @@ class PaddleRuntime:
         payload = {
             "epoch": epoch,
             "accuracy": float(accuracy),
-            "val_cer": float(cer),
+            "val_cer": float(cer) if math.isfinite(cer) else None,
             "config_sha256": self.config.sha256,
         }
         (best / "best.json").write_text(
@@ -733,6 +733,14 @@ class PaddleRuntime:
         return (time.perf_counter() - self._started) / 3600.0
 
     def describe(self) -> dict[str, Any]:
+        accuracy, cer = self.best_metrics()
+        best_epoch = None
+        best_file = self.output / "checkpoint" / "best" / "best.json"
+        if best_file.is_file():
+            try:
+                best_epoch = json.loads(best_file.read_text(encoding="utf-8")).get("epoch")
+            except (OSError, json.JSONDecodeError):
+                best_epoch = None
         return {
             "kind": "paddleocr",
             "repo": str(self.repo_path),
@@ -742,6 +750,11 @@ class PaddleRuntime:
             "max_label_length": self.data.max_label_length,
             "input_shape": [3, 48, 320],
             "early_stopping_patience": self.config.training.get("early_stopping_patience"),
+            "best": {
+                "epoch": best_epoch,
+                "val_cer": cer if math.isfinite(cer) else None,
+                "val_accuracy": accuracy if math.isfinite(accuracy) else None,
+            },
         }
 
 

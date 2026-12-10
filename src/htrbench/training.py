@@ -636,6 +636,12 @@ def load_training_config(path: str | Path) -> TrainingConfig:
     seed = data_block.get("seed", DEFAULT_SEED)
     if not isinstance(seed, int) or isinstance(seed, bool):
         raise TrainingError("training config 'data.seed' must be an integer")
+    for key in ("max_text_length_margin", "max_target_length_margin"):
+        margin = data_block.get(key)
+        if margin is None:
+            continue
+        if not isinstance(margin, int) or isinstance(margin, bool) or margin < 0:
+            raise TrainingError(f"training config 'data.{key}' must be a non-negative integer")
 
     training_raw = data.get("training")
     if not isinstance(training_raw, dict):
@@ -761,11 +767,13 @@ def run_training(
         records: list[dict[str, Any]] = []
         start_epoch = 1
         resumed_from_epoch: int | None = None
+        gpu_offset = 0.0
         if resume and history_path.is_file():
             records = _read_jsonl(history_path)
             if records:
                 resumed_from_epoch = int(records[-1]["epoch"])
                 start_epoch = resumed_from_epoch + 1
+                gpu_offset = float(records[-1].get("gpu_hours_cumulative", 0.0))
                 trainer.load_checkpoint(resumed_from_epoch)
                 log.write(f"resume from epoch {resumed_from_epoch}")
         else:
@@ -783,9 +791,8 @@ def run_training(
             val_cer, val_accuracy = _score_predictions(predictions)
             elapsed = time.perf_counter() - started
             lr_getter = getattr(trainer, "current_lr", None)
-            record_lr = float(lr_getter()) if callable(lr_getter) else None
-            if record_lr is None:
-                record_lr = learning_rate
+            current_lr = lr_getter() if callable(lr_getter) else None
+            record_lr = float(current_lr) if current_lr is not None else learning_rate
             record = {
                 "epoch": epoch,
                 "train_loss": float(train_loss),
@@ -794,7 +801,7 @@ def run_training(
                 "val_accuracy": val_accuracy,
                 "lr": record_lr,
                 "epoch_seconds": elapsed,
-                "gpu_hours_cumulative": trainer.gpu_hours(),
+                "gpu_hours_cumulative": trainer.gpu_hours() + gpu_offset,
             }
             records.append(record)
             trainer.save_checkpoint(epoch)
@@ -822,7 +829,7 @@ def run_training(
             history_sha,
             weights,
             final,
-            trainer.gpu_hours(),
+            trainer.gpu_hours() + gpu_offset,
             device,
             weights_url,
             resumed_from_epoch,

@@ -1756,9 +1756,8 @@ class TestBenchmarkCli:
 
 class TestAdaptedRunContract:
     def test_model_dir_benchmark_records_the_adapted_contract(self, tmp_path: Path) -> None:
-        import hashlib
-
         from htrbench.paddle import run_benchmark
+        from htrbench.training import hash_path
 
         index, root, entries = build_index(tmp_path, n=2)
         output = tmp_path / "eval"
@@ -1800,6 +1799,6 @@ class TestAdaptedRunContract:
         assert manifest["experiment"] == "adapted"
         assert manifest["weights"]["path"] == str(export.resolve())
         assert manifest["weights"]["base_checkpoint"] == "PP-OCRv6_medium_rec"
-        assert manifest["weights"]["sha256"] == hashlib.sha256(b"inference.json\0{}\0").hexdigest()
+        assert manifest["weights"]["sha256"] == hash_path(export)
         assert manifest["adaptation"]["run_id"] == "ft-run"
         assert manifest["adaptation"]["config_sha256"] == "c" * 64
