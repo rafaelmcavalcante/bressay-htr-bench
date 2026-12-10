@@ -22,12 +22,13 @@ com trecho ilegível, então não era possível ver se a conclusão dependia del
   de quebra de linha (`-\s*\n\s*`). Hífen legítimo seguido de espaço dentro da
   linha não é unido. Palavra e linha não recebem dehyphenation.
 - **Caixa baixa na métrica principal.** A comparação continua case-insensitive;
-  a visão case-sensitive fica como sensibilidade, não como número principal.
+  uma visão case-sensitive, se reportada, é sensibilidade e não substitui o
+  número principal.
 - **Referências vazias.** A amostra não é removida do conjunto. Se a referência
   fica vazia depois da limpeza, ela sai da métrica principal e entra na contagem
   de descartadas (`discarded.empty_reference`), que aparece no resultado. As 6
   referências vazias do conjunto principal (5 palavras e 1 linha) explicam as
-  bases de 995 palavras, 999 linhas e 400 parágrafos.
+  bases de 995 palavras e 999 linhas; os 400 parágrafos não perdem amostra.
 - **Trecho ilegível.** Cada amostra avaliada carrega `has_illegible` conforme a
   presença de `@@\?@@` na referência bruta. O trecho é removido da referência,
   mas a amostra permanece no conjunto. O número principal é `stratum=all`;

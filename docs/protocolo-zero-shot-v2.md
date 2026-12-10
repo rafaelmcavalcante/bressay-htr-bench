@@ -38,9 +38,10 @@ Quatro correções de protocolo, registradas no ADR 0016 e nas emendas dos ADR
    conjunto.
 
 A tabela de sensibilidade do v1 isola o efeito da normalização: ela usa as
-mesmas predições do v1 e só troca o normalizador. As diferenças entre v1
-re-pontuado e v2 vêm das demais correções (geração, engine/device e o novo
-agregado), não de um novo sorteio — os dois usam as mesmas 2.400 amostras de
+mesmas predições do v1 e aplica só a normalização e a exclusão de referências
+vazias do ADR 0016, sem inferência nova. As diferenças entre v1 re-pontuado e
+v2 vêm das demais correções (geração, engine/device e o novo conjunto de runs),
+não de um novo sorteio — os dois usam as mesmas 2.400 amostras de
 `results/zero-shot/samples.jsonl`, no split `test`.
 
 ## Tabela principal
@@ -130,5 +131,6 @@ divergir do agregado. A auditoria lê só artefatos versionados — não depende
 GPU nem de rede.
 
 A limitação de linha longa do Paddle não foi corrigida no v2: o recognizer
-continua em 320 px e linhas com 120 caracteres ou mais não sustentam afirmação
-de acurácia (ADR 0010). Os números agregados excluem a faixa.
+continua em 320 px e as linhas com 120 caracteres ou mais permanecem na amostra
+publicada. A tabela do artigo precisa declarar isso na legenda e não pode usar
+esse bucket para sustentar afirmação de acurácia (ADR 0010).

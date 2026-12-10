@@ -113,3 +113,6 @@ fica registrada como sensibilidade, ao lado da versão normalizada.
 - O Paddle mantém `input_shape` 3×48×320 e a limitação de linha longa. CPU e
   GPU usam o mesmo engine `transformers` e a mesma decisão de granularidade; o
   `device` é um eixo de custo, não de acurácia.
+- A publicação do v2 não remove as linhas com 120 caracteres ou mais do
+  agregado; elas permanecem na amostra e a restrição de não usar esse bucket
+  para afirmar acurácia continua valendo na tabela do artigo.
