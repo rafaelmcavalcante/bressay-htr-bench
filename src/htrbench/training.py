@@ -822,8 +822,13 @@ def run_training(
             device,
             weights_url,
             resumed_from_epoch,
+            epochs=epochs,
         )
         manifest["early_stopped"] = early_stopped
+        if epochs_override is not None:
+            manifest["epochs_override"] = epochs_override
+        if max_steps is not None:
+            manifest["max_steps"] = max_steps
         describe = getattr(trainer, "describe", None)
         if callable(describe):
             manifest["backend"] = describe()
@@ -1008,6 +1013,8 @@ def _training_manifest(
     device: str,
     weights_url: str | None,
     resumed_from_epoch: int | None,
+    *,
+    epochs: int,
 ) -> dict[str, Any]:
     try:
         hardware = detect_hardware(device)
@@ -1076,7 +1083,7 @@ def _training_manifest(
         "data": data_block,
         "data_manifest_sha256": data.sha256,
         "training": {
-            "epochs": int(config.training["epochs"]),
+            "epochs": int(epochs),
             "completed_epochs": len(records),
             **final,
         },

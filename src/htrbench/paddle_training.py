@@ -291,9 +291,11 @@ class PaddleRecognizerTrainer:
         return self._stop
 
     def save_checkpoint(self, epoch: int) -> Path:
+        self.prepare()
         return cast("Path", self.runtime.save_checkpoint(epoch))
 
     def load_checkpoint(self, epoch: int | None) -> None:
+        self.prepare()
         self.runtime.load_checkpoint(epoch)
 
     def export(self) -> Path:
@@ -610,6 +612,8 @@ class PaddleRuntime:
         latest = checkpoint / "latest"
         self._paddle.save(self._model.state_dict(), str(latest.with_suffix(".pdparams")))
         self._paddle.save(self._optimizer.state_dict(), str(latest.with_suffix(".pdopt")))
+        if not isinstance(self._lr_scheduler, float):
+            self._paddle.save(self._lr_scheduler.state_dict(), str(latest.with_suffix(".pdls")))
         (checkpoint / "latest.json").write_text(
             json.dumps(
                 {
@@ -637,6 +641,9 @@ class PaddleRuntime:
         self._model.set_state_dict(self._paddle.load(str(params)))
         if optim.is_file():
             self._optimizer.set_state_dict(self._paddle.load(str(optim)))
+        scheduler = checkpoint / "latest.pdls"
+        if scheduler.is_file() and not isinstance(self._lr_scheduler, float):
+            self._lr_scheduler.set_state_dict(self._paddle.load(str(scheduler)))
 
     def export(self) -> Path:
         if not self._prepared:

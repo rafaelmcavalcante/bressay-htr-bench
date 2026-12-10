@@ -327,7 +327,10 @@ class TestRunTrainingWiring:
         manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
         assert manifest["backend"] == {"kind": "paddleocr-fake"}
         assert manifest["model"] == "paddleocr"
+        assert manifest["training"]["epochs"] == 2
         assert manifest["training"]["completed_epochs"] == 2
+        assert manifest["epochs_override"] == 2
+        assert manifest["max_steps"] == 1
         assert manifest["early_stopped"] is False
 
     def test_records_early_stopping_in_the_manifest(self, tmp_path: Path, monkeypatch) -> None:
