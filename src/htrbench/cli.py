@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import cast
 
 from htrbench import qwen, trocr
+from htrbench.benchmark_preprocess import VARIANTS as BENCHMARK_PREPROCESS_VARIANTS
 from htrbench.collect import DEFAULT_REMOTE_ROOT, CollectError, collect
 from htrbench.config import ConfigError, load_config
 from htrbench.cost import CostError, run_cost
@@ -419,6 +420,15 @@ def _build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="JSONL sample file; its entries override --samples, filtered by split and level.",
+    )
+    benchmark_parser.add_argument(
+        "--preprocess",
+        choices=BENCHMARK_PREPROCESS_VARIANTS,
+        default="none",
+        help=(
+            "Apply the ADR 0008 preprocessing variant in memory before inference "
+            "and record it in the manifest (default: none)."
+        ),
     )
     benchmark_parser.add_argument(
         "--checkpoint",
@@ -948,6 +958,7 @@ def _benchmark(args: argparse.Namespace) -> int:
                     split=args.split,
                     crops_per_page=args.crops_per_page,
                     samples_file=args.sample_file,
+                    preprocess_variant=args.preprocess,
                 )
             )
         except qwen.BenchmarkError as exc:
@@ -1018,6 +1029,7 @@ def _benchmark(args: argparse.Namespace) -> int:
                     tuple(args.input_shape) if args.input_shape is not None else DEFAULT_INPUT_SHAPE
                 ),
                 model_dir=args.model_dir,
+                preprocess_variant=args.preprocess,
             )
         except BenchmarkError as exc:
             print(f"htrbench benchmark: {exc}", file=sys.stderr)
@@ -1043,6 +1055,7 @@ def _benchmark(args: argparse.Namespace) -> int:
                 crops_per_page=args.crops_per_page,
                 paragraphs_per_page=args.paragraphs_per_page,
                 samples_file=args.sample_file,
+                preprocess_variant=args.preprocess,
             )
         except trocr.BenchmarkError as exc:
             print(f"htrbench benchmark: {exc}", file=sys.stderr)

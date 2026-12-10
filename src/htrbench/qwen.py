@@ -19,6 +19,14 @@ import numpy.typing as npt
 import pyarrow as pa  # type: ignore[import-untyped]
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
+from htrbench.benchmark_preprocess import (
+    BenchmarkPreprocessError,
+    canonical_variant,
+    manifest_block,
+    prepare_image,
+    summarize_latencies,
+    summarize_seconds,
+)
 from htrbench.cost import (
     CostError,
     Measurement,
@@ -97,7 +105,7 @@ class BenchmarkError(Exception):
 
 
 class _Transcriber(Protocol):
-    def transcribe(self, image_path: Path) -> str: ...
+    def transcribe(self, source: Path | npt.NDArray[np.uint8]) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -115,11 +123,11 @@ class BenchmarkResult:
 class _Engine:
     mode: str
     config: dict[str, Any]
-    run: Callable[[Path], str]
+    run: Callable[[Path | npt.NDArray[np.uint8]], str]
     stats: dict[str, int] = field(default_factory=dict)
 
-    def transcribe(self, image_path: str | Path) -> str:
-        return self.run(Path(image_path))
+    def transcribe(self, source: Path | npt.NDArray[np.uint8]) -> str:
+        return self.run(source)
 
 
 def _import_transformers() -> Any:
@@ -306,9 +314,14 @@ def run_benchmark(
     split: str = _DEFAULT_SPLIT,
     crops_per_page: float | None = None,
     samples_file: str | Path | None = None,
+    preprocess_variant: str = "none",
 ) -> BenchmarkResult:
     """Run Qwen3-VL predictions and write the parquet and manifest."""
     _validate_level(level)
+    try:
+        canonical_variant(preprocess_variant)
+    except BenchmarkPreprocessError as exc:
+        raise BenchmarkError(str(exc)) from exc
     if samples_file is None and samples < 1:
         raise BenchmarkError("samples must be at least 1")
 
@@ -362,6 +375,8 @@ def run_benchmark(
 
     rows: list[dict[str, Any]] = []
     latencies: list[float] = []
+    combined_latencies: list[float] = []
+    preprocess_seconds: list[float] = []
     power_samples: list[PowerSample] = []
     effective_targets: list[int] = []
     peak_vram: int | None = None
@@ -377,14 +392,16 @@ def run_benchmark(
         target = _target_for_image(image, engine_config)
         if target is not None:
             effective_targets.append(target)
-        start = time.perf_counter()
+        preprocess_started = time.perf_counter()
         try:
             if not image.is_file():
                 raise FileNotFoundError(f"image not found: '{image}'")
-            prediction = engine.transcribe(image)
+            prepared = prepare_image(image, preprocess_variant)
         except Exception as exc:
-            elapsed = time.perf_counter() - start
-            latencies.append(elapsed)
+            preprocess_elapsed = time.perf_counter() - preprocess_started
+            preprocess_seconds.append(preprocess_elapsed)
+            latencies.append(0.0)
+            combined_latencies.append(preprocess_elapsed)
             errors += 1
             rows.append(
                 _row(
@@ -393,27 +410,50 @@ def run_benchmark(
                     prediction="",
                     status="error",
                     error=_describe_error(sample_id, exc),
-                    latency=elapsed,
+                    latency=preprocess_elapsed,
                 )
             )
         else:
-            elapsed = time.perf_counter() - start
-            latencies.append(elapsed)
-            ok += 1
-            metrics = score(
-                str(entry.get("text", "")), prediction, paragraph=(level == "paragraphs")
-            )
-            rows.append(
-                _row(
-                    entry,
-                    sample_id=sample_id,
-                    prediction=prediction,
-                    status="ok",
-                    error="",
-                    latency=elapsed,
-                    metrics=metrics,
+            preprocess_elapsed = prepared.seconds
+            preprocess_seconds.append(preprocess_elapsed)
+            start = time.perf_counter()
+            try:
+                prediction = engine.transcribe(prepared.source)
+            except Exception as exc:
+                model_elapsed = time.perf_counter() - start
+                latencies.append(model_elapsed)
+                combined_latencies.append(preprocess_elapsed + model_elapsed)
+                errors += 1
+                rows.append(
+                    _row(
+                        entry,
+                        sample_id=sample_id,
+                        prediction="",
+                        status="error",
+                        error=_describe_error(sample_id, exc),
+                        latency=preprocess_elapsed + model_elapsed,
+                    )
                 )
-            )
+            else:
+                model_elapsed = time.perf_counter() - start
+                latencies.append(model_elapsed)
+                combined = preprocess_elapsed + model_elapsed
+                combined_latencies.append(combined)
+                ok += 1
+                metrics = score(
+                    str(entry.get("text", "")), prediction, paragraph=(level == "paragraphs")
+                )
+                rows.append(
+                    _row(
+                        entry,
+                        sample_id=sample_id,
+                        prediction=prediction,
+                        status="ok",
+                        error="",
+                        latency=combined,
+                        metrics=metrics,
+                    )
+                )
 
         if hardware.kind == "gpu":
             timestamp = time.perf_counter() - workload_start
@@ -430,7 +470,7 @@ def run_benchmark(
         hardware = replace(hardware, vram_peak_bytes=peak_vram)
 
     measurement = Measurement(
-        latencies_seconds=latencies,
+        latencies_seconds=combined_latencies,
         total_seconds=total_seconds,
         hardware=hardware,
         power_samples=tuple(power_samples),
@@ -439,6 +479,10 @@ def run_benchmark(
         cost_manifest = build_manifest(measurement, config, crops_per_page=crops_per_page)
     except CostError as exc:
         raise BenchmarkError(str(exc)) from exc
+
+    model_latency = summarize_latencies(latencies)
+    total_latency = summarize_latencies(combined_latencies)
+    preprocess_timing = summarize_seconds(preprocess_seconds)
 
     run_config: dict[str, Any] = {
         "cost_config": str(cost_config),
@@ -470,12 +514,14 @@ def run_benchmark(
         "seed": seed,
         "samples": len(selected),
         "counts": {"total": len(rows), "ok": ok, "errors": errors},
-        "latency": cost_manifest["latency"],
+        "latency": model_latency,
+        "total_latency": total_latency,
         "energy": cost_manifest["energy"],
         "per_1000_pages": cost_manifest["per_1000_pages"],
         "pricing": cost_manifest["pricing"],
         "hardware": cost_manifest["hardware"],
         "artifacts": {"predictions": "predictions.parquet"},
+        "preprocess": manifest_block(preprocess_variant, level, preprocess_timing),
         "prompt": {
             "id": engine_config["prompt_id"],
             "text": engine_config["prompt_text"],
@@ -556,6 +602,20 @@ def _read_image(path: Path) -> npt.NDArray[np.uint8]:
     return np.asarray(rgb, dtype=np.uint8)
 
 
+def _as_rgb(image: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
+    """Convert a BGR/gray in-memory image to the RGB array Qwen expects."""
+    if image.ndim == 2:
+        return np.asarray(cv2.cvtColor(image, cv2.COLOR_GRAY2RGB), dtype=np.uint8)
+    if image.ndim == 3:
+        channels = image.shape[2]
+        if channels == 3:
+            return np.asarray(cv2.cvtColor(image, cv2.COLOR_BGR2RGB), dtype=np.uint8)
+        if channels == 4:
+            return np.asarray(cv2.cvtColor(image, cv2.COLOR_BGRA2RGB), dtype=np.uint8)
+        raise BenchmarkError(f"unsupported image with {channels} channels")
+    raise BenchmarkError(f"unsupported image shape {image.shape}")
+
+
 def _read_dimensions(path: Path) -> tuple[int, int] | None:
     """Native (width, height) of an image, or ``None`` when unmeasurable."""
     try:
@@ -627,13 +687,17 @@ def _transcribe(
     processor: Any,
     model: Any,
     torch: Any,
-    path: Path,
+    source: Path | npt.NDArray[np.uint8],
     config: dict[str, Any],
     device: str,
     stats: dict[str, int] | None = None,
 ) -> str:
+    if isinstance(source, Path):
+        image = _read_image(source)
+    else:
+        image = _as_rgb(np.asarray(source, dtype=np.uint8))
     image = preprocess_image(
-        _read_image(path),
+        image,
         resolution=config["resolution"],
         max_pixels=config["custom_max_pixels"],
     )

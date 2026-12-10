@@ -18,6 +18,14 @@ import numpy.typing as npt
 import pyarrow as pa  # type: ignore[import-untyped]
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
+from htrbench.benchmark_preprocess import (
+    BenchmarkPreprocessError,
+    canonical_variant,
+    manifest_block,
+    prepare_image,
+    summarize_latencies,
+    summarize_seconds,
+)
 from htrbench.cost import (
     CostConfig,
     CostError,
@@ -203,10 +211,15 @@ def run_benchmark(
     crops_per_page: float | None = None,
     paragraphs_per_page: float | None = None,
     samples_file: str | Path | None = None,
+    preprocess_variant: str = "none",
 ) -> BenchmarkResult:
     """Run line-level predictions (or a paragraph detector+TrOCR pipeline)."""
     _validate_level(level)
     _validate_combination(level, pipeline)
+    try:
+        canonical_variant(preprocess_variant)
+    except BenchmarkPreprocessError as exc:
+        raise BenchmarkError(str(exc)) from exc
     if samples_file is None and samples < 1:
         raise BenchmarkError("samples must be at least 1")
 
@@ -238,6 +251,8 @@ def run_benchmark(
 
     rows: list[dict[str, Any]] = []
     latencies: list[float] = []
+    combined_latencies: list[float] = []
+    preprocess_seconds: list[float] = []
     power_samples: list[PowerSample] = []
     peak_vram: int | None = None
     ok = 0
@@ -278,14 +293,16 @@ def run_benchmark(
         for entry in selected:
             sample_id = _sample_id(entry)
             image = root_path / str(entry.get("image", ""))
-            start = time.perf_counter()
+            preprocess_started = time.perf_counter()
             try:
                 if not image.is_file():
                     raise FileNotFoundError(f"image not found: '{image}'")
-                prediction = engine.transcribe(image)
+                prepared = prepare_image(image, preprocess_variant)
             except Exception as exc:
-                elapsed = time.perf_counter() - start
-                latencies.append(elapsed)
+                preprocess_elapsed = time.perf_counter() - preprocess_started
+                preprocess_seconds.append(preprocess_elapsed)
+                latencies.append(0.0)
+                combined_latencies.append(preprocess_elapsed)
                 errors += 1
                 rows.append(
                     _row(
@@ -294,27 +311,52 @@ def run_benchmark(
                         prediction="",
                         status="error",
                         error=_describe_error(sample_id, exc),
-                        latency=elapsed,
+                        latency=preprocess_elapsed,
                     )
                 )
             else:
-                elapsed = time.perf_counter() - start
-                latencies.append(elapsed)
-                ok += 1
-                metrics = score(
-                    str(entry.get("text", "")), prediction, paragraph=(level == "paragraphs")
-                )
-                rows.append(
-                    _row(
-                        entry,
-                        sample_id=sample_id,
-                        prediction=prediction,
-                        status="ok",
-                        error="",
-                        latency=elapsed,
-                        metrics=metrics,
+                preprocess_elapsed = prepared.seconds
+                preprocess_seconds.append(preprocess_elapsed)
+                start = time.perf_counter()
+                try:
+                    prediction = engine.transcribe(prepared.source)
+                except Exception as exc:
+                    model_elapsed = time.perf_counter() - start
+                    latencies.append(model_elapsed)
+                    combined_latencies.append(preprocess_elapsed + model_elapsed)
+                    errors += 1
+                    rows.append(
+                        _row(
+                            entry,
+                            sample_id=sample_id,
+                            prediction="",
+                            status="error",
+                            error=_describe_error(sample_id, exc),
+                            latency=preprocess_elapsed + model_elapsed,
+                        )
                     )
-                )
+                else:
+                    model_elapsed = time.perf_counter() - start
+                    latencies.append(model_elapsed)
+                    combined = preprocess_elapsed + model_elapsed
+                    combined_latencies.append(combined)
+                    ok += 1
+                    metrics = score(
+                        str(entry.get("text", "")),
+                        prediction,
+                        paragraph=(level == "paragraphs"),
+                    )
+                    rows.append(
+                        _row(
+                            entry,
+                            sample_id=sample_id,
+                            prediction=prediction,
+                            status="ok",
+                            error="",
+                            latency=combined,
+                            metrics=metrics,
+                        )
+                    )
 
             if hardware.kind == "gpu":
                 timestamp = time.perf_counter() - workload_start
@@ -337,9 +379,10 @@ def run_benchmark(
         latency, energy, per_1000, pricing, hardware_block = _not_applicable_sections(
             hardware, config
         )
+        total_latency = summarize_latencies([])
     else:
         measurement = Measurement(
-            latencies_seconds=latencies,
+            latencies_seconds=combined_latencies,
             total_seconds=total_seconds,
             hardware=hardware,
             power_samples=tuple(power_samples),
@@ -351,7 +394,8 @@ def run_benchmark(
             cost_manifest = build_manifest(measurement, config, crops_per_page=per_page)
         except CostError as exc:
             raise BenchmarkError(str(exc)) from exc
-        latency = dict(cost_manifest["latency"])
+        latency = summarize_latencies(latencies)
+        total_latency = summarize_latencies(combined_latencies)
         energy = cost_manifest["energy"]
         per_1000 = cost_manifest["per_1000_pages"]
         if level == "paragraphs" and paragraphs_per_page is None:
@@ -412,6 +456,7 @@ def run_benchmark(
         "samples": len(selected),
         "counts": counts,
         "latency": latency,
+        "total_latency": total_latency,
         "energy": energy,
         "per_1000_pages": per_1000,
         "paragraphs_per_page": (paragraphs_per_page if level == "paragraphs" else "N/A"),
@@ -422,6 +467,7 @@ def run_benchmark(
             "resize": engine_config["resize"],
             "image_size": engine_config["image_size"],
             "preserve_aspect": engine_config["preserve_aspect"],
+            **manifest_block(preprocess_variant, level, summarize_seconds(preprocess_seconds)),
         },
         "generation": {
             "use_cache": engine_config["use_cache"],
@@ -561,9 +607,12 @@ def _build_detector(device: str, det_checkpoint: str | None) -> Any:
     )
 
 
-def _detected_polygons(detector: Any, path: Path) -> list[npt.NDArray[np.float64]]:
+def _detected_polygons(
+    detector: Any, source: Path | npt.NDArray[np.uint8]
+) -> list[npt.NDArray[np.float64]]:
+    payload: Any = str(source) if isinstance(source, Path) else source
     polygons: list[npt.NDArray[np.float64]] = []
-    for result in detector.predict(input=str(path)) or []:
+    for result in detector.predict(input=payload) or []:
         found = _lookup(result, "dt_polys")
         if found is not None and len(found) > 0:
             polygons.extend(np.asarray(polygon, dtype=float) for polygon in found)
@@ -571,12 +620,15 @@ def _detected_polygons(detector: Any, path: Path) -> list[npt.NDArray[np.float64
 
 
 def _paragraph_text(detector: Any, line_engine: _Transcriber, source: object) -> str:
-    path = Path(source) if isinstance(source, (str, Path)) else None
-    if path is None:
-        raise BenchmarkError("the paragraph pipeline needs an image path")
-    image = _read_image(path)
+    if isinstance(source, (str, Path)):
+        path = Path(source)
+        image = _read_image(path)
+        detector_source: Path | npt.NDArray[np.uint8] = path
+    else:
+        image = np.asarray(source, dtype=np.uint8)
+        detector_source = np.asarray(image, dtype=np.uint8)
 
-    polygons = _detected_polygons(detector, path)
+    polygons = _detected_polygons(detector, detector_source)
     parts: list[str] = []
     for index in reading_order(polygons):
         crop = warp_polygon(image, polygons[index])
