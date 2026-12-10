@@ -773,7 +773,11 @@ def run_training(
             if records:
                 resumed_from_epoch = int(records[-1]["epoch"])
                 start_epoch = resumed_from_epoch + 1
-                gpu_offset = float(records[-1].get("gpu_hours_cumulative", 0.0))
+                raw_offset = records[-1].get("gpu_hours_cumulative", 0.0)
+                try:
+                    gpu_offset = float(raw_offset)
+                except (TypeError, ValueError) as exc:
+                    raise TrainingError("history 'gpu_hours_cumulative' must be numeric") from exc
                 trainer.load_checkpoint(resumed_from_epoch)
                 log.write(f"resume from epoch {resumed_from_epoch}")
         else:

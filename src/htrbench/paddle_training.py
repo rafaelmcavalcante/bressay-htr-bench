@@ -753,7 +753,7 @@ class PaddleRuntime:
             "best": {
                 "epoch": best_epoch,
                 "val_cer": cer if math.isfinite(cer) else None,
-                "val_accuracy": accuracy if math.isfinite(accuracy) else None,
+                "val_accuracy": accuracy if math.isfinite(accuracy) and accuracy >= 0 else None,
             },
         }
 

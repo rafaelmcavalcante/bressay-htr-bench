@@ -478,6 +478,28 @@ class TestRunTrainingWiring:
             "a trainer that reports no current LR must fall back to the config LR"
         )
 
+    def test_records_the_lr_reported_by_the_trainer(self, tmp_path: Path, monkeypatch) -> None:
+        from htrbench import paddle_training
+        from htrbench.training import run_training
+
+        index_path, root, _ = build_index(tmp_path)
+        config = write_training_config(
+            tmp_path,
+            model="paddleocr",
+            base_checkpoint="PP-OCRv6_medium_rec",
+            training={"epochs": 1, "learning_rate": 0.00005},
+        )
+
+        def factory(config_obj, data, root_obj, out, device, **kwargs):
+            return _RecordingTrainer(out, lr_value=0.0001)
+
+        monkeypatch.setattr(paddle_training, "build_paddle_trainer", factory)
+        output = tmp_path / "run"
+        run_training(config, output, index_path=index_path, root=root, smoke=False, device="cpu")
+
+        row = json.loads((output / "history.jsonl").read_text(encoding="utf-8").splitlines()[0])
+        assert row["lr"] == 0.0001
+
     def test_resume_accumulates_gpu_hours_from_the_previous_history(
         self, tmp_path: Path, monkeypatch
     ) -> None:
@@ -506,10 +528,11 @@ class TestRunTrainingWiring:
             device="cpu",
             epochs_override=1,
         )
-        factory = lambda config_obj, data, root_obj, out, device, **kwargs: _RecordingTrainer(  # noqa: E731
-            out, gpu_hours_value=2.0
-        )
-        monkeypatch.setattr(paddle_training, "build_paddle_trainer", factory)
+
+        def factory_second(config_obj, data, root_obj, out, device, **kwargs):
+            return _RecordingTrainer(out, gpu_hours_value=2.0)
+
+        monkeypatch.setattr(paddle_training, "build_paddle_trainer", factory_second)
         run_training(
             config,
             output,
