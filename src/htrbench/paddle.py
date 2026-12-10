@@ -18,6 +18,14 @@ import numpy.typing as npt
 import pyarrow as pa  # type: ignore[import-untyped]
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
+from htrbench.benchmark_preprocess import (
+    BenchmarkPreprocessError,
+    canonical_variant,
+    manifest_block,
+    prepare_image,
+    summarize_latencies,
+    summarize_seconds,
+)
 from htrbench.cost import (
     CostError,
     Measurement,
@@ -87,7 +95,7 @@ class BenchmarkError(Exception):
 
 
 class _Transcriber(Protocol):
-    def transcribe(self, image_path: Path) -> str: ...
+    def transcribe(self, source: Path | npt.NDArray[np.uint8]) -> str: ...
 
 
 @dataclass(frozen=True)
@@ -104,10 +112,10 @@ class BenchmarkResult:
 @dataclass(frozen=True)
 class _Engine:
     mode: str
-    run: Callable[[Path], str]
+    run: Callable[[Path | npt.NDArray[np.uint8]], str]
 
-    def transcribe(self, image_path: str | Path) -> str:
-        return self.run(Path(image_path))
+    def transcribe(self, source: Path | npt.NDArray[np.uint8]) -> str:
+        return self.run(source)
 
 
 def _import_paddleocr() -> Any:
@@ -169,7 +177,7 @@ def build_engine(
             enable_mkldnn=False,
             engine=engine,
         )
-        return _Engine(mode="pipeline", run=lambda path: _pipeline_text(model, path))
+        return _Engine(mode="pipeline", run=lambda source: _pipeline_text(model, source))
 
     recognizer = module.TextRecognition(
         **({"model_dir": str(model_dir)} if model_dir is not None else {"model_name": checkpoint}),
@@ -181,11 +189,11 @@ def build_engine(
     if engine == "transformers":
         return _Engine(
             mode="rec",
-            run=lambda path: _recognition_text(
-                recognizer, _resize_to_input_shape(path, input_shape)
+            run=lambda source: _recognition_text(
+                recognizer, _resize_to_input_shape(source, input_shape)
             ),
         )
-    return _Engine(mode="rec", run=lambda path: _recognition_text(recognizer, path))
+    return _Engine(mode="rec", run=lambda source: _recognition_text(recognizer, source))
 
 
 def run_benchmark(
@@ -209,10 +217,15 @@ def run_benchmark(
     engine: str = DEFAULT_ENGINE,
     input_shape: tuple[int, int, int] = DEFAULT_INPUT_SHAPE,
     model_dir: str | Path | None = None,
+    preprocess_variant: str = "none",
 ) -> BenchmarkResult:
     """Run predictions over sampled images and write the parquet and manifest."""
     _validate_combination(level, pipeline)
     _validate_engine(engine)
+    try:
+        canonical_variant(preprocess_variant)
+    except BenchmarkPreprocessError as exc:
+        raise BenchmarkError(str(exc)) from exc
     if samples_file is None and samples < 1:
         raise BenchmarkError("samples must be at least 1")
 
@@ -253,6 +266,8 @@ def run_benchmark(
 
     rows: list[dict[str, Any]] = []
     latencies: list[float] = []
+    combined_latencies: list[float] = []
+    preprocess_seconds: list[float] = []
     power_samples: list[PowerSample] = []
     peak_vram: int | None = None
     ok = 0
@@ -264,14 +279,16 @@ def run_benchmark(
     for entry in selected:
         sample_id = _sample_id(entry)
         image = root_path / str(entry.get("image", ""))
-        start = time.perf_counter()
+        preprocess_started = time.perf_counter()
         try:
             if not image.is_file():
                 raise FileNotFoundError(f"image not found: '{image}'")
-            prediction = backend.transcribe(image)
+            prepared = prepare_image(image, preprocess_variant)
         except Exception as exc:
-            latency = time.perf_counter() - start
-            latencies.append(latency)
+            preprocess_elapsed = time.perf_counter() - preprocess_started
+            preprocess_seconds.append(preprocess_elapsed)
+            latencies.append(0.0)
+            combined_latencies.append(preprocess_elapsed)
             errors += 1
             rows.append(
                 _row(
@@ -280,27 +297,50 @@ def run_benchmark(
                     prediction="",
                     status="error",
                     error=_describe_error(sample_id, exc),
-                    latency=latency,
+                    latency=preprocess_elapsed,
                 )
             )
         else:
-            latency = time.perf_counter() - start
-            latencies.append(latency)
-            ok += 1
-            metrics = score(
-                str(entry.get("text", "")), prediction, paragraph=(level == "paragraphs")
-            )
-            rows.append(
-                _row(
-                    entry,
-                    sample_id=sample_id,
-                    prediction=prediction,
-                    status="ok",
-                    error="",
-                    latency=latency,
-                    metrics=metrics,
+            preprocess_elapsed = prepared.seconds
+            preprocess_seconds.append(preprocess_elapsed)
+            start = time.perf_counter()
+            try:
+                prediction = backend.transcribe(prepared.source)
+            except Exception as exc:
+                model_elapsed = time.perf_counter() - start
+                latencies.append(model_elapsed)
+                combined_latencies.append(preprocess_elapsed + model_elapsed)
+                errors += 1
+                rows.append(
+                    _row(
+                        entry,
+                        sample_id=sample_id,
+                        prediction="",
+                        status="error",
+                        error=_describe_error(sample_id, exc),
+                        latency=preprocess_elapsed + model_elapsed,
+                    )
                 )
-            )
+            else:
+                model_elapsed = time.perf_counter() - start
+                latencies.append(model_elapsed)
+                combined = preprocess_elapsed + model_elapsed
+                combined_latencies.append(combined)
+                ok += 1
+                metrics = score(
+                    str(entry.get("text", "")), prediction, paragraph=(level == "paragraphs")
+                )
+                rows.append(
+                    _row(
+                        entry,
+                        sample_id=sample_id,
+                        prediction=prediction,
+                        status="ok",
+                        error="",
+                        latency=combined,
+                        metrics=metrics,
+                    )
+                )
 
         if hardware.kind == "gpu":
             timestamp = time.perf_counter() - workload_start
@@ -316,7 +356,7 @@ def run_benchmark(
     if hardware.kind == "gpu" and peak_vram is not None:
         hardware = replace(hardware, vram_peak_bytes=peak_vram)
     measurement = Measurement(
-        latencies_seconds=latencies,
+        latencies_seconds=combined_latencies,
         total_seconds=total_seconds,
         hardware=hardware,
         power_samples=tuple(power_samples),
@@ -334,6 +374,10 @@ def run_benchmark(
             "usd": "N/A",
             "energy_joules": "N/A",
         }
+
+    model_latency = summarize_latencies(latencies)
+    total_latency = summarize_latencies(combined_latencies)
+    preprocess_timing = summarize_seconds(preprocess_seconds)
 
     output.mkdir(parents=True, exist_ok=True)
     parquet_path = output / "predictions.parquet"
@@ -385,12 +429,14 @@ def run_benchmark(
                 "long-line collapse is documented in docs/diagnostico-linha-longa.md"
             ),
         },
-        "latency": cost_manifest["latency"],
+        "latency": model_latency,
+        "total_latency": total_latency,
         "energy": cost_manifest["energy"],
         "per_1000_pages": cost_manifest["per_1000_pages"],
         "paragraphs_per_page": (paragraphs_per_page if level == "paragraphs" else "N/A"),
         "pricing": cost_manifest["pricing"],
         "hardware": cost_manifest["hardware"],
+        "preprocess": manifest_block(preprocess_variant, level, preprocess_timing),
         "artifacts": {"predictions": "predictions.parquet"},
     }
     _write_text_atomic(
@@ -559,15 +605,21 @@ def prepare_line_image(
     )
 
 
-def _resize_to_input_shape(image_path: Path, input_shape: tuple[int, int, int]) -> np.ndarray:
-    """Read a crop and fit it into ``(W, H)`` like Paddle's ``RecResizeImg``."""
-    image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
-    if image is None:
-        raise BenchmarkError(f"cannot read image: '{image_path}'")
-    return np.asarray(prepare_line_image(np.asarray(image, dtype=np.uint8), input_shape))
+def _resize_to_input_shape(
+    image: Path | npt.NDArray[np.uint8], input_shape: tuple[int, int, int]
+) -> np.ndarray:
+    """Fit a crop into ``(W, H)`` like Paddle's ``RecResizeImg``."""
+    if isinstance(image, Path):
+        decoded = cv2.imread(str(image), cv2.IMREAD_COLOR)
+        if decoded is None:
+            raise BenchmarkError(f"cannot read image: '{image}'")
+        source = np.asarray(decoded, dtype=np.uint8)
+    else:
+        source = np.asarray(image, dtype=np.uint8)
+    return np.asarray(prepare_line_image(source, input_shape))
 
 
-def _recognition_text(recognizer: Any, source: Path | np.ndarray) -> str:
+def _recognition_text(recognizer: Any, source: Path | npt.NDArray[np.uint8]) -> str:
     payload: Any = str(source) if isinstance(source, Path) else source
     for result in recognizer.predict(input=payload) or []:
         text = _lookup(result, "rec_text")
@@ -576,9 +628,10 @@ def _recognition_text(recognizer: Any, source: Path | np.ndarray) -> str:
     return ""
 
 
-def _pipeline_text(model: Any, path: Path) -> str:
+def _pipeline_text(model: Any, source: Path | npt.NDArray[np.uint8]) -> str:
+    payload: Any = str(source) if isinstance(source, Path) else source
     texts: list[str] = []
-    for result in model.predict(input=str(path)) or []:
+    for result in model.predict(input=payload) or []:
         lines = _lookup(result, "rec_texts")
         if not lines:
             continue
