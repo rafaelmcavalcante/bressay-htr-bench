@@ -101,3 +101,18 @@ fica registrada como sensibilidade, ao lado da versão normalizada.
 - A largura deve ser revista no fine-tuning (#13/#39), com checkpoint treinado
   na largura nova, e confirmada antes de #40. O pipeline de parágrafo não
   herda a limitação porque segmenta a página em linhas curtas.
+
+## Emenda (2026-12-10) — publicação do zero-shot v2
+
+- A tabela principal publicada em `docs/protocolo-zero-shot-v2.md` separa
+  `device` (cpu/gpu) e o estrato (`stratum`: `all`/`no_illegible`); o `mode`
+  continua `isolated`/`pipeline`, conforme a decisão original.
+- A normalização de parágrafo e a política de amostras ilegíveis passam a ser as
+  do ADR 0016. A tabela de sensibilidade re-pontua o v1 com essa normalização,
+  sem inferência nova, e não substitui o v1 publicado.
+- O Paddle mantém `input_shape` 3×48×320 e a limitação de linha longa. CPU e
+  GPU usam o mesmo engine `transformers` e a mesma decisão de granularidade; o
+  `device` é um eixo de custo, não de acurácia.
+- A publicação do v2 não remove as linhas com 120 caracteres ou mais do
+  agregado; elas permanecem na amostra e a restrição de não usar esse bucket
+  para afirmar acurácia continua valendo na tabela do artigo.

@@ -92,3 +92,11 @@ comandos determinísticos em `docs/agents/workflow.json`.
 - O engine `transformers` ignora `input_shape`; o harness aplica a largura
   antes da inferência, resize para a altura e largura alvo com padding à
   direita, para que `--input-shape` e o manifest sejam verdadeiros.
+
+## Emenda (2026-12-10) — auditoria dos resultados publicados
+
+- `tests/test_zero_shot_v2_publication.py` entra no `make check` e falha se uma
+  linha publicada não tiver run/manifest rastreável, se um manifest estiver
+  incompleto, se houver linha duplicada ou se a tabela divergir do agregado.
+- A auditoria lê apenas artefatos versionados (`summary.csv`, `manifest.json` e
+  parquets); não precisa de GPU nem de rede, então roda no CI CPU-only.
