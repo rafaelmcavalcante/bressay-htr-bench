@@ -16,6 +16,11 @@
     "weights": "export"
   },
   "backend": {
+    "best": {
+      "epoch": 11,
+      "val_accuracy": 0.0078125,
+      "val_cer": 0.7956326509277276
+    },
     "early_stopping_patience": 5,
     "input_shape": [
       3,

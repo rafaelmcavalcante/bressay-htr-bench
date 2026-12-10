@@ -1,11 +1,7 @@
-htrbench metrics: 999 evaluated, 1 discarded, manifest at results/ft-paddle-eval-lines/manifest.json
-[33mChecking connectivity to the model hosters, this may take a while. To bypass this check, set `PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK` to `True`.[0m
-[32mUsing official model (PP-OCRv6_medium_rec), the model files will be automatically downloaded and saved in `/home/marimo/.paddlex/official_models/PP-OCRv6_medium_rec`.[0m
-Fetching 5 files:   0%|          | 0/5 [00:00<?, ?it/s]Fetching 5 files:  60%|██████    | 3/5 [00:00<00:00, 22.05it/s]Fetching 5 files: 100%|██████████| 5/5 [00:00<00:00, 29.03it/s]
+[32mModel files already exist. Using cached files. To redownload, please delete the directory manually: `/home/marimo/.paddlex/official_models/PP-OCRv6_medium_rec`.[0m
 /tmp/bressay-htr-bench/.venv-paddle/lib/python3.11/site-packages/paddle/utils/cpp_extension/extension_utils.py:718: UserWarning: No ccache found. Please be aware that recompiling all source files may be required. You can download and install ccache from: https://github.com/ccache/ccache/blob/master/doc/INSTALL.md
   warnings.warn(warning_message)
 WARNING: OMP_NUM_THREADS set to 20, not 1. The computation speed will not be optimized if you use data parallel. It will fail if this PaddlePaddle binary is compiled with OpenBlas since OpenBlas does not support multi-threads.
 PLEASE USE OMP_NUM_THREADS WISELY.
-htrbench benchmark: 1000 images (1000 ok, 0 errors), predictions.parquet and manifest.json at results/zero-shot-paddle-lines
-htrbench metrics: 999 evaluated, 1 discarded, manifest at results/zero-shot-paddle-lines/manifest.json
-EVAL_OK
+htrbench benchmark: 1000 images (1000 ok, 0 errors), predictions.parquet and manifest.json at results/zero-shot-paddle-lines-bench
+htrbench metrics: 999 evaluated, 1 discarded, manifest at results/zero-shot-paddle-lines-bench/manifest.json

@@ -10,7 +10,7 @@
   },
   "bootstrap": "cluster_page",
   "command": "evaluate",
-  "commit": "fac12039c4153e72e13fba972d498f86abb7f581",
+  "commit": "5bf338f99193d63e11284edfef79133ec100751f",
   "config": {
     "bootstrap": "cluster_page",
     "confidence": 0.95,
@@ -201,7 +201,7 @@
             "cpu_count": 20,
             "kind": "gpu",
             "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
-            "ram_peak_bytes": 198500352,
+            "ram_peak_bytes": 198270976,
             "vram_peak_bytes": 827326464
           },
           "manifest": "results/ft-paddle-eval-lines-bench/manifest.json",
@@ -212,7 +212,7 @@
             "base_checkpoint": "PP-OCRv6_medium_rec",
             "path": "/tmp/bressay-htr-bench/results/ft-paddle-rec/export",
             "sha256": "9b6e125f6f1fe7c9967b0ed4da67ba19dee9c7d83966c1e23805144aba11bf81",
-            "url": null,
+            "url": "https://huggingface.co/ramorca/pp-ocrv6-medium-rec-bressay",
             "verified": false
           }
         }

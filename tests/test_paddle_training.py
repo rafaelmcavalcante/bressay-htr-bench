@@ -14,11 +14,15 @@ The GPU run itself is verified through the molab harness (see the PR evidence).
 
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 import yaml
 from test_cli import run_module
 from test_training import build_index, write_training_config
+
+if TYPE_CHECKING:
+    from htrbench.paddle_training import PaddleRuntime
 
 # ---------------------------------------------------------------------------
 # Label limit and dataset writer
@@ -347,6 +351,77 @@ class _RecordingTrainer:
 
     def describe(self) -> dict:
         return {"kind": "paddleocr-fake"}
+
+
+class TestPaddleRuntimeBest:
+    def _runtime(self, tmp_path: Path, monkeypatch) -> "PaddleRuntime":
+        from htrbench.paddle_training import PaddleRuntime
+        from htrbench.training import DataManifest, TrainingConfig
+
+        monkeypatch.setattr("htrbench.paddle_training.repo_commit", lambda _path: "deadbeef")
+        config = TrainingConfig(
+            path=tmp_path / "config.yaml",
+            sha256="a" * 64,
+            model="paddleocr",
+            base_checkpoint="PP-OCRv6_medium_rec",
+            data={"max_text_length": 175, "max_text_length_margin": 8},
+            training={"early_stopping_patience": 5},
+            export={},
+            raw={"source": {}},
+        )
+        data = DataManifest(
+            samples_path=tmp_path / "samples.jsonl",
+            manifest_path=None,
+            entries=(),
+            sha256="b" * 64,
+            seed=42,
+            split="training",
+            level="lines",
+            count=0,
+            max_label_length=167,
+            root=None,
+            label_cleanup={},
+        )
+        runtime = PaddleRuntime(
+            config=config,
+            data=data,
+            root=tmp_path,
+            output=tmp_path / "out",
+            device="cpu",
+            epochs=2,
+            repo_path=tmp_path,
+        )
+        runtime._paddle = _FakePaddleSaver()
+        runtime._model = _FakeState()
+        return runtime
+
+    def test_persists_and_describes_the_best_checkpoint(self, tmp_path: Path, monkeypatch) -> None:
+        runtime = self._runtime(tmp_path, monkeypatch)
+
+        runtime.mark_best(11, 0.0078125, 0.7956326509277276)
+
+        assert runtime.best_metrics() == (0.0078125, 0.7956326509277276)
+        described = runtime.describe()
+        assert described["best"] == {
+            "epoch": 11,
+            "val_cer": 0.7956326509277276,
+            "val_accuracy": 0.0078125,
+        }
+
+    def test_current_lr_is_none_before_prepare(self, tmp_path: Path, monkeypatch) -> None:
+        runtime = self._runtime(tmp_path, monkeypatch)
+
+        assert runtime.current_lr() is None
+
+
+class _FakePaddleSaver:
+    def save(self, _state: object, _path: str) -> None:
+        return None
+
+
+class _FakeState:
+    def state_dict(self) -> dict:
+        return {}
 
 
 class TestRunTrainingWiring:
