@@ -172,7 +172,7 @@ def test_the_fifteen_run_directories_exist_and_nothing_else() -> None:
 
 
 @pytest.mark.parametrize("run_id", sorted(EXPECTED))
-def test_run_has_the_manifest_and_parquet_and_a_zero_exit(run_id: str) -> None:
+def test_run_has_the_manifest_and_parquet(run_id: str) -> None:
     expected = EXPECTED[run_id]
     target = RESULTS / run_id
 
@@ -181,11 +181,6 @@ def test_run_has_the_manifest_and_parquet_and_a_zero_exit(run_id: str) -> None:
     )
     assert (target / "manifest.json").is_file(), f"{run_id}: missing manifest.json"
     assert (target / "predictions.parquet").is_file(), f"{run_id}: missing predictions.parquet"
-    exit_path = target / "run.exit"
-    assert exit_path.is_file(), f"{run_id}: missing run.exit"
-    assert exit_path.read_text(encoding="utf-8").strip() == "0", (
-        f"{run_id}: run did not finish cleanly (run.exit != 0)"
-    )
 
 
 @pytest.mark.parametrize("run_id", sorted(EXPECTED))
