@@ -100,8 +100,13 @@ def plan(group: str = "all") -> tuple[RunSpec, ...]:
 
 
 def python_for(repo: Path, spec: RunSpec) -> Path:
-    """The interpreter that owns the dependencies for this model."""
-    venv = ".venv-paddle" if spec.model == "paddleocr" else ".venv"
+    """The interpreter that owns the dependencies for this run.
+
+    The isolated Paddle environment owns every ``--pipeline`` run: Paddle
+    paragraphs use it directly, and the TrOCR paragraph pipeline needs its
+    PaddleOCR detector, which the main environment does not install.
+    """
+    venv = ".venv-paddle" if spec.model == "paddleocr" or spec.pipeline else ".venv"
     return repo / venv / "bin" / "python"
 
 
