@@ -111,6 +111,25 @@ marimo pair list --url <url> --token-file ~/.config/htrbench/molab-token
    opcional. Se qualquer checksum divergir, o comando falha e não deixa arquivo
    parcial.
 
+## Experimento zero-shot v2 (15 runs)
+
+O entry point batch é [`notebooks/zero_shot_v2.py`](../notebooks/zero_shot_v2.py).
+Ele usa o mesmo clone/setup do `molab.py`, mas roda o plano do #50 em
+sequência, chamando o CLI (não duplica modelos nem calcula métricas). O plano
+e os comandos ficam em `src/htrbench/zero_shot_v2.py`.
+
+- Setup uma vez: clone da branch, `uv sync --group ml --locked`,
+  `.venv-paddle`, dataset e pesos TrOCR/Qwen; o Paddle baixa no primeiro run.
+- `group` (`all`, `paddle`, `paddle-cpu`, `paddle-gpu`, `trocr`, `qwen-4b`,
+  `qwen-8b`) divide a sessão de 12 h; `force` refaz runs completos.
+- O batch pula automaticamente runs com `manifest.json` + `predictions.parquet`
+  + `run.exit == 0`.
+- Cada run grava `results/zs-v2-<model>-<level>-<device>/` com manifest,
+  parquet, `run.log`, `run.pid`, `run.start` e `run.exit`; o log do batch fica
+  em `results/zero-shot-v2-batch.log`.
+- Coleta: `uv run htrbench collect --run-id <run_id>` para cada run; depois
+  `evaluate` local. O notebook não agrega.
+
 ## Métricas
 
 As métricas são calculadas localmente a partir do parquet coletado:

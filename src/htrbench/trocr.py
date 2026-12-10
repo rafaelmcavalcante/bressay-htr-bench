@@ -395,6 +395,8 @@ def run_benchmark(
         "model": "trocr",
         "checkpoint": checkpoint,
         "mode": "pipeline" if pipeline else "line",
+        "device": hardware.kind,
+        "engine": "transformers",
         "commit": current_commit(),
         "config": run_config,
         "pipeline": {
@@ -407,7 +409,7 @@ def run_benchmark(
         "level": level,
         "split": split,
         "seed": seed,
-        "samples": samples,
+        "samples": len(selected),
         "counts": counts,
         "latency": latency,
         "energy": energy,
@@ -425,6 +427,7 @@ def run_benchmark(
             "use_cache": engine_config["use_cache"],
             "max_length": engine_config["max_length"],
             "caps": {level: MAX_LENGTH for level in SUPPORTED_LEVELS},
+            "applicable": True,
             "limit_reached": limit_stats.get("limit_reached", 0) if limit_stats else 0,
         },
         "levels": {

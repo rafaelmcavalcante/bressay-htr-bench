@@ -350,7 +350,7 @@ def run_benchmark(
         "model": "paddleocr",
         "checkpoint": checkpoint,
         "mode": mode,
-        "device": device,
+        "device": hardware.kind,
         "engine": engine,
         "input_shape": list(input_shape),
         "paddleocr_version": paddleocr_version(),
@@ -364,8 +364,16 @@ def run_benchmark(
         "level": level,
         "split": split,
         "seed": seed,
-        "samples": samples,
+        "samples": len(selected),
         "counts": {"total": len(rows), "ok": ok, "errors": errors},
+        "generation": {
+            "applicable": False,
+            "limit_reached": None,
+            "reason": (
+                "the PaddleOCR recognizer has no generation cap; the 320 px "
+                "long-line collapse is documented in docs/diagnostico-linha-longa.md"
+            ),
+        },
         "latency": cost_manifest["latency"],
         "energy": cost_manifest["energy"],
         "per_1000_pages": cost_manifest["per_1000_pages"],
