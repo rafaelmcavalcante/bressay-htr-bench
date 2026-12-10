@@ -557,6 +557,7 @@ def _build_detector(device: str, det_checkpoint: str | None) -> Any:
         model_name=det_checkpoint,
         device=device,
         enable_mkldnn=False,
+        engine="transformers",
     )
 
 
