@@ -1,0 +1,3 @@
+[32mModel files already exist. Using cached files. To redownload, please delete the directory manually: `/home/marimo/.paddlex/official_models/PP-OCRv6_medium_rec_safetensors`.[0m
+Loading weights:   0%|          | 0/269 [00:00<?, ?it/s]Loading weights: 100%|██████████| 269/269 [00:00<00:00, 5279.95it/s]
+htrbench benchmark: 1000 images (1000 ok, 0 errors), predictions.parquet and manifest.json at results/zs-v2-paddleocr-words-cpu
