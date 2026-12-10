@@ -139,6 +139,10 @@ class Trainer(Protocol):
 
     def gpu_hours(self) -> float: ...
 
+    def should_stop(self) -> bool: ...
+
+    def describe(self) -> dict[str, Any]: ...
+
 
 TrainerFactory = Callable[
     [TrainingConfig, Sequence[dict[str, Any]], Sequence[dict[str, Any]], Path, str, int, int],
@@ -694,10 +698,16 @@ def run_training(
     run_id: str | None = None,
     weights_url: str | None = None,
     smoke_steps: int = 8,
+    epochs_override: int | None = None,
+    max_steps: int | None = None,
     trainer_factory: TrainerFactory | None = None,
 ) -> TrainingResult:
     """Run the shared training pipeline and write the run artifacts."""
     config = load_training_config(config_path)
+    if epochs_override is not None and epochs_override < 1:
+        raise TrainingError("epochs_override must be at least 1")
+    if max_steps is not None and max_steps < 1:
+        raise TrainingError("max_steps must be at least 1")
     output = Path(output_dir)
     run_id = run_id or output.name
     if smoke_steps < 1:
@@ -744,6 +754,8 @@ def run_training(
             smoke,
             smoke_steps,
             trainer_factory,
+            epochs_override=epochs_override,
+            max_steps=max_steps,
         )
         history_path = output / "history.jsonl"
         records: list[dict[str, Any]] = []
@@ -760,8 +772,9 @@ def run_training(
             records = []
             history_path.unlink(missing_ok=True)
 
-        epochs = int(config.training["epochs"])
+        epochs = int(epochs_override or config.training["epochs"])
         learning_rate = float(config.training["learning_rate"])
+        early_stopped = False
         for epoch in range(start_epoch, epochs + 1):
             started = time.perf_counter()
             log.write(f"epoch {epoch}/{epochs} start")
@@ -786,6 +799,10 @@ def run_training(
                 f"epoch {epoch}/{epochs} train_loss={train_loss:.6f} "
                 f"val_loss={val_loss:.6f} val_cer={val_cer:.6f}"
             )
+            if trainer.should_stop():
+                early_stopped = True
+                log.write(f"early stopping after epoch {epoch} with no validation improvement")
+                break
 
         weights_path = trainer.export()
         log.write(f"export {_relative(weights_path, output)}")
@@ -806,6 +823,10 @@ def run_training(
             weights_url,
             resumed_from_epoch,
         )
+        manifest["early_stopped"] = early_stopped
+        describe = getattr(trainer, "describe", None)
+        if callable(describe):
+            manifest["backend"] = describe()
         _write_text_atomic(
             manifest_path,
             json.dumps(manifest, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True)
@@ -886,6 +907,9 @@ def _build_trainer(
     smoke: bool,
     smoke_steps: int,
     factory: TrainerFactory | None,
+    *,
+    epochs_override: int | None = None,
+    max_steps: int | None = None,
 ) -> Trainer:
     if factory is not None:
         return factory(
@@ -895,11 +919,27 @@ def _build_trainer(
             root,
             device,
             smoke_steps,
-            int(config.training["epochs"]),
+            int(epochs_override or config.training["epochs"]),
         )
     if not smoke:
+        if config.model == "paddleocr":
+            from htrbench.paddle_training import build_paddle_trainer
+
+            if not data.validation_entries:
+                raise TrainingError(
+                    "real fine-tuning needs the validation split for checkpoint selection"
+                )
+            return build_paddle_trainer(
+                config,
+                data,
+                root,
+                output,
+                device,
+                epochs=epochs_override,
+                max_steps=max_steps,
+            )
         raise TrainingError(
-            f"the real '{config.model}' training backend is delivered by #13-#17; "
+            f"the real '{config.model}' training backend is delivered by #14-#17; "
             "use smoke=True (the --smoke CLI flag) to exercise the shared harness"
         )
     input_shape_raw = config.training.get("input_shape", list(paddle.DEFAULT_INPUT_SHAPE))
@@ -1220,6 +1260,12 @@ class _SmokeTrainer:
         if self.device == "cpu":
             return 0.0
         return (time.perf_counter() - self._started) / 3600.0
+
+    def should_stop(self) -> bool:
+        return False
+
+    def describe(self) -> dict[str, Any]:
+        return {"kind": "smoke", "model": self.model, "data_sha256": self.data_sha256}
 
 
 __all__ = [

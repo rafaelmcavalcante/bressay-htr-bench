@@ -3,6 +3,12 @@ task: recognition
 base_checkpoint: PP-OCRv6_medium_rec
 source_config: https://github.com/PaddlePaddle/PaddleOCR/blob/main/configs/rec/PP-OCRv6/PP-OCRv6_medium_rec.yml
 
+source:
+  repo: https://github.com/PaddlePaddle/PaddleOCR.git
+  revision: 5cf92330404ea5860077b488557bdce2268e980e
+  pretrained_weights: https://paddle-model-ecology.bj.bcebos.com/paddlex/official_pretrained_model/PP-OCRv6_medium_rec_pretrained.pdparams
+  dict: ppocrv6_dict.txt
+
 data:
   split: training
   level: lines

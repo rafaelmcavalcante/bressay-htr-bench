@@ -29,6 +29,7 @@ DEFAULT_REPO="$(cd "${SCRIPT_DIR}/.." && pwd)"
 
 VENV="${HTRBENCH_PADDLE_VENV:-${DEFAULT_REPO}/.venv-paddle}"
 REQUIREMENTS="${HTRBENCH_PADDLE_REQUIREMENTS:-${DEFAULT_REPO}/envs/paddle/requirements.txt}"
+TRAINING_REQUIREMENTS="${HTRBENCH_PADDLE_TRAINING_REQUIREMENTS:-$(dirname "${REQUIREMENTS}")/training-requirements.txt}"
 REPO="${HTRBENCH_PADDLE_REPO:-${DEFAULT_REPO}}"
 PYTHON_VERSION="${HTRBENCH_PADDLE_PYTHON_VERSION:-3.11}"
 VARIANT="${HTRBENCH_PADDLE_VARIANT:-auto}"
@@ -61,6 +62,11 @@ PADDLE_PACKAGE="${HTRBENCH_PADDLE_PADDLE_PACKAGE:-${DEFAULT_PADDLE_PACKAGE}}"
 
 uv venv --python "${PYTHON_VERSION}" "${VENV}"
 uv pip install --python "${VENV}/bin/python" -r "${REQUIREMENTS}"
+if [ -f "${TRAINING_REQUIREMENTS}" ]; then
+  # --no-deps keeps albumentations from pulling opencv-python-headless over the
+  # pinned opencv-contrib-python; the closure is listed in the file.
+  uv pip install --python "${VENV}/bin/python" --no-deps -r "${TRAINING_REQUIREMENTS}"
+fi
 uv pip install --python "${VENV}/bin/python" --index-url "${PADDLE_INDEX}" "${PADDLE_PACKAGE}"
 if [ "${VARIANT}" = "gpu" ]; then
   # paddlepaddle-gpu (cu126) pulls nvidia-nccl-cu12, which installs the same

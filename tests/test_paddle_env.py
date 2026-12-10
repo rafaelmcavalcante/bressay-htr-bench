@@ -455,11 +455,18 @@ class TestSetupScript:
 
         assert result.returncode == 0, result.stdout + result.stderr
         calls = read_uv_log(log)
-        assert len(calls) == 4, f"expected exactly four uv calls, got: {calls}"
-        requirements_call, editable_call = calls[1], calls[3]
+        assert len(calls) == 5, f"expected five uv calls, got: {calls}"
+        requirements_call, training_call, editable_call = calls[1], calls[2], calls[4]
 
         assert requirements_call[requirements_call.index("-r") + 1] == str(REQUIREMENTS_PATH), (
             "the default requirements path must be <repo>/envs/paddle/requirements.txt"
+        )
+        assert training_call[training_call.index("-r") + 1] == str(
+            REQUIREMENTS_PATH.parent / "training-requirements.txt"
+        ), "the training requirements live beside the common requirements"
+        assert "--no-deps" in training_call, (
+            "the training requirements must not pull opencv-python-headless "
+            "over opencv-contrib-python"
         )
         assert editable_call[editable_call.index("-e") + 1] == str(REPO_ROOT), (
             "the default repo must be the repository root"

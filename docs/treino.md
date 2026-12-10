@@ -92,6 +92,87 @@ O `evaluate.py` aceita o run adaptado pelo par `checkpoint` + `weights`; um run
 com `weights` que não corresponde ao checkpoint é rejeitado. O contrato é
 implementado no harness de treino (#39).
 
+## Execução do fine-tuning do PaddleOCR (#13)
+
+O backend real fica em `src/htrbench/paddle_training.py` e é selecionado por
+`htrbench train` quando o config tem `model: paddleocr` e `--smoke` está
+desligado. Ele usa o loop oficial do PaddleOCR (`tools/train.py` não é chamado
+como subprocesso: o modelo, o loss multi-head, o otimizador e o export vêm dos
+módulos do repositório clonado em `~/.cache/htrbench/PaddleOCR`, no commit
+registrado em `configs/treino/paddle_rec.yaml`).
+
+O que o backend faz, em ordem:
+
+1. Escreve `train.txt`/`val.txt` no formato do PaddleOCR a partir do manifesto
+   do #39, com caminho absoluto e `\t`; copia o dicionário `ppocrv6_dict.txt`;
+2. Recusa label acima de `max_text_length` e caractere fora do dicionário, em
+   vez de deixar o `BaseRecLabelEncode` descartar a amostra;
+3. Carrega `PP-OCRv6_medium_rec_pretrained.pdparams` e treina com a receita da
+   tabela acima (Adam, cosine, `lr=1e-4`, warmup 1, 30 épocas, batch 64, L2
+   `3e-5`, 48×320);
+4. Avalia a validação a cada época e grava `history.jsonl` com `val_cer`
+   calculado por `htrbench.metrics.score` — o mesmo código da avaliação;
+5. Guarda `checkpoint/latest` (retomada) e `checkpoint/best` (melhor acurácia)
+   e para com paciência 5;
+6. Exporta o melhor checkpoint para `export/` no formato de inferência
+   (`inference.json`, `inference.pdiparams`, `inference.yml`), que é o
+   `model_dir` consumido por `htrbench benchmark --model paddleocr
+   --model-dir`.
+
+### Comandos
+
+```bash
+# setup do ambiente isolado (inclui o loop de treino e o repo do PaddleOCR)
+make paddle-env   # cria/atualiza o .venv-paddle e o repo do PaddleOCR
+# smoke real: 1 época, 20 passos, falha se dados/modelo/export quebrarem
+uv run htrbench train --config configs/treino/paddle_rec.yaml \
+  --index data/bressay-index.jsonl --root data/bressay \
+  --output results/ft-paddle-smoke --device gpu --epochs 1 --max-steps 20
+# run completo
+uv run htrbench train --config configs/treino/paddle_rec.yaml \
+  --index data/bressay-index.jsonl --root data/bressay \
+  --output results/ft-paddle-rec --device gpu --run-id ft-paddle-rec
+```
+
+O `max_text_length` não é fixo no YAML: o harness usa
+`max(labels dos 30k) + max_text_length_margin` (8). Com máximo 178, o limite é
+186; se o config declarar um valor menor, o treino falha antes de começar.
+
+### Avaliação e publicação
+
+Depois do treino, avalie as mesmas 1.000 linhas do zero-shot com a mesma
+preparação e decoding:
+
+```bash
+uv run htrbench benchmark --model paddleocr --level lines \
+  --sample-file results/zero-shot/samples.jsonl \
+  --model-dir results/ft-paddle-rec/export --device gpu \
+  --output results/ft-paddle-rec-eval
+```
+
+O `manifest.json` do treino já registra `checkpoint`, `weights` (caminho +
+sha256), `adaptation`, GPU-horas, hiperparâmetros, seed, perdas finais, hash do
+config e hash do manifesto de dados. Publique `export/` no HF/Drive e passe a
+URL em `--weights-url` ao reexecutar o treino (ou atualize o manifest) para
+que a avaliação adaptada seja reproduzível. O `evaluate.py` aceita o run
+adaptado pelo par `checkpoint` + `weights`.
+
+### Como acompanhar
+
+O notebook `notebooks/fine_tune_paddle.py` tem três botões: **Preparar
+ambiente**, **Smoke real** e **Treinar**. A célula **Status** lê o
+`history.jsonl` e mostra:
+
+- estado, exit code, tempo decorrido, GPU-horas e caminho dos pesos;
+- gráficos de perda de treino/validação, CER de validação, learning rate e
+  GPU-horas acumulada;
+- tabela completa por época;
+- utilização/memória/temperatura da GPU no momento e o final do `run.log`.
+
+Nenhum número é calculado no notebook: ele só plota o que o CLI gravou. O
+run completo também é retomável (`--resume`) a partir de
+`checkpoint/latest`.
+
 ## Referências
 
 - PaddleOCR, `PP-OCRv6_medium_rec.yml`:

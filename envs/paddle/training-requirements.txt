@@ -1,0 +1,18 @@
+# Extra packages used by the PaddleOCR training loop (issue #13).
+#
+# Installed with --no-deps on purpose: albumentations declares
+# opencv-python-headless, which would shadow the pinned opencv-contrib-python
+# and break the PaddleOCR inference engine. The full dependency closure is
+# listed explicitly instead.
+scikit-image==0.26.0
+scipy==1.17.1
+lmdb==3.0.0
+rapidfuzz>=3.9
+albumentations==2.0.8
+albucore==0.0.24
+simsimd==6.5.16
+stringzilla==5.3.2
+imageio==2.38.2
+lazy-loader==0.6
+tifffile==2026.3.3
+pydantic>=2.9
