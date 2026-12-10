@@ -110,7 +110,7 @@ def write_paddle_dataset(
     dictionary raises instead of being silently dropped by
     ``BaseRecLabelEncode``.
     """
-    root_path = Path(root)
+    root_path = Path(root).resolve()
     output = Path(output_dir)
     output.mkdir(parents=True, exist_ok=True)
     characters = _load_character_dict(character_dict_path)

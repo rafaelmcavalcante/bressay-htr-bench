@@ -88,6 +88,25 @@ class TestPaddleDataset:
         assert dataset.dict_path.is_file()
         assert dataset.max_text_length == 40
 
+    def test_resolves_a_relative_root_to_absolute_image_paths(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        from htrbench.paddle_training import write_paddle_dataset
+
+        monkeypatch.chdir(tmp_path)
+        dataset = write_paddle_dataset(
+            self._entries(),
+            self._entries()[:1],
+            Path("out"),
+            root=Path("bressay"),
+            character_dict_path=self._dict(tmp_path),
+            max_text_length=40,
+        )
+
+        image = dataset.train_list.read_text(encoding="utf-8").split("\t")[0]
+        assert Path(image).is_absolute()
+        assert image == (tmp_path / "bressay/lines/p1/s1.png").as_posix()
+
     def test_preserves_a_label_at_the_limit_instead_of_truncating(self, tmp_path: Path) -> None:
         from htrbench.paddle_training import write_paddle_dataset
 
