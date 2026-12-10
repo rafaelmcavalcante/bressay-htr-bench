@@ -260,7 +260,8 @@ class PaddleRecognizerTrainer:
         self.epochs = epochs
         self.patience = patience
         self.output = output
-        self._best_accuracy = -1.0
+        best = getattr(runtime, "best_accuracy", None)
+        self._best_accuracy = float(best()) if callable(best) else -1.0
         self._stale_epochs = 0
         self._stop = False
         self._prepared = False
@@ -280,7 +281,7 @@ class PaddleRecognizerTrainer:
         if accuracy > self._best_accuracy:
             self._best_accuracy = accuracy
             self._stale_epochs = 0
-            self.runtime.mark_best(epoch)
+            self.runtime.mark_best(epoch, accuracy)
         else:
             self._stale_epochs += 1
             if self.patience is not None and self._stale_epochs >= self.patience:
@@ -368,7 +369,8 @@ class PaddleRuntime:
         self._train_loader: Any = None
         self._val_loader: Any = None
         self._config_dict: dict[str, Any] = {}
-        self._best_path: Path | None = None
+        existing_best = output / "checkpoint" / "best" / "model.pdparams"
+        self._best_path: Path | None = existing_best if existing_best.is_file() else None
         self._latest_path: Path | None = None
 
     # -- setup -------------------------------------------------------------
@@ -596,11 +598,26 @@ class PaddleRuntime:
             raise PaddleTrainingError("the validation loader produced no batches")
         return sum(losses) / len(losses), predictions
 
-    def mark_best(self, epoch: int) -> None:
+    def best_accuracy(self) -> float:
+        manifest = self.output / "checkpoint" / "best" / "best.json"
+        if not manifest.is_file():
+            return -1.0
+        try:
+            payload = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return -1.0
+        value = payload.get("accuracy")
+        return float(value) if isinstance(value, (int, float)) else -1.0
+
+    def mark_best(self, epoch: int, accuracy: float) -> None:
         best = self.output / "checkpoint" / "best"
         best.mkdir(parents=True, exist_ok=True)
         self._paddle.save(self._model.state_dict(), str(best / "model.pdparams"))
-        payload = {"epoch": epoch, "config_sha256": self.config.sha256}
+        payload = {
+            "epoch": epoch,
+            "accuracy": float(accuracy),
+            "config_sha256": self.config.sha256,
+        }
         (best / "best.json").write_text(
             json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
@@ -651,7 +668,7 @@ class PaddleRuntime:
         from ppocr.utils.export_model import export  # type: ignore[import-not-found]
 
         if self._best_path is None or not self._best_path.is_file():
-            self.mark_best(self.epochs)
+            self.mark_best(self.epochs, max(self.best_accuracy(), 0.0))
         best_path = self._best_path
         if best_path is None:  # pragma: no cover - mark_best always sets it
             raise PaddleTrainingError("cannot export without a best checkpoint")

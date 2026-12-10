@@ -175,7 +175,7 @@ class FakeRuntime:
     def validate(self, epoch: int):  # noqa: ANN201
         return 0.5, [("abc", "abd")] * 4
 
-    def mark_best(self, epoch: int) -> None:
+    def mark_best(self, epoch: int, accuracy: float) -> None:
         self.best_epochs.append(epoch)
 
     def save_checkpoint(self, epoch: int) -> Path:
