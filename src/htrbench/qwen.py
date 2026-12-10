@@ -400,7 +400,9 @@ def run_benchmark(
             elapsed = time.perf_counter() - start
             latencies.append(elapsed)
             ok += 1
-            metrics = score(str(entry.get("text", "")), prediction)
+            metrics = score(
+                str(entry.get("text", "")), prediction, paragraph=(level == "paragraphs")
+            )
             rows.append(
                 _row(
                     entry,
@@ -449,6 +451,7 @@ def run_benchmark(
         "resolution": engine_config["resolution"],
         "max_pixels": engine_config["custom_max_pixels"],
         "allow_cpu": allow_cpu,
+        "metrics_rule": "paragraph_dehyphenation" if level == "paragraphs" else "plain",
     }
     if samples_file is not None:
         run_config["sample_file"] = str(samples_file)
@@ -458,12 +461,14 @@ def run_benchmark(
         "model": "qwen",
         "checkpoint": checkpoint,
         "mode": "vlm",
+        "device": hardware.kind,
+        "engine": "transformers",
         "commit": current_commit(),
         "config": run_config,
         "level": level,
         "split": split,
         "seed": seed,
-        "samples": samples,
+        "samples": len(selected),
         "counts": {"total": len(rows), "ok": ok, "errors": errors},
         "latency": cost_manifest["latency"],
         "energy": cost_manifest["energy"],
@@ -487,6 +492,7 @@ def run_benchmark(
         "generation": {
             "caps": dict(MAX_NEW_TOKENS),
             "max_new_tokens": engine_config["max_new_tokens"],
+            "applicable": True,
             "limit_reached": limit_stats.get("limit_reached", 0) if limit_stats else 0,
             "repetition_penalty": engine_config["repetition_penalty"],
             "no_repeat_ngram_size": engine_config["no_repeat_ngram_size"],

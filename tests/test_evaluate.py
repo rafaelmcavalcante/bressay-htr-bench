@@ -1873,6 +1873,13 @@ class TestPaddleSampleFile:
         assert manifest["config"]["samples"] == 5, (
             "the config must record the number of selected samples, not the --samples default"
         )
+        assert manifest["samples"] == 5, (
+            "the top-level samples field must match the selected sample count"
+        )
+        assert manifest["device"] == "cpu"
+        assert manifest["engine"] == "transformers"
+        assert manifest["generation"]["applicable"] is False
+        assert manifest["generation"]["limit_reached"] is None
 
     def test_sample_file_without_matching_entries_raises_benchmark_error(
         self, tmp_path: Path
@@ -1936,6 +1943,12 @@ class TestTrocrSampleFile:
         assert manifest["config"]["samples"] == 3, (
             "the config must record the number of selected samples, not the --samples default"
         )
+        assert manifest["samples"] == 3, (
+            "the top-level samples field must match the selected sample count"
+        )
+        assert manifest["device"] == "cpu"
+        assert manifest["engine"] == "transformers"
+        assert manifest["generation"]["applicable"] is True
 
 
 class TestQwenSampleFile:
@@ -1971,6 +1984,42 @@ class TestQwenSampleFile:
         assert manifest["config"]["samples"] == 3, (
             "the config must record the number of selected samples, not the --samples default"
         )
+        assert manifest["samples"] == 3, (
+            "the top-level samples field must match the selected sample count"
+        )
+        assert manifest["device"] == "cpu"
+        assert manifest["engine"] == "transformers"
+        assert manifest["generation"]["applicable"] is True
+
+    def test_paragraph_rows_use_dehyphenation(self, tmp_path: Path) -> None:
+        from htrbench.qwen import run_benchmark
+
+        index, root, entries = build_index(tmp_path, n=1, level="paragraphs")
+        entries[0]["text"] = "guarda-\nroupa"
+        index.write_text(json.dumps(entries[0]) + "\n", encoding="utf-8")
+        cost_path = write_cost_config(tmp_path / "custo.yaml")
+
+        run_benchmark(
+            index,
+            root,
+            tmp_path / "out",
+            level="paragraphs",
+            samples=1,
+            seed=42,
+            device="cpu",
+            allow_cpu=True,
+            cost_config=cost_path,
+            transcriber=FakeTranscriber(default="guardaroupa"),
+        )
+
+        row = pq.read_table(tmp_path / "out" / "predictions.parquet").to_pylist()[0]
+        assert row["em"] == 1.0, (
+            "the paragraph reference must be dehyphenated before scoring, so "
+            "'guarda-\\nroupa' matches 'guardaroupa'"
+        )
+        assert row["cer"] == 0.0
+        manifest = run_manifest(tmp_path / "out")
+        assert manifest["config"]["metrics_rule"] == "paragraph_dehyphenation"
 
 
 # ---------------------------------------------------------------------------
