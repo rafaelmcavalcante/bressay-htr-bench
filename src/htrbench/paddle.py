@@ -14,6 +14,7 @@ from typing import Any, Protocol
 
 import cv2
 import numpy as np
+import numpy.typing as npt
 import pyarrow as pa  # type: ignore[import-untyped]
 import pyarrow.parquet as pq  # type: ignore[import-untyped]
 
@@ -135,12 +136,14 @@ def build_engine(
     det_checkpoint: str | None = None,
     engine: str = DEFAULT_ENGINE,
     input_shape: tuple[int, int, int] = DEFAULT_INPUT_SHAPE,
+    model_dir: str | Path | None = None,
 ) -> _Engine:
     """Build a recognizer-only engine or a full page-level pipeline.
 
     ``engine`` selects the PaddleOCR inference backend (``transformers`` by
     default, or ``paddle``) and is forwarded to the paddleocr constructors
-    unchanged, as is ``device`` for CPU and GPU alike.
+    unchanged, as is ``device`` for CPU and GPU alike. ``model_dir`` points at
+    an exported inference model, taking precedence over the named checkpoint.
     """
     _validate_combination(level, pipeline)
     _validate_engine(engine)
@@ -153,7 +156,11 @@ def build_engine(
 
     if pipeline:
         model = module.PaddleOCR(
-            text_recognition_model_name=checkpoint,
+            **(
+                {"text_recognition_model_dir": str(model_dir)}
+                if model_dir is not None
+                else {"text_recognition_model_name": checkpoint}
+            ),
             text_detection_model_name=det_checkpoint,
             use_doc_orientation_classify=False,
             use_doc_unwarping=False,
@@ -165,7 +172,7 @@ def build_engine(
         return _Engine(mode="pipeline", run=lambda path: _pipeline_text(model, path))
 
     recognizer = module.TextRecognition(
-        model_name=checkpoint,
+        **({"model_dir": str(model_dir)} if model_dir is not None else {"model_name": checkpoint}),
         device=device,
         enable_mkldnn=False,
         engine=engine,
@@ -201,6 +208,7 @@ def run_benchmark(
     samples_file: str | Path | None = None,
     engine: str = DEFAULT_ENGINE,
     input_shape: tuple[int, int, int] = DEFAULT_INPUT_SHAPE,
+    model_dir: str | Path | None = None,
 ) -> BenchmarkResult:
     """Run predictions over sampled images and write the parquet and manifest."""
     _validate_combination(level, pipeline)
@@ -238,6 +246,7 @@ def run_benchmark(
             det_checkpoint=det_checkpoint,
             engine=engine,
             input_shape=input_shape,
+            model_dir=model_dir,
         )
     )
     mode = "pipeline" if pipeline else "rec"
@@ -340,6 +349,8 @@ def run_benchmark(
         "input_shape": list(input_shape),
         "metrics_rule": "paragraph_dehyphenation" if level == "paragraphs" else "plain",
     }
+    if model_dir is not None:
+        run_config["model_dir"] = str(model_dir)
     if level == "paragraphs":
         run_config["paragraphs_per_page"] = paragraphs_per_page
     if samples_file is not None:
@@ -525,27 +536,35 @@ def _require_gpu_memory_used() -> int:
         raise BenchmarkError(str(exc)) from exc
 
 
-def _resize_to_input_shape(image_path: Path, input_shape: tuple[int, int, int]) -> np.ndarray:
-    """Read a crop and fit it into ``(W, H)`` like Paddle's ``RecResizeImg``.
+def prepare_line_image(
+    image: npt.NDArray[np.uint8], input_shape: tuple[int, int, int]
+) -> npt.NDArray[np.uint8]:
+    """Fit a line crop into ``(W, H)`` exactly like the inference recognizer.
 
-    The paddleocr ``transformers`` recognizer loads the HF image processor and
-    ignores the ``input_shape`` constructor kwarg, so the fixed width used by
-    Paddle's own ``RecResizeImg`` has to be applied to the crop here. The crop
-    is resized to the target height and to at most the target width, then
-    padded on the right so a wide line is never stretched beyond its width.
+    The crop is resized to the target height and to at most the target width,
+    then padded on the right so a wide line is never stretched beyond its
+    width. Training and inference must call this same function.
     """
-    image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
-    if image is None:
-        raise BenchmarkError(f"cannot read image: '{image_path}'")
     _channels, height, width = input_shape
     source_height, source_width = image.shape[:2]
     resized_width = min(width, max(1, round(height * source_width / source_height)))
-    resized = cv2.resize(image, (resized_width, height))
+    resized = np.asarray(cv2.resize(image, (resized_width, height)), dtype=np.uint8)
     if resized_width == width:
         return resized
-    return cv2.copyMakeBorder(
-        resized, 0, 0, 0, width - resized_width, cv2.BORDER_CONSTANT, value=(0, 0, 0)
+    return np.asarray(
+        cv2.copyMakeBorder(
+            resized, 0, 0, 0, width - resized_width, cv2.BORDER_CONSTANT, value=(0, 0, 0)
+        ),
+        dtype=np.uint8,
     )
+
+
+def _resize_to_input_shape(image_path: Path, input_shape: tuple[int, int, int]) -> np.ndarray:
+    """Read a crop and fit it into ``(W, H)`` like Paddle's ``RecResizeImg``."""
+    image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
+    if image is None:
+        raise BenchmarkError(f"cannot read image: '{image_path}'")
+    return np.asarray(prepare_line_image(np.asarray(image, dtype=np.uint8), input_shape))
 
 
 def _recognition_text(recognizer: Any, source: Path | np.ndarray) -> str:
@@ -609,5 +628,6 @@ __all__ = [
     "BenchmarkResult",
     "build_engine",
     "paddleocr_version",
+    "prepare_line_image",
     "run_benchmark",
 ]

@@ -8,6 +8,8 @@ datasets/
 *.bin
 outputs/
 checkpoints/
+results/**/export/
+results/**/checkpoint/
 
 # Ambiente
 .venv/

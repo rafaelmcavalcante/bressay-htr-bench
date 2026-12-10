@@ -50,8 +50,8 @@ navegador.
 
 ## Consequências
 
-- Um único notebook cobre smoke, treino e avaliação; novos comandos são
-  parâmetros, não arquivos novos.
+- Um único notebook cobre smoke e avaliação; o treino tem entry points finos
+  por ferramenta (ver a emenda de 2026-12-10).
 - O agente trabalha no checkout normal e o PR recebe evidência de uma sessão
   real (setup + smoke pareados) sem cópia manual.
 - Runs longos podem ser acompanhados por polling sem derrubar a conexão do
@@ -75,3 +75,23 @@ navegador.
   manifest do CLI como fonte dos números publicados.
 - Guardar o token em variável de ambiente ou no comando: vaza em `ps` e em
   logs. O arquivo com modo 600 é o menor risco operacional.
+
+## Emenda (2026-12-10): notebooks de treino por ferramenta
+
+O treino do #13-#17 não reutiliza o notebook parametrizado de smoke/avaliação.
+Cada ferramenta tem um entry point fino próprio no molde do `zero_shot_v2.py`:
+`notebooks/fine_tune_paddle.py`, `notebooks/fine_tune_trocr.py` e
+`notebooks/fine_tune_qwen.py`. Eles clonam a branch, rodam
+`uv sync --group ml --locked`, preparam `.venv-paddle` quando necessário,
+baixam dataset/pesos, chamam `htrbench train` em segundo plano e mostram o
+status. O notebook **não** treina nem calcula métricas inline; o run grava
+`manifest.json`, `history.jsonl`, `run.log`, `run.exit` e o checkpoint
+exportado em `results/<run_id>/`, e expõe `resume` e `force` para a sessão de
+12 h.
+
+O coletor `htrbench collect` passa a aceitar o conjunto de treino
+(`manifest.json`, `history.jsonl`, `run.log`, `run.exit` e `setup.log`
+opcional) sem exigir `predictions.parquet`; o perfil é escolhido pelo campo
+`command` do manifest e o sha256 continua sendo validado antes de qualquer
+escrita. A parte de treino em si permanece fora deste ADR: o notebook é só o
+plano de controle, e a receita vive em `configs/treino/`.

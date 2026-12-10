@@ -23,6 +23,7 @@ from htrbench.metrics import (
     score,
 )
 from htrbench.provenance import current_commit
+from htrbench.training import hash_path
 
 REQUIRED_MODELS = {
     "paddleocr": "PP-OCRv6_medium_rec",
@@ -139,7 +140,7 @@ def evaluate(
         groups: dict[tuple[str, str], list[tuple[str, list[_Prediction]]]] = {}
         for run_dir in run_dirs:
             run_manifest = _load_manifest(run_dir)
-            level, run_mode = _validate_source_manifest(model, run_dir, run_manifest)
+            level, run_mode, adaptation = _validate_source_manifest(model, run_dir, run_manifest)
             device = _resolve_device(run_manifest)
             run_rows = _load_predictions(run_dir)
             groups.setdefault((level, device), []).append((run_mode, run_rows))
@@ -153,6 +154,9 @@ def evaluate(
                     "seed": run_manifest["seed"],
                     "config": run_manifest["config"],
                     "hardware": run_manifest["hardware"],
+                    "adapted": adaptation is not None,
+                    "weights": adaptation["weights"] if adaptation is not None else None,
+                    "adaptation": (adaptation["adaptation"] if adaptation is not None else None),
                 }
             )
 
@@ -214,8 +218,12 @@ def evaluate(
                 }
             levels[level] = {"devices": devices}
 
+        adapted_runs = [entry for entry in runs_entries if entry["adapted"]]
         models[model] = {
             "checkpoint": REQUIRED_MODELS[model],
+            "adapted": bool(adapted_runs),
+            "weights": [entry["weights"] for entry in adapted_runs],
+            "adaptations": [entry["adaptation"] for entry in adapted_runs],
             "levels": levels,
             "runs": runs_entries,
         }
@@ -226,9 +234,18 @@ def evaluate(
         model: sorted({run["device"] for run in model_entry["runs"]})
         for model, model_entry in models.items()
     }
+    adapted_models = [model for model, entry in models.items() if entry["adapted"]]
+    if len(adapted_models) == len(_MODEL_ORDER):
+        experiment = "adapted"
+    elif adapted_models:
+        experiment = "mixed"
+    else:
+        experiment = "zero-shot"
     manifest: dict[str, Any] = {
         "command": "evaluate",
-        "experiment": "zero-shot",
+        "experiment": experiment,
+        "adapted": bool(adapted_models),
+        "adapted_models": adapted_models,
         "commit": current_commit(),
         "config": {
             "bootstrap": "cluster_page",
@@ -386,7 +403,7 @@ def _resolve_device(manifest: Mapping[str, Any]) -> str:
 
 def _validate_source_manifest(
     model: str, run_dir: Path, manifest: Mapping[str, Any]
-) -> tuple[str, str]:
+) -> tuple[str, str, dict[str, Any] | None]:
     manifest_path = run_dir / "manifest.json"
     for field in _PROVENANCE_FIELDS:
         if _is_empty(manifest.get(field)):
@@ -428,7 +445,84 @@ def _validate_source_manifest(
             f"{model} {level} run '{manifest_path}' has mode=pipeline; the pipeline "
             "is only valid at paragraph or page level"
         )
-    return level, mode
+
+    adaptation = _validate_adaptation(model, run_dir, manifest, checkpoint)
+    return level, mode, adaptation
+
+
+def _validate_adaptation(
+    model: str,
+    run_dir: Path,
+    manifest: Mapping[str, Any],
+    checkpoint: object,
+) -> dict[str, Any] | None:
+    """Validate the adapted-run checkpoint contract, if present."""
+    manifest_path = run_dir / "manifest.json"
+    has_weights = "weights" in manifest
+    has_adaptation = "adaptation" in manifest
+    if not has_weights and not has_adaptation:
+        return None
+    if has_weights != has_adaptation:
+        missing = "weights" if not has_weights else "adaptation"
+        raise EvaluateError(
+            f"run manifest '{manifest_path}' has an incomplete adapted-run contract: "
+            f"missing '{missing}'"
+        )
+
+    weights = manifest.get("weights")
+    adaptation = manifest.get("adaptation")
+    if not isinstance(weights, Mapping):
+        raise EvaluateError(f"run manifest '{manifest_path}' has an invalid 'weights' block")
+    if not isinstance(adaptation, Mapping):
+        raise EvaluateError(f"run manifest '{manifest_path}' has an invalid 'adaptation' block")
+
+    path = weights.get("path")
+    sha256 = weights.get("sha256")
+    weights_base = weights.get("base_checkpoint")
+    adaptation_base = adaptation.get("base_checkpoint")
+    method = adaptation.get("method")
+    for name, value in (
+        ("weights.path", path),
+        ("weights.sha256", sha256),
+        ("weights.base_checkpoint", weights_base),
+        ("adaptation.base_checkpoint", adaptation_base),
+        ("adaptation.method", method),
+    ):
+        if not isinstance(value, str) or not value.strip():
+            raise EvaluateError(f"run manifest '{manifest_path}' has no non-empty '{name}'")
+    assert isinstance(path, str)
+    assert isinstance(sha256, str)
+    assert isinstance(weights_base, str)
+    assert isinstance(adaptation_base, str)
+
+    if weights_base != checkpoint or adaptation_base != checkpoint:
+        raise EvaluateError(
+            f"run manifest '{manifest_path}' declares weights for checkpoint "
+            f"'{weights_base}' and adaptation base '{adaptation_base}', but the "
+            f"run checkpoint is '{checkpoint}'"
+        )
+
+    weights_path = Path(path)
+    if not weights_path.is_absolute():
+        weights_path = run_dir / weights_path
+    verified = weights_path.exists()
+    if verified:
+        try:
+            actual = hash_path(weights_path)
+        except OSError as exc:
+            raise EvaluateError(
+                f"cannot hash weights '{weights_path}': {exc.strerror or exc}"
+            ) from exc
+        if actual.lower() != sha256.lower():
+            raise EvaluateError(
+                f"weights checksum mismatch for '{weights_path}': "
+                f"declared {sha256.lower()}, got {actual.lower()}"
+            )
+    return {
+        "weights": dict(weights),
+        "adaptation": dict(adaptation),
+        "verified": verified,
+    }
 
 
 def _is_empty(value: Any) -> bool:

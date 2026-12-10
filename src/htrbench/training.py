@@ -1,0 +1,1237 @@
+"""Shared training harness: data manifest, labels, checkpoints and history.
+
+The harness is the single implementation of the training data and artifact
+contract consumed by the PaddleOCR, TrOCR and Qwen fine-tuning tickets
+(#13-#17). The model-specific training loops stay in those tickets; this
+module owns the parts that must be identical across them:
+
+- deterministic sampling of the line crops from the ``training`` split, with
+  no overlap with ``validation``, ``test`` or the evaluation sample file;
+- BRESSAY label cleanup with the same artifact rule as ``normalize_text``;
+- the exact inference image preparation (Paddle 48x320, TrOCR letterbox 384);
+- the adapted-run checkpoint contract (``checkpoint`` + ``weights`` +
+  ``adaptation``);
+- the per-epoch ``history.jsonl`` and the training manifest hashes;
+- export before the manifest is written.
+
+``run_training(..., smoke=True)`` exercises the whole pipeline without a model
+so the data manifest, label cleanup, image loading, history and export can be
+tested in minutes. The real model backends are delivered by #13/#14.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import random
+import shutil
+import time
+from collections import deque
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, Protocol, cast
+
+import cv2
+import numpy as np
+import numpy.typing as npt
+import yaml
+
+from htrbench import paddle, preprocess, trocr
+from htrbench.cost import CostError, detect_hardware
+from htrbench.dataset import _write_text_atomic
+from htrbench.metrics import clean_artifacts, score
+from htrbench.provenance import current_commit
+
+TRAIN_SPLIT = "training"
+TRAIN_LEVEL = "lines"
+DEFAULT_SAMPLES = 30_000
+DEFAULT_SEED = 42
+DEFAULT_VALIDATION_SAMPLES = 256
+
+EPOCH_FIELDS = (
+    "epoch",
+    "train_loss",
+    "val_loss",
+    "val_cer",
+    "val_accuracy",
+    "lr",
+    "epoch_seconds",
+    "gpu_hours_cumulative",
+)
+
+_MODELS = ("paddleocr", "trocr", "qwen")
+_VARIANT_ALIASES = {
+    "": "none",
+    "none": "none",
+    "sem": "none",
+    "basic": "basic",
+    "basico": "basic",
+    "básico": "basic",
+    "full": "full",
+    "completo": "full",
+}
+
+
+class TrainingError(Exception):
+    """Raised when training data, configuration, or artifacts are invalid."""
+
+
+@dataclass(frozen=True)
+class DataManifest:
+    """Resolved training (and optional validation) sample manifest."""
+
+    samples_path: Path
+    manifest_path: Path | None
+    entries: tuple[dict[str, Any], ...]
+    sha256: str
+    seed: int
+    split: str
+    level: str
+    count: int
+    max_label_length: int
+    root: str | None
+    label_cleanup: dict[str, Any]
+    validation_path: Path | None = None
+    validation_sha256: str | None = None
+    validation_entries: tuple[dict[str, Any], ...] = ()
+    validation_count: int = 0
+
+
+@dataclass(frozen=True)
+class TrainingConfig:
+    """A validated versioned training config and its content hash."""
+
+    path: Path
+    sha256: str
+    model: str
+    base_checkpoint: str
+    data: dict[str, Any]
+    training: dict[str, Any]
+    export: dict[str, Any]
+    raw: dict[str, Any]
+
+
+@dataclass(frozen=True)
+class TrainingResult:
+    """Outcome of a successful training run."""
+
+    run_id: str
+    output: Path
+    manifest: Path
+    history: Path
+    weights: Path
+    epochs: tuple[dict[str, Any], ...]
+
+
+class Trainer(Protocol):
+    """Model-specific training seam consumed by the shared harness."""
+
+    def train_epoch(self, epoch: int) -> float: ...
+
+    def validate(self, epoch: int) -> tuple[float, list[tuple[str, str]]]: ...
+
+    def save_checkpoint(self, epoch: int) -> Path: ...
+
+    def load_checkpoint(self, epoch: int | None) -> None: ...
+
+    def export(self) -> Path: ...
+
+    def gpu_hours(self) -> float: ...
+
+
+TrainerFactory = Callable[
+    [TrainingConfig, Sequence[dict[str, Any]], Sequence[dict[str, Any]], Path, str, int, int],
+    Trainer,
+]
+
+
+# ---------------------------------------------------------------------------
+# Labels and image preparation
+# ---------------------------------------------------------------------------
+
+
+def clean_label(text: str) -> str:
+    """Remove BRESSAY artifacts from a training label, preserving case.
+
+    This is the case-preserving counterpart of ``metrics.normalize_text``: the
+    same line-bounded artifact rule, but without lowercasing or punctuation
+    changes.
+    """
+    return " ".join(clean_artifacts(text).split())
+
+
+def _canonical_variant(variant: str | None) -> str:
+    key = (variant or "none").strip()
+    if key not in _VARIANT_ALIASES:
+        raise TrainingError(f"unknown preprocessing variant '{variant}'")
+    return _VARIANT_ALIASES[key]
+
+
+def _apply_variant(image: npt.NDArray[np.uint8], variant: str | None) -> npt.NDArray[np.uint8]:
+    canonical = _canonical_variant(variant)
+    if canonical == "none":
+        return image
+    return preprocess.preprocess_image(image, canonical)
+
+
+def prepare_paddle_image(
+    image: npt.NDArray[np.uint8],
+    input_shape: tuple[int, int, int] = paddle.DEFAULT_INPUT_SHAPE,
+    *,
+    variant: str | None = "none",
+) -> npt.NDArray[np.uint8]:
+    """Prepare a line crop exactly like PaddleOCR inference, then training."""
+    return paddle.prepare_line_image(_apply_variant(image, variant), input_shape)
+
+
+def prepare_trocr_image(
+    image: npt.NDArray[np.uint8], *, variant: str | None = "none"
+) -> npt.NDArray[np.uint8]:
+    """Prepare a line crop exactly like TrOCR inference (letterbox 384)."""
+    return trocr.preprocess_image(_apply_variant(image, variant))
+
+
+def _prepare_for_model(
+    model: str, image: npt.NDArray[np.uint8], input_shape: tuple[int, int, int], variant: str
+) -> npt.NDArray[np.uint8]:
+    if model == "paddleocr":
+        return prepare_paddle_image(image, input_shape, variant=variant)
+    if model in ("trocr", "qwen"):
+        return prepare_trocr_image(image, variant=variant)
+    raise TrainingError(f"unknown model '{model}'")
+
+
+# ---------------------------------------------------------------------------
+# Hashing and JSONL helpers
+# ---------------------------------------------------------------------------
+
+
+def hash_file(path: str | Path) -> str:
+    """Return the sha256 of a file."""
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def hash_path(path: str | Path) -> str:
+    """Return a stable sha256 for a file or for every file under a directory."""
+    target = Path(path)
+    if target.is_file():
+        return hash_file(target)
+    digest = hashlib.sha256()
+    for child in sorted(target.rglob("*")):
+        if not child.is_file():
+            continue
+        digest.update(child.relative_to(target).as_posix().encode("utf-8"))
+        digest.update(b"\0")
+        digest.update(child.read_bytes())
+        digest.update(b"\0")
+    return digest.hexdigest()
+
+
+def _write_jsonl(path: Path, rows: Sequence[dict[str, Any]]) -> None:
+    text = "".join(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows)
+    _write_text_atomic(path, text)
+
+
+def _read_jsonl(path: Path) -> list[dict[str, Any]]:
+    try:
+        is_file = path.is_file()
+    except OSError as exc:
+        raise TrainingError(f"cannot read '{path}': {exc.strerror or exc}") from exc
+    if not is_file:
+        raise TrainingError(f"file not found: '{path}'")
+    rows: list[dict[str, Any]] = []
+    with path.open("r", encoding="utf-8") as handle:
+        for line_number, raw in enumerate(handle, start=1):
+            line = raw.strip()
+            if not line:
+                continue
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise TrainingError(f"invalid JSON on line {line_number} of '{path}'") from exc
+            if not isinstance(entry, dict):
+                raise TrainingError(f"line {line_number} of '{path}' is not an object")
+            rows.append(cast("dict[str, Any]", entry))
+    return rows
+
+
+def _read_index(index: Path) -> list[dict[str, Any]]:
+    return _read_jsonl(index)
+
+
+# ---------------------------------------------------------------------------
+# Training data manifest
+# ---------------------------------------------------------------------------
+
+
+def prepare_training_data(
+    index_path: str | Path,
+    output_dir: str | Path,
+    *,
+    samples: int = DEFAULT_SAMPLES,
+    seed: int = DEFAULT_SEED,
+    level: str = TRAIN_LEVEL,
+    split: str = TRAIN_SPLIT,
+    eval_samples: str | Path | None = None,
+    root: str | Path | None = None,
+    validation_samples: int | None = None,
+) -> DataManifest:
+    """Draw deterministic training (and validation) samples from the index."""
+    if samples < 1:
+        raise TrainingError("samples must be at least 1")
+    if validation_samples is not None and validation_samples < 0:
+        raise TrainingError("validation_samples must not be negative")
+
+    entries = _read_index(Path(index_path))
+    output = Path(output_dir)
+    eval_ids = _eval_sample_ids(eval_samples)
+
+    non_training_ids: set[str] = {
+        str(entry.get("sample_id"))
+        for entry in entries
+        if entry.get("split") != split and entry.get("sample_id")
+    }
+    excluded_ids = non_training_ids | eval_ids
+
+    candidates = [
+        entry for entry in entries if entry.get("split") == split and entry.get("level") == level
+    ]
+    selected, stats = _select_training_entries(
+        candidates,
+        target=samples,
+        seed=seed,
+        excluded_ids=excluded_ids,
+        split=split,
+    )
+    rows = [_training_row(entry, seed, split, level) for entry in selected]
+    rows.sort(key=lambda row: str(row["sample_id"]))
+
+    samples_path = output / "samples.jsonl"
+    _write_jsonl(samples_path, rows)
+    digest = hash_file(samples_path)
+
+    validation_rows: list[dict[str, Any]] = []
+    validation_path: Path | None = None
+    validation_digest: str | None = None
+    if validation_samples:
+        validation_rows = _select_validation_rows(
+            entries, split_name="validation", level=level, seed=seed, target=validation_samples
+        )
+        validation_path = output / "validation.jsonl"
+        _write_jsonl(validation_path, validation_rows)
+        validation_digest = hash_file(validation_path)
+
+    label_cleanup = {
+        "rule": "bressay_artifacts",
+        "changed": stats["changed"],
+        "removed_empty": stats["removed_empty"],
+        "excluded": stats["excluded"],
+        "examples": stats["examples"],
+    }
+    meta: dict[str, Any] = {
+        "command": "data train-sample",
+        "split": split,
+        "level": level,
+        "seed": seed,
+        "requested": samples,
+        "count": len(rows),
+        "sha256": digest,
+        "path": "samples.jsonl",
+        "max_label_length": max((len(str(row["label"])) for row in rows), default=0),
+        "label_cleanup": label_cleanup,
+        "root": str(root) if root is not None else None,
+        "excluded_ids": len(excluded_ids),
+    }
+    if validation_path is not None:
+        meta["validation"] = {
+            "path": "validation.jsonl",
+            "count": len(validation_rows),
+            "sha256": validation_digest,
+        }
+    manifest_path = output / "manifest.json"
+    _write_text_atomic(
+        manifest_path,
+        json.dumps(meta, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+    )
+
+    return DataManifest(
+        samples_path=samples_path,
+        manifest_path=manifest_path,
+        entries=tuple(rows),
+        sha256=digest,
+        seed=seed,
+        split=split,
+        level=level,
+        count=len(rows),
+        max_label_length=int(meta["max_label_length"]),
+        root=str(root) if root is not None else None,
+        label_cleanup=label_cleanup,
+        validation_path=validation_path,
+        validation_sha256=validation_digest,
+        validation_entries=tuple(validation_rows),
+        validation_count=len(validation_rows),
+    )
+
+
+def load_data_manifest(path: str | Path) -> DataManifest:
+    """Load and validate a previously written training data manifest."""
+    target = Path(path)
+    if target.is_dir():
+        samples_path = target / "samples.jsonl"
+        manifest_path: Path | None = target / "manifest.json"
+    else:
+        samples_path = target
+        sibling = target.with_name("manifest.json")
+        manifest_path = sibling if sibling.is_file() else None
+
+    rows = _read_jsonl(samples_path)
+    for row in rows:
+        for key in ("sample_id", "page", "split", "seed", "level", "image", "label"):
+            if key not in row:
+                raise TrainingError(f"data manifest entry is missing '{key}'")
+        if not str(row["label"]).strip():
+            raise TrainingError(
+                f"data manifest entry '{row['sample_id']}' has an empty label after cleanup"
+            )
+    if not rows:
+        raise TrainingError(f"data manifest '{samples_path}' has no samples")
+
+    meta: dict[str, Any] = {}
+    if manifest_path is not None and manifest_path.is_file():
+        try:
+            raw_meta = json.loads(manifest_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise TrainingError(f"cannot read data manifest '{manifest_path}': {exc}") from exc
+        if not isinstance(raw_meta, dict):
+            raise TrainingError(f"data manifest '{manifest_path}' must be an object")
+        meta = cast("dict[str, Any]", raw_meta)
+
+    digest = hash_file(samples_path)
+    expected = meta.get("sha256")
+    if isinstance(expected, str) and expected and expected.lower() != digest:
+        raise TrainingError(
+            f"data manifest checksum mismatch for '{samples_path}': "
+            f"declared {expected}, got {digest}"
+        )
+
+    validation_path: Path | None = None
+    validation_entries: tuple[dict[str, Any], ...] = ()
+    validation_digest: str | None = None
+    validation_meta = meta.get("validation")
+    if isinstance(validation_meta, dict):
+        raw_path = validation_meta.get("path")
+        if isinstance(raw_path, str) and raw_path:
+            validation_path = samples_path.parent / raw_path
+            validation_entries = tuple(_read_jsonl(validation_path))
+            validation_digest = hash_file(validation_path)
+            declared = validation_meta.get("sha256")
+            if isinstance(declared, str) and declared and declared.lower() != validation_digest:
+                raise TrainingError(
+                    f"validation manifest checksum mismatch for '{validation_path}'"
+                )
+
+    cleanup = meta.get("label_cleanup")
+    return DataManifest(
+        samples_path=samples_path,
+        manifest_path=manifest_path,
+        entries=tuple(rows),
+        sha256=digest,
+        seed=int(meta.get("seed", rows[0]["seed"])),
+        split=str(meta.get("split", rows[0]["split"])),
+        level=str(meta.get("level", rows[0]["level"])),
+        count=len(rows),
+        max_label_length=int(
+            meta.get(
+                "max_label_length",
+                max(len(str(row["label"])) for row in rows),
+            )
+        ),
+        root=meta.get("root") if isinstance(meta.get("root"), str) else None,
+        label_cleanup=cast("dict[str, Any]", cleanup) if isinstance(cleanup, dict) else {},
+        validation_path=validation_path,
+        validation_sha256=validation_digest,
+        validation_entries=validation_entries,
+        validation_count=len(validation_entries),
+    )
+
+
+def _eval_sample_ids(path: str | Path | None) -> set[str]:
+    if path is None:
+        return set()
+    ids: set[str] = set()
+    for entry in _read_jsonl(Path(path)):
+        sample_id = entry.get("sample_id")
+        if isinstance(sample_id, str) and sample_id:
+            ids.add(sample_id)
+    return ids
+
+
+def _select_training_entries(
+    candidates: Sequence[dict[str, Any]],
+    *,
+    target: int,
+    seed: int,
+    excluded_ids: set[str],
+    split: str,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    by_page: dict[str, list[dict[str, Any]]] = {}
+    seen_ids: set[str] = set()
+    duplicates = 0
+    for entry in candidates:
+        sample_id = str(entry.get("sample_id", ""))
+        if not sample_id:
+            raise TrainingError("index entry has no sample_id")
+        if sample_id in seen_ids:
+            duplicates += 1
+            continue
+        seen_ids.add(sample_id)
+        by_page.setdefault(str(entry.get("page", "")), []).append(entry)
+
+    pages = sorted(by_page)
+    rng = random.Random(seed)
+    rng.shuffle(pages)
+    queues: list[deque[dict[str, Any]]] = []
+    for page in pages:
+        page_entries = sorted(by_page[page], key=lambda entry: str(entry["sample_id"]))
+        rng.shuffle(page_entries)
+        queues.append(deque(page_entries))
+
+    selected: list[dict[str, Any]] = []
+    changed = 0
+    removed_empty = 0
+    excluded = duplicates + sum(
+        1 for entry in candidates if str(entry.get("sample_id", "")) in excluded_ids
+    )
+    examples: list[dict[str, str]] = []
+    while len(selected) < target:
+        progressed = False
+        for queue in queues:
+            while queue:
+                progressed = True
+                entry = queue.popleft()
+                sample_id = str(entry["sample_id"])
+                if entry.get("split") != split or sample_id in excluded_ids:
+                    continue
+                raw = str(entry.get("text", ""))
+                label = clean_label(raw)
+                if not label:
+                    removed_empty += 1
+                    continue
+                if label != raw:
+                    changed += 1
+                    if len(examples) < 5:
+                        examples.append({"sample_id": sample_id, "before": raw, "after": label})
+                selected.append(entry)
+                break
+            if len(selected) >= target:
+                break
+        if not progressed:
+            break
+
+    if len(selected) < target:
+        raise TrainingError(
+            f"not enough cleaned '{split}' samples: need {target}, found {len(selected)}"
+        )
+    return selected, {
+        "changed": changed,
+        "removed_empty": removed_empty,
+        "excluded": excluded,
+        "examples": examples,
+    }
+
+
+def _training_row(entry: dict[str, Any], seed: int, split: str, level: str) -> dict[str, Any]:
+    raw = str(entry.get("text", ""))
+    label = clean_label(raw)
+    return {
+        "sample_id": str(entry["sample_id"]),
+        "page": str(entry.get("page", "")),
+        "split": split,
+        "seed": seed,
+        "level": level,
+        "image": str(entry.get("image", "")),
+        "label": label,
+        "label_changed": label != raw,
+        "label_length": len(label),
+    }
+
+
+def _select_validation_rows(
+    entries: Sequence[dict[str, Any]],
+    *,
+    split_name: str,
+    level: str,
+    seed: int,
+    target: int,
+) -> list[dict[str, Any]]:
+    candidates = [
+        entry
+        for entry in entries
+        if entry.get("split") == split_name and entry.get("level") == level
+    ]
+    selected, _ = _select_training_entries(
+        candidates,
+        target=min(target, len(candidates)),
+        seed=seed + 1,
+        excluded_ids=set(),
+        split=split_name,
+    )
+    rows = [_training_row(entry, seed, split_name, level) for entry in selected]
+    rows.sort(key=lambda row: str(row["sample_id"]))
+    return rows
+
+
+# ---------------------------------------------------------------------------
+# Training config
+# ---------------------------------------------------------------------------
+
+
+def load_training_config(path: str | Path) -> TrainingConfig:
+    """Load and validate one versioned fine-tuning config."""
+    config_path = Path(path)
+    try:
+        text = config_path.read_text(encoding="utf-8")
+    except OSError as exc:
+        raise TrainingError(
+            f"cannot read training config '{config_path}': {exc.strerror or exc}"
+        ) from exc
+    try:
+        raw = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise TrainingError(f"invalid YAML in '{config_path}': {exc}") from exc
+    if not isinstance(raw, dict):
+        raise TrainingError(f"training config '{config_path}' must be a mapping")
+    data = cast("dict[str, Any]", raw)
+
+    model = data.get("model")
+    if not isinstance(model, str) or model not in _MODELS:
+        raise TrainingError(f"training config '{config_path}' has no known 'model'")
+    base_checkpoint = data.get("base_checkpoint")
+    if not isinstance(base_checkpoint, str) or not base_checkpoint.strip():
+        raise TrainingError(f"training config '{config_path}' has no 'base_checkpoint'")
+
+    config_data = data.get("data")
+    if not isinstance(config_data, dict):
+        raise TrainingError(f"training config '{config_path}' has no 'data' mapping")
+    data_block = cast("dict[str, Any]", config_data)
+    samples = data_block.get("samples", DEFAULT_SAMPLES)
+    if not isinstance(samples, int) or isinstance(samples, bool) or samples < 1:
+        raise TrainingError("training config 'data.samples' must be a positive integer")
+    seed = data_block.get("seed", DEFAULT_SEED)
+    if not isinstance(seed, int) or isinstance(seed, bool):
+        raise TrainingError("training config 'data.seed' must be an integer")
+
+    training_raw = data.get("training")
+    if not isinstance(training_raw, dict):
+        raise TrainingError(f"training config '{config_path}' has no 'training' mapping")
+    training = cast("dict[str, Any]", training_raw)
+    epochs = training.get("epochs")
+    if not isinstance(epochs, int) or isinstance(epochs, bool) or epochs < 1:
+        raise TrainingError("training config 'training.epochs' must be a positive integer")
+    learning_rate = training.get("learning_rate")
+    if not isinstance(learning_rate, (int, float)) or isinstance(learning_rate, bool):
+        raise TrainingError("training config 'training.learning_rate' must be a number")
+    if float(learning_rate) <= 0.0:
+        raise TrainingError("training config 'training.learning_rate' must be positive")
+    batch_size = training.get("batch_size")
+    if not isinstance(batch_size, int) or isinstance(batch_size, bool) or batch_size < 1:
+        raise TrainingError("training config 'training.batch_size' must be a positive integer")
+
+    export_raw = data.get("export")
+    if not isinstance(export_raw, dict):
+        raise TrainingError(f"training config '{config_path}' has no 'export' mapping")
+    export = cast("dict[str, Any]", export_raw)
+    if not isinstance(export.get("format"), str) or not export["format"].strip():
+        raise TrainingError("training config 'export.format' must be a non-empty string")
+
+    cleanup = data_block.get("label_cleanup")
+    if cleanup is not None and cleanup != "bressay_artifacts":
+        raise TrainingError(
+            f"training config '{config_path}' uses unsupported label_cleanup {cleanup!r}"
+        )
+
+    return TrainingConfig(
+        path=config_path,
+        sha256=hashlib.sha256(text.encode("utf-8")).hexdigest(),
+        model=model,
+        base_checkpoint=base_checkpoint,
+        data=data_block,
+        training=training,
+        export=export,
+        raw=data,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Training runner
+# ---------------------------------------------------------------------------
+
+
+def run_training(
+    config_path: str | Path,
+    output_dir: str | Path,
+    *,
+    index_path: str | Path | None = None,
+    data_manifest: str | Path | None = None,
+    eval_samples: str | Path | None = None,
+    root: str | Path | None = None,
+    smoke: bool = False,
+    resume: bool = False,
+    force: bool = False,
+    device: str = "auto",
+    run_id: str | None = None,
+    weights_url: str | None = None,
+    smoke_steps: int = 8,
+    trainer_factory: TrainerFactory | None = None,
+) -> TrainingResult:
+    """Run the shared training pipeline and write the run artifacts."""
+    config = load_training_config(config_path)
+    output = Path(output_dir)
+    run_id = run_id or output.name
+    if smoke_steps < 1:
+        raise TrainingError("smoke_steps must be at least 1")
+
+    manifest_path = output / "manifest.json"
+    if force:
+        _clear_run_artifacts(output, keep_data=data_manifest is not None)
+    elif manifest_path.exists() and not resume:
+        raise TrainingError(
+            f"output '{output}' already contains a completed run; pass force=True "
+            "to start over or resume=True to continue"
+        )
+
+    output.mkdir(parents=True, exist_ok=True)
+    log = _RunLog(output / "run.log")
+    exit_path = output / "run.exit"
+    exit_path.unlink(missing_ok=True)
+
+    try:
+        data = _resolve_data(
+            config,
+            output,
+            index_path=index_path,
+            data_manifest=data_manifest,
+            eval_samples=eval_samples,
+            root=root,
+        )
+        root_path = Path(root) if root is not None else Path(data.root or "data/bressay")
+        limit = _label_limit(config, data.max_label_length)
+        if data.max_label_length > limit:
+            raise TrainingError(
+                f"labels up to {data.max_label_length} characters exceed the configured "
+                f"limit {limit}; the harness refuses to truncate labels silently"
+            )
+        _check_validation_labels(data, limit)
+
+        trainer = _build_trainer(
+            config,
+            data,
+            root_path,
+            output,
+            device,
+            smoke,
+            smoke_steps,
+            trainer_factory,
+        )
+        history_path = output / "history.jsonl"
+        records: list[dict[str, Any]] = []
+        start_epoch = 1
+        if resume and history_path.is_file():
+            records = _read_jsonl(history_path)
+            if records:
+                last_epoch = int(records[-1]["epoch"])
+                start_epoch = last_epoch + 1
+                trainer.load_checkpoint(last_epoch)
+                log.write(f"resume from epoch {last_epoch}")
+        elif force or not history_path.exists():
+            history_path.unlink(missing_ok=True)
+        else:
+            records = []
+        if not resume:
+            history_path.unlink(missing_ok=True)
+
+        epochs = int(config.training["epochs"])
+        learning_rate = float(config.training["learning_rate"])
+        for epoch in range(start_epoch, epochs + 1):
+            started = time.perf_counter()
+            log.write(f"epoch {epoch}/{epochs} start")
+            train_loss = trainer.train_epoch(epoch)
+            val_loss, predictions = trainer.validate(epoch)
+            val_cer, val_accuracy = _score_predictions(predictions)
+            elapsed = time.perf_counter() - started
+            record = {
+                "epoch": epoch,
+                "train_loss": float(train_loss),
+                "val_loss": float(val_loss),
+                "val_cer": val_cer,
+                "val_accuracy": val_accuracy,
+                "lr": learning_rate,
+                "epoch_seconds": elapsed,
+                "gpu_hours_cumulative": trainer.gpu_hours(),
+            }
+            records.append(record)
+            _append_jsonl(history_path, record)
+            trainer.save_checkpoint(epoch)
+            log.write(
+                f"epoch {epoch}/{epochs} train_loss={train_loss:.6f} "
+                f"val_loss={val_loss:.6f} val_cer={val_cer:.6f}"
+            )
+
+        weights_path = trainer.export()
+        log.write(f"export {_relative(weights_path, output)}")
+        history_sha = hash_file(history_path)
+        weights = _weights_record(weights_path, output, config.base_checkpoint, weights_url)
+        final = _final_losses(records)
+        manifest = _training_manifest(
+            config,
+            data,
+            output,
+            run_id,
+            records,
+            history_sha,
+            weights,
+            final,
+            trainer.gpu_hours(),
+            device,
+            weights_url,
+        )
+        _write_text_atomic(
+            manifest_path,
+            json.dumps(manifest, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True)
+            + "\n",
+        )
+        _write_text_atomic(exit_path, "0\n")
+        log.write("done")
+        return TrainingResult(
+            run_id=run_id,
+            output=output,
+            manifest=manifest_path,
+            history=history_path,
+            weights=weights_path,
+            epochs=tuple(records),
+        )
+    except Exception:
+        _write_text_atomic(exit_path, "1\n")
+        raise
+    finally:
+        log.close()
+
+
+def _resolve_data(
+    config: TrainingConfig,
+    output: Path,
+    *,
+    index_path: str | Path | None,
+    data_manifest: str | Path | None,
+    eval_samples: str | Path | None,
+    root: str | Path | None,
+) -> DataManifest:
+    if data_manifest is not None:
+        return load_data_manifest(data_manifest)
+    if index_path is None:
+        raise TrainingError("training needs either index_path or data_manifest")
+    data = config.data
+    return prepare_training_data(
+        index_path,
+        output / "data",
+        samples=int(data.get("samples", DEFAULT_SAMPLES)),
+        seed=int(data.get("seed", DEFAULT_SEED)),
+        level=str(data.get("level", TRAIN_LEVEL)),
+        split=str(data.get("split", TRAIN_SPLIT)),
+        eval_samples=eval_samples,
+        root=root,
+        validation_samples=int(data.get("validation_samples", DEFAULT_VALIDATION_SAMPLES)),
+    )
+
+
+def _label_limit(config: TrainingConfig, max_label_length: int) -> int:
+    data = config.data
+    explicit = data.get("max_text_length", data.get("max_target_length"))
+    if isinstance(explicit, int) and not isinstance(explicit, bool):
+        return explicit
+    margin = data.get("max_text_length_margin", data.get("max_target_length_margin", 0))
+    if not isinstance(margin, int) or isinstance(margin, bool):
+        margin = 0
+    return max_label_length + margin
+
+
+def _check_validation_labels(data: DataManifest, limit: int) -> None:
+    for row in data.validation_entries:
+        length = len(str(row.get("label", "")))
+        if length > limit:
+            raise TrainingError(
+                f"validation label '{row.get('sample_id')}' has {length} characters, "
+                f"above the configured limit {limit}; labels are never truncated"
+            )
+
+
+def _build_trainer(
+    config: TrainingConfig,
+    data: DataManifest,
+    root: Path,
+    output: Path,
+    device: str,
+    smoke: bool,
+    smoke_steps: int,
+    factory: TrainerFactory | None,
+) -> Trainer:
+    if factory is not None:
+        return factory(
+            config,
+            data.entries,
+            data.validation_entries,
+            root,
+            device,
+            smoke_steps,
+            int(config.training["epochs"]),
+        )
+    if not smoke:
+        raise TrainingError(
+            f"the real '{config.model}' training backend is delivered by #13-#17; "
+            "use smoke=True (the --smoke CLI flag) to exercise the shared harness"
+        )
+    input_shape_raw = config.training.get("input_shape", list(paddle.DEFAULT_INPUT_SHAPE))
+    if (
+        not isinstance(input_shape_raw, (list, tuple))
+        or len(input_shape_raw) != 3
+        or not all(
+            isinstance(value, int) and not isinstance(value, bool) for value in input_shape_raw
+        )
+    ):
+        raise TrainingError("training.input_shape must be three integers (C H W)")
+    input_shape = (int(input_shape_raw[0]), int(input_shape_raw[1]), int(input_shape_raw[2]))
+    variant = str(config.data.get("preprocess", "none"))
+    return _SmokeTrainer(
+        model=config.model,
+        config_sha256=config.sha256,
+        data_sha256=data.sha256,
+        train_entries=data.entries,
+        validation_entries=data.validation_entries,
+        root=root,
+        output=output,
+        device=device,
+        steps=smoke_steps,
+        input_shape=input_shape,
+        variant=variant,
+    )
+
+
+def _score_predictions(predictions: Sequence[tuple[str, str]]) -> tuple[float, float]:
+    if not predictions:
+        return 0.0, 0.0
+    scored = [score(reference, prediction) for reference, prediction in predictions]
+    return (
+        sum(item.cer for item in scored) / len(scored),
+        sum(item.em for item in scored) / len(scored),
+    )
+
+
+def _final_losses(records: Sequence[dict[str, Any]]) -> dict[str, float]:
+    if not records:
+        return {
+            "train_loss": 0.0,
+            "val_loss": 0.0,
+            "val_cer": 0.0,
+            "val_accuracy": 0.0,
+        }
+    last = records[-1]
+    return {
+        "train_loss": float(last["train_loss"]),
+        "val_loss": float(last["val_loss"]),
+        "val_cer": float(last["val_cer"]),
+        "val_accuracy": float(last["val_accuracy"]),
+    }
+
+
+def _training_manifest(
+    config: TrainingConfig,
+    data: DataManifest,
+    output: Path,
+    run_id: str,
+    records: Sequence[dict[str, Any]],
+    history_sha: str,
+    weights: dict[str, Any],
+    final: dict[str, float],
+    gpu_hours: float,
+    device: str,
+    weights_url: str | None,
+) -> dict[str, Any]:
+    try:
+        hardware = detect_hardware(device)
+        hardware_block: dict[str, Any] = {
+            "kind": hardware.kind,
+            "name": hardware.name,
+            "cpu_count": hardware.cpu_count,
+            "ram_peak_bytes": (
+                hardware.ram_peak_bytes if hardware.ram_peak_bytes is not None else "N/A"
+            ),
+            "vram_peak_bytes": (
+                hardware.vram_peak_bytes if hardware.vram_peak_bytes is not None else "N/A"
+            ),
+        }
+        hardware_kind = hardware.kind
+    except CostError as exc:
+        raise TrainingError(str(exc)) from exc
+
+    data_block: dict[str, Any] = {
+        "manifest": _relative(data.manifest_path, output) if data.manifest_path else None,
+        "samples": _relative(data.samples_path, output),
+        "sha256": data.sha256,
+        "count": data.count,
+        "max_label_length": data.max_label_length,
+        "root": data.root,
+        "label_cleanup": data.label_cleanup,
+    }
+    if data.validation_path is not None:
+        data_block["validation"] = {
+            "path": _relative(data.validation_path, output),
+            "sha256": data.validation_sha256,
+            "count": data.validation_count,
+        }
+    history = {
+        "path": _relative(output / "history.jsonl", output),
+        "sha256": history_sha,
+        "epochs": len(records),
+    }
+    adaptation = {
+        "method": str(config.training.get("method", "full")),
+        "base_checkpoint": config.base_checkpoint,
+        "seed": int(config.data.get("seed", DEFAULT_SEED)),
+        "run_id": run_id,
+        "config_sha256": config.sha256,
+        "data_manifest_sha256": data.sha256,
+    }
+    if weights_url:
+        adaptation["weights_url"] = weights_url
+    return {
+        "command": "train",
+        "experiment": "adapted",
+        "model": config.model,
+        "run_id": run_id,
+        "checkpoint": config.base_checkpoint,
+        "weights": weights,
+        "adaptation": adaptation,
+        "device": hardware_kind,
+        "hardware": hardware_block,
+        "commit": current_commit(),
+        "seed": int(config.data.get("seed", DEFAULT_SEED)),
+        "gpu_hours": float(gpu_hours),
+        "duration_seconds": sum(float(record["epoch_seconds"]) for record in records),
+        "config": {"path": str(config.path), "sha256": config.sha256},
+        "config_sha256": config.sha256,
+        "hyperparameters": dict(config.training),
+        "data": data_block,
+        "data_manifest_sha256": data.sha256,
+        "training": {
+            "epochs": int(config.training["epochs"]),
+            "completed_epochs": len(records),
+            **final,
+        },
+        "final": final,
+        "history": history,
+        "artifacts": {
+            "manifest": "manifest.json",
+            "history": "history.jsonl",
+            "run_log": "run.log",
+            "run_exit": "run.exit",
+            "weights": weights["path"],
+            "data_manifest": data_block["manifest"],
+        },
+    }
+
+
+def _weights_record(
+    weights_path: Path, output: Path, base_checkpoint: str, url: str | None
+) -> dict[str, Any]:
+    return {
+        "path": _relative(weights_path, output),
+        "sha256": hash_path(weights_path),
+        "base_checkpoint": base_checkpoint,
+        "url": url,
+    }
+
+
+def _relative(path: Path | None, base: Path) -> str | None:
+    if path is None:
+        return None
+    try:
+        return path.relative_to(base).as_posix()
+    except ValueError:
+        return str(path)
+
+
+def _append_jsonl(path: Path, row: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("a", encoding="utf-8", newline="\n") as handle:
+        handle.write(json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n")
+
+
+def _clear_run_artifacts(output: Path, *, keep_data: bool) -> None:
+    for name in ("manifest.json", "history.jsonl", "run.log", "run.exit"):
+        (output / name).unlink(missing_ok=True)
+    for name in ("checkpoint", "export"):
+        shutil.rmtree(output / name, ignore_errors=True)
+    if not keep_data:
+        shutil.rmtree(output / "data", ignore_errors=True)
+
+
+class _RunLog:
+    def __init__(self, path: Path) -> None:
+        self._handle = path.open("a", encoding="utf-8", newline="\n")
+
+    def write(self, message: str) -> None:
+        self._handle.write(f"{time.strftime('%Y-%m-%dT%H:%M:%S')} {message}\n")
+        self._handle.flush()
+
+    def close(self) -> None:
+        self._handle.close()
+
+
+class _SmokeTrainer:
+    """Data-only trainer that exercises the harness contract without a model."""
+
+    def __init__(
+        self,
+        *,
+        model: str,
+        config_sha256: str,
+        data_sha256: str,
+        train_entries: Sequence[dict[str, Any]],
+        validation_entries: Sequence[dict[str, Any]],
+        root: Path,
+        output: Path,
+        device: str,
+        steps: int,
+        input_shape: tuple[int, int, int],
+        variant: str,
+    ) -> None:
+        self.model = model
+        self.config_sha256 = config_sha256
+        self.data_sha256 = data_sha256
+        self.train_entries = tuple(train_entries)
+        self.validation_entries = tuple(validation_entries or train_entries)
+        self.root = root
+        self.output = output
+        self.device = device
+        self.steps = steps
+        self.input_shape = input_shape
+        self.variant = variant
+        self._started = time.perf_counter()
+
+    def train_epoch(self, epoch: int) -> float:
+        subset = self.train_entries[: self.steps]
+        if not subset:
+            raise TrainingError("no training samples to walk in the smoke run")
+        losses: list[float] = []
+        for entry in subset:
+            label = str(entry.get("label", ""))
+            if not label.strip():
+                raise TrainingError(
+                    f"training sample '{entry.get('sample_id')}' has an empty label"
+                )
+            image = self._load_image(entry)
+            prepared = _prepare_for_model(self.model, image, self.input_shape, self.variant)
+            if prepared.size == 0:
+                raise TrainingError(f"prepared image for '{entry.get('sample_id')}' is empty")
+            losses.append(float(prepared.mean()) / 255.0)
+        return sum(losses) / len(losses)
+
+    def validate(self, epoch: int) -> tuple[float, list[tuple[str, str]]]:
+        subset = self.validation_entries[: self.steps]
+        if not subset:
+            raise TrainingError("no validation samples to score in the smoke run")
+        predictions: list[tuple[str, str]] = []
+        losses: list[float] = []
+        for entry in subset:
+            label = str(entry.get("label", ""))
+            if not label.strip():
+                raise TrainingError(
+                    f"validation sample '{entry.get('sample_id')}' has an empty label"
+                )
+            prediction = label[:-1] if len(label) > 1 else label
+            predictions.append((label, prediction))
+            losses.append(score(label, prediction).cer)
+        return sum(losses) / len(losses), predictions
+
+    def _load_image(self, entry: dict[str, Any]) -> npt.NDArray[np.uint8]:
+        image_path = self.root / str(entry.get("image", ""))
+        if not image_path.is_file():
+            raise TrainingError(
+                f"training image not found: '{image_path}'; the data manifest is broken"
+            )
+        image = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
+        if image is None:
+            raise TrainingError(f"cannot read training image: '{image_path}'")
+        return np.asarray(image, dtype=np.uint8)
+
+    def save_checkpoint(self, epoch: int) -> Path:
+        checkpoint = self.output / "checkpoint"
+        checkpoint.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "epoch": epoch,
+            "config_sha256": self.config_sha256,
+            "data_manifest_sha256": self.data_sha256,
+            "model": self.model,
+        }
+        text = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        _write_text_atomic(checkpoint / f"epoch-{epoch:03d}.json", text)
+        _write_text_atomic(checkpoint / "last.json", text)
+        return checkpoint / "last.json"
+
+    def load_checkpoint(self, epoch: int | None) -> None:
+        path = self.output / "checkpoint" / "last.json"
+        if not path.is_file():
+            raise TrainingError(
+                f"cannot resume: checkpoint '{path}' is missing; rerun without resume"
+            )
+
+    def export(self) -> Path:
+        export = self.output / "export"
+        export.mkdir(parents=True, exist_ok=True)
+        payload = {
+            "model": self.model,
+            "format": "paddle_inference" if self.model == "paddleocr" else "save_pretrained",
+            "config_sha256": self.config_sha256,
+            "data_manifest_sha256": self.data_sha256,
+        }
+        text = json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True) + "\n"
+        if self.model == "paddleocr":
+            _write_text_atomic(export / "inference.json", text)
+        else:
+            _write_text_atomic(export / "model.json", text)
+            _write_text_atomic(export / "config.json", text)
+        return export
+
+    def gpu_hours(self) -> float:
+        if self.device == "cpu":
+            return 0.0
+        return (time.perf_counter() - self._started) / 3600.0
+
+
+__all__ = [
+    "DEFAULT_SAMPLES",
+    "DEFAULT_SEED",
+    "DEFAULT_VALIDATION_SAMPLES",
+    "EPOCH_FIELDS",
+    "TRAIN_LEVEL",
+    "TRAIN_SPLIT",
+    "DataManifest",
+    "Trainer",
+    "TrainingConfig",
+    "TrainingError",
+    "TrainingResult",
+    "clean_label",
+    "hash_file",
+    "hash_path",
+    "load_data_manifest",
+    "load_training_config",
+    "prepare_paddle_image",
+    "prepare_training_data",
+    "prepare_trocr_image",
+    "run_training",
+]
