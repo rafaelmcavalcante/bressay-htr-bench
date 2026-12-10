@@ -50,7 +50,8 @@ case "${VARIANT}" in
 esac
 
 if [ "${VARIANT}" = "gpu" ]; then
-  DEFAULT_PADDLE_INDEX="https://www.paddlepaddle.org.cn/packages/stable/cu126/"
+  # cu129 is the first stable Paddle index with Blackwell (sm_120) kernels.
+  DEFAULT_PADDLE_INDEX="https://www.paddlepaddle.org.cn/packages/stable/cu129/"
   DEFAULT_PADDLE_PACKAGE="paddlepaddle-gpu==3.2.1"
 else
   DEFAULT_PADDLE_INDEX="https://www.paddlepaddle.org.cn/packages/stable/cpu/"
@@ -69,7 +70,7 @@ if [ -f "${TRAINING_REQUIREMENTS}" ]; then
 fi
 uv pip install --python "${VENV}/bin/python" --index-url "${PADDLE_INDEX}" "${PADDLE_PACKAGE}"
 if [ "${VARIANT}" = "gpu" ]; then
-  # paddlepaddle-gpu (cu126) pulls nvidia-nccl-cu12, which installs the same
+  # paddlepaddle-gpu (cu129) pulls nvidia-nccl-cu12, which installs the same
   # nvidia/nccl/lib/libnccl.so.2 path as torch's nvidia-nccl-cu13 and shadows
   # the newer ncclCommResume symbol torch needs. Reinstall torch's NCCL last
   # so a GPU sandbox imports both torch (transformers engine) and paddle.

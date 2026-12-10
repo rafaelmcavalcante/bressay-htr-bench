@@ -56,7 +56,7 @@ FORBIDDEN_IN_MAIN = ("paddleocr", "paddlepaddle", "paddlex")
 PADDLE_PACKAGE_CPU = "paddlepaddle==3.2.1"
 PADDLE_PACKAGE_GPU = "paddlepaddle-gpu==3.2.1"
 PADDLE_INDEX_CPU = "https://www.paddlepaddle.org.cn/packages/stable/cpu/"
-PADDLE_INDEX_GPU = "https://www.paddlepaddle.org.cn/packages/stable/cu126/"
+PADDLE_INDEX_GPU = "https://www.paddlepaddle.org.cn/packages/stable/cu129/"
 
 FAKE_UV_SOURCE = """\
 #!/usr/bin/env bash
