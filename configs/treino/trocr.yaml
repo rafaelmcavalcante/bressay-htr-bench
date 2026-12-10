@@ -37,3 +37,6 @@ generation:
   num_beams: 1
   max_length_rule: p100_tokens
   max_length_margin: 8
+
+export:
+  format: save_pretrained

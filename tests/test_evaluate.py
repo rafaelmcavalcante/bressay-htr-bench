@@ -2100,3 +2100,141 @@ class TestProvenance:
             assert config["level"] == "lines"
             assert config["split"] == "test"
             assert config["seed"] == 42
+
+
+# ---------------------------------------------------------------------------
+# Adapted runs: checkpoint + weights + adaptation (issue #39)
+# ---------------------------------------------------------------------------
+
+
+def add_adapted_weights(
+    run_path: Path,
+    *,
+    base_checkpoint: str,
+    sha256: str | None = None,
+    with_adaptation: bool = True,
+    with_weights: bool = True,
+) -> dict:
+    """Attach the adapted-run contract to one fixture run manifest."""
+    import hashlib
+
+    manifest_path = run_path / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    weights_dir = run_path / "weights"
+    weights_dir.mkdir(exist_ok=True)
+    weights_file = weights_dir / "model.json"
+    weights_file.write_text('{"adapted": true}\n', encoding="utf-8")
+    digest = sha256 or hashlib.sha256(weights_file.read_bytes()).hexdigest()
+    if with_weights:
+        manifest["weights"] = {
+            "path": "weights/model.json",
+            "sha256": digest,
+            "base_checkpoint": base_checkpoint,
+            "url": None,
+        }
+    if with_adaptation:
+        manifest["adaptation"] = {
+            "method": "full",
+            "base_checkpoint": base_checkpoint,
+            "seed": 42,
+            "run_id": "ft-001",
+        }
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    return manifest
+
+
+class TestAdaptedRuns:
+    def test_accepts_an_adapted_run_and_does_not_label_it_zero_shot(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+        checkpoint = CHECKPOINTS["paddleocr"]
+        adapted = device_run_dir(run_paths, "paddleocr", "lines", "cpu")
+        add_adapted_weights(adapted, base_checkpoint=checkpoint)
+
+        result = evaluate(
+            {model: [path] for model, path in run_paths.items()},
+            samples_path,
+            tmp_path / "eval-out",
+            resamples=10,
+        )
+        aggregate = json.loads((result.output / "manifest.json").read_text(encoding="utf-8"))
+
+        assert aggregate["experiment"] == "mixed"
+        assert aggregate["models"]["paddleocr"]["adapted"] is True
+        runs = aggregate["models"]["paddleocr"]["runs"]
+        assert any(run["adapted"] for run in runs)
+        assert any(run["weights"]["base_checkpoint"] == checkpoint for run in runs)
+
+    def test_rejects_weights_that_belong_to_another_checkpoint(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import EvaluateError, evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+        adapted = device_run_dir(run_paths, "paddleocr", "lines", "cpu")
+        add_adapted_weights(adapted, base_checkpoint=CHECKPOINTS["qwen-4b"])
+
+        with pytest.raises(EvaluateError) as excinfo:
+            evaluate(
+                {model: [path] for model, path in run_paths.items()},
+                samples_path,
+                tmp_path / "eval-out",
+                resamples=10,
+            )
+
+        message = str(excinfo.value)
+        assert CHECKPOINTS["paddleocr"] in message
+        assert CHECKPOINTS["qwen-4b"] in message
+
+    def test_rejects_a_weights_hash_that_does_not_match_the_file(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import EvaluateError, evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+        adapted = device_run_dir(run_paths, "paddleocr", "lines", "cpu")
+        add_adapted_weights(adapted, base_checkpoint=CHECKPOINTS["paddleocr"], sha256="0" * 64)
+
+        with pytest.raises(EvaluateError) as excinfo:
+            evaluate(
+                {model: [path] for model, path in run_paths.items()},
+                samples_path,
+                tmp_path / "eval-out",
+                resamples=10,
+            )
+
+        assert "weights" in str(excinfo.value).lower()
+        assert "checksum" in str(excinfo.value).lower() or "sha256" in str(excinfo.value).lower()
+
+    def test_rejects_adaptation_without_weights(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import EvaluateError, evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+        adapted = device_run_dir(run_paths, "paddleocr", "lines", "cpu")
+        add_adapted_weights(adapted, base_checkpoint=CHECKPOINTS["paddleocr"], with_weights=False)
+
+        with pytest.raises(EvaluateError) as excinfo:
+            evaluate(
+                {model: [path] for model, path in run_paths.items()},
+                samples_path,
+                tmp_path / "eval-out",
+                resamples=10,
+            )
+
+        assert "weights" in str(excinfo.value).lower()
+
+    def test_rejects_weights_without_adaptation(self, tmp_path: Path) -> None:
+        from htrbench.evaluate import EvaluateError, evaluate
+
+        samples_path, _, run_paths = build_full_fixture(tmp_path)
+        adapted = device_run_dir(run_paths, "paddleocr", "lines", "cpu")
+        add_adapted_weights(
+            adapted, base_checkpoint=CHECKPOINTS["paddleocr"], with_adaptation=False
+        )
+
+        with pytest.raises(EvaluateError) as excinfo:
+            evaluate(
+                {model: [path] for model, path in run_paths.items()},
+                samples_path,
+                tmp_path / "eval-out",
+                resamples=10,
+            )
+
+        assert "adaptation" in str(excinfo.value).lower()

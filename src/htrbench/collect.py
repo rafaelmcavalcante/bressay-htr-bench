@@ -1,7 +1,8 @@
 """Collect benchmark artifacts from a paired molab notebook.
 
 The collector asks the live notebook kernel, through ``marimo pair execute``,
-to read manifest, predictions, and log from the remote results tree, encode
+to read a benchmark set (manifest, predictions, log) or a training set
+(manifest, history, log, exit marker) from the remote results tree, encode
 them as base64, and print one JSON bundle. Every file is checksummed again on
 arrival before anything is written locally.
 
@@ -26,6 +27,9 @@ DEFAULT_REMOTE_ROOT = "/tmp/bressay-htr-bench"
 
 Runner = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
+TRAINING_ARTIFACTS = ("manifest.json", "history.jsonl", "run.log", "run.exit")
+BENCHMARK_ARTIFACTS = ("manifest.json", "predictions.parquet", "run.log")
+
 _REMOTE_PROGRAM = """
 import base64
 import hashlib
@@ -34,8 +38,11 @@ import sys
 from pathlib import Path
 
 root = Path(__REMOTE_ROOT__) / "results" / __RUN_ID__
-required = ("manifest.json", "predictions.parquet", "run.log")
-optional = ("setup.log",)
+profiles = {
+    "train": __TRAINING_ARTIFACTS__,
+    "benchmark": __BENCHMARK_ARTIFACTS__,
+}
+optional = ("setup.log", "predictions.parquet", "history.jsonl", "run.exit")
 files = {}
 
 def encode(path):
@@ -44,6 +51,15 @@ def encode(path):
         "sha256": hashlib.sha256(content).hexdigest(),
         "content_b64": base64.b64encode(content).decode("ascii"),
     }
+
+command = None
+manifest_path = root / "manifest.json"
+if manifest_path.is_file():
+    try:
+        command = json.loads(manifest_path.read_text(encoding="utf-8")).get("command")
+    except Exception:
+        command = None
+required = profiles.get(command, ("manifest.json", "run.log"))
 
 for name in required:
     path = root / name
@@ -54,7 +70,7 @@ for name in required:
 
 for name in optional:
     path = root / name
-    if path.is_file():
+    if path.is_file() and name not in files:
         files[name] = encode(path)
 
 print(json.dumps({"files": files}))
@@ -215,10 +231,36 @@ def collect(
 
     bundle_text = parse_pair_result(completed.stdout)
     files = parse_bundle(bundle_text)
+    _validate_profile(files)
 
     output = Path(output_root) / run_id
     written = verify_bundle(list(files.values()), output)
     return CollectResult(run_id=run_id, output=output, files=written)
+
+
+def _validate_profile(files: dict[str, RemoteFile]) -> None:
+    """Reject a bundle that is missing the artifacts its manifest declares."""
+    manifest = files.get("manifest.json")
+    if manifest is None:
+        return
+    try:
+        payload = json.loads(manifest.content.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return
+    if not isinstance(payload, dict):
+        return
+    command = payload.get("command")
+    if not isinstance(command, str):
+        return
+    required = {
+        "train": TRAINING_ARTIFACTS,
+        "benchmark": BENCHMARK_ARTIFACTS,
+    }.get(command)
+    if required is None:
+        return
+    missing = [name for name in required if name not in files]
+    if missing:
+        raise CollectError(f"remote bundle for {command} is missing: {', '.join(missing)}")
 
 
 def _build_command(
@@ -243,8 +285,11 @@ def _build_command(
 
 
 def _remote_program(remote_root: str | Path, run_id: str) -> str:
-    return _REMOTE_PROGRAM.replace("__REMOTE_ROOT__", repr(str(remote_root))).replace(
-        "__RUN_ID__", repr(run_id)
+    return (
+        _REMOTE_PROGRAM.replace("__REMOTE_ROOT__", repr(str(remote_root)))
+        .replace("__RUN_ID__", repr(run_id))
+        .replace("__TRAINING_ARTIFACTS__", repr(TRAINING_ARTIFACTS))
+        .replace("__BENCHMARK_ARTIFACTS__", repr(BENCHMARK_ARTIFACTS))
     )
 
 
@@ -258,7 +303,9 @@ def _default_runner(command: list[str]) -> subprocess.CompletedProcess[str]:
 
 
 __all__ = [
+    "BENCHMARK_ARTIFACTS",
     "DEFAULT_REMOTE_ROOT",
+    "TRAINING_ARTIFACTS",
     "CollectError",
     "CollectResult",
     "RemoteFile",

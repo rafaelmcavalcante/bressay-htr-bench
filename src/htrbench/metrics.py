@@ -89,10 +89,14 @@ def _normalize_line(line: str) -> str:
     return line
 
 
+def clean_artifacts(text: str) -> str:
+    """Remove the BRESSAY annotation artifacts, preserving case and punctuation."""
+    return "\n".join(_normalize_line(line) for line in text.splitlines())
+
+
 def normalize_text(text: str) -> str:
     """Apply the BRESSAY annotation cleanup to a transcription."""
-    cleaned = " ".join(_normalize_line(line) for line in text.splitlines())
-    return " ".join(cleaned.split()).lower()
+    return " ".join(clean_artifacts(text).split()).lower()
 
 
 def normalize_paragraph_text(text: str) -> str:
@@ -499,6 +503,7 @@ __all__ = [
     "MetricsResult",
     "PairedResult",
     "SampleMetrics",
+    "clean_artifacts",
     "cluster_bootstrap_ci",
     "naive_bootstrap_ci",
     "normalize_paragraph_text",

@@ -1,0 +1,23 @@
+model: qwen
+task: recognition
+base_checkpoint: Qwen/Qwen3-VL-4B-Instruct
+
+data:
+  split: training
+  level: lines
+  samples: 30000
+  seed: 42
+  validation_split: validation
+  label_cleanup: bressay_artifacts
+
+training:
+  method: lora
+  optimizer: AdamW
+  learning_rate: 0.0001
+  epochs: 3
+  batch_size: 1
+  gradient_accumulation_steps: 8
+  precision: bf16
+
+export:
+  format: save_pretrained

@@ -28,6 +28,13 @@ from htrbench.paddle_long_lines import DEFAULT_WIDTHS, LongLineError, run_long_l
 from htrbench.paddle_parity import ParityError, run_parity
 from htrbench.preprocess import VARIANTS, PreprocessError, run_preprocess, run_report
 from htrbench.sampling import SamplingError, sample
+from htrbench.training import (
+    DEFAULT_SAMPLES,
+    DEFAULT_SEED,
+    TrainingError,
+    prepare_training_data,
+)
+from htrbench.training import run_training as run_train
 
 _Handler = Callable[[argparse.Namespace], int]
 _PADDLE_CHECKPOINT = "PP-OCRv6_medium_rec"
@@ -119,6 +126,136 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Print a single JSON object instead of a text line.",
     )
     sample_parser.set_defaults(func=_data_sample)
+
+    train_sample_parser = data_subparsers.add_parser(
+        "train-sample",
+        help="Draw the deterministic 30k line crops and write the training data manifest.",
+    )
+    train_sample_parser.add_argument(
+        "--index",
+        type=Path,
+        default=Path("data/bressay-index.jsonl"),
+        help="JSONL index path (default: data/bressay-index.jsonl).",
+    )
+    train_sample_parser.add_argument(
+        "--root",
+        type=Path,
+        default=Path("data/bressay"),
+        help="Dataset root used by the training run (default: data/bressay).",
+    )
+    train_sample_parser.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="Directory where samples.jsonl and manifest.json are written.",
+    )
+    train_sample_parser.add_argument(
+        "--samples",
+        type=int,
+        default=DEFAULT_SAMPLES,
+        help=f"Number of line crops to draw (default: {DEFAULT_SAMPLES}).",
+    )
+    train_sample_parser.add_argument(
+        "--seed",
+        type=int,
+        default=DEFAULT_SEED,
+        help=f"Sampling seed (default: {DEFAULT_SEED}).",
+    )
+    train_sample_parser.add_argument(
+        "--level", default="lines", help="Dataset level to sample (default: lines)."
+    )
+    train_sample_parser.add_argument(
+        "--split", default="training", help="Dataset split to sample (default: training)."
+    )
+    train_sample_parser.add_argument(
+        "--eval-samples",
+        type=Path,
+        default=None,
+        help="Optional evaluation sample JSONL whose ids must not overlap training.",
+    )
+    train_sample_parser.add_argument(
+        "--validation-samples",
+        type=int,
+        default=None,
+        help="Optional number of validation crops to write for checkpoint selection.",
+    )
+    train_sample_parser.add_argument(
+        "--json", action="store_true", help="Print a single JSON object instead of a text line."
+    )
+    train_sample_parser.set_defaults(func=_data_train_sample)
+
+    train_parser = subparsers.add_parser(
+        "train",
+        help="Run a versioned fine-tuning config through the shared training harness.",
+    )
+    train_parser.add_argument(
+        "--config", type=Path, required=True, help="Versioned training config YAML."
+    )
+    train_parser.add_argument(
+        "--output", type=Path, required=True, help="Run directory under results/."
+    )
+    train_parser.add_argument(
+        "--index",
+        type=Path,
+        default=None,
+        help="JSONL index used to build the training manifest when none is supplied.",
+    )
+    train_parser.add_argument(
+        "--root",
+        type=Path,
+        default=None,
+        help="Dataset root (default: the data manifest root or data/bressay).",
+    )
+    train_parser.add_argument(
+        "--data-manifest",
+        type=Path,
+        default=None,
+        help="Existing samples.jsonl to reuse instead of drawing a new manifest.",
+    )
+    train_parser.add_argument(
+        "--eval-samples",
+        type=Path,
+        default=None,
+        help="Evaluation sample JSONL whose ids must not overlap training.",
+    )
+    train_parser.add_argument(
+        "--device",
+        choices=("auto", "cpu", "gpu"),
+        default="auto",
+        help="Device reported in the manifest (default: auto).",
+    )
+    train_parser.add_argument(
+        "--run-id", default=None, help="Run id (default: the output directory name)."
+    )
+    train_parser.add_argument(
+        "--weights-url",
+        default=None,
+        help="HF/Drive URL of the published adjusted weights (optional).",
+    )
+    train_parser.add_argument(
+        "--smoke",
+        action="store_true",
+        help=(
+            "Walk the harness with a data-only trainer: validates the manifest, label "
+            "cleanup, inference image preparation, history and export without a model."
+        ),
+    )
+    train_parser.add_argument(
+        "--smoke-steps",
+        type=int,
+        default=8,
+        help="Samples walked per epoch in --smoke mode (default: 8).",
+    )
+    train_parser.add_argument(
+        "--resume", action="store_true", help="Continue from the last history epoch."
+    )
+    train_parser.add_argument(
+        "--force", action="store_true", help="Start over in a non-empty output directory."
+    )
+    train_parser.add_argument(
+        "--json", action="store_true", help="Print a single JSON object instead of a text line."
+    )
+    train_parser.set_defaults(func=_train)
 
     metrics_parser = subparsers.add_parser(
         "metrics",
@@ -287,6 +424,12 @@ def _build_parser() -> argparse.ArgumentParser:
         "--checkpoint",
         default=None,
         help="Checkpoint override (PaddleOCR or TrOCR, depending on --model).",
+    )
+    benchmark_parser.add_argument(
+        "--model-dir",
+        type=Path,
+        default=None,
+        help="Local exported inference model directory (paddleocr only).",
     )
     benchmark_parser.add_argument(
         "--det-checkpoint",
@@ -575,6 +718,85 @@ def _data_sample(args: argparse.Namespace) -> int:
     return 0
 
 
+def _data_train_sample(args: argparse.Namespace) -> int:
+    try:
+        manifest = prepare_training_data(
+            args.index,
+            args.output,
+            samples=args.samples,
+            seed=args.seed,
+            level=args.level,
+            split=args.split,
+            eval_samples=args.eval_samples,
+            root=args.root,
+            validation_samples=args.validation_samples,
+        )
+    except TrainingError as exc:
+        print(f"htrbench data train-sample: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "count": manifest.count,
+                    "seed": manifest.seed,
+                    "split": manifest.split,
+                    "level": manifest.level,
+                    "sha256": manifest.sha256,
+                    "max_label_length": manifest.max_label_length,
+                    "output": str(args.output),
+                }
+            )
+        )
+    else:
+        print(
+            f"htrbench data train-sample: {manifest.count} samples, "
+            f"manifest at {manifest.manifest_path}"
+        )
+    return 0
+
+
+def _train(args: argparse.Namespace) -> int:
+    try:
+        result = run_train(
+            args.config,
+            args.output,
+            index_path=args.index,
+            data_manifest=args.data_manifest,
+            eval_samples=args.eval_samples,
+            root=args.root,
+            smoke=args.smoke,
+            resume=args.resume,
+            force=args.force,
+            device=args.device,
+            run_id=args.run_id,
+            weights_url=args.weights_url,
+            smoke_steps=args.smoke_steps,
+        )
+    except TrainingError as exc:
+        print(f"htrbench train: {exc}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "run_id": result.run_id,
+                    "output": str(result.output),
+                    "epochs": len(result.epochs),
+                    "manifest": str(result.manifest),
+                    "history": str(result.history),
+                    "weights": str(result.weights),
+                }
+            )
+        )
+    else:
+        print(
+            f"htrbench train: {len(result.epochs)} epochs, manifest at {result.manifest}, "
+            f"weights at {result.weights}"
+        )
+    return 0
+
+
 def _metrics(args: argparse.Namespace) -> int:
     try:
         result = run_metrics(
@@ -685,6 +907,12 @@ def _benchmark(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+    if args.model_dir is not None and args.model != "paddleocr":
+        print(
+            "htrbench benchmark: --model-dir is only valid with --model paddleocr",
+            file=sys.stderr,
+        )
+        return 1
     if args.model == "qwen":
         if (
             args.pipeline
@@ -789,6 +1017,7 @@ def _benchmark(args: argparse.Namespace) -> int:
                 input_shape=(
                     tuple(args.input_shape) if args.input_shape is not None else DEFAULT_INPUT_SHAPE
                 ),
+                model_dir=args.model_dir,
             )
         except BenchmarkError as exc:
             print(f"htrbench benchmark: {exc}", file=sys.stderr)
