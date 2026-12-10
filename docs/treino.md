@@ -43,8 +43,8 @@ os dois divergirem, o config versionado vence — e a divergência é um bug.
 | `max_text_length` | máximo observado nos recortes de treino + margem (167 + 8 = 175) | **Não usar 25**: o config oficial usa 25, mas as linhas do BRESSAY são longas, e o `BaseRecLabelEncode` descarta labels acima do limite |
 | Augmentation | `RecConAug` + `RecAug` do config oficial | Mantém a receita oficial |
 | Avaliação | 1×/época | Ajusta `eval_batch_step` ao tamanho do dataset |
-| Seleção | melhor acurácia de validação | Checkpoint salvo pelo PaddleOCR |
-| Early stopping | paciência 5 avaliações | Evita overfit em 30 épocas |
+| Seleção | melhor acurácia de validação; empate desempatado pelo menor CER | Acurácia exata é ~0 no começo em linhas longas; o CER evita escolher um checkpoint pior |
+| Early stopping | paciência 5 avaliações sem melhora de acurácia/CER | Evita overfit em 30 épocas sem parar enquanto o CER ainda cai |
 | Export | `tools/export_model.py` → `model_dir` | Formato de inferência consumido pelo harness |
 
 O `max_text_length` também precisa ser consistente em `Global`,
@@ -114,8 +114,8 @@ O que o backend faz, em ordem:
    `3e-5`, 48×320);
 4. Avalia a validação a cada época e grava `history.jsonl` com `val_cer`
    calculado por `htrbench.metrics.score` — o mesmo código da avaliação;
-5. Guarda `checkpoint/latest` (retomada) e `checkpoint/best` (melhor acurácia)
-   e para com paciência 5;
+5. Guarda `checkpoint/latest` (retomada) e `checkpoint/best` (melhor acurácia,
+   com CER como desempate) e para após 5 avaliações sem melhora;
 6. Exporta o melhor checkpoint para `export/` no formato de inferência
    (`inference.json`, `inference.pdiparams`, `inference.yml`), que é o
    `model_dir` consumido por `htrbench benchmark --model paddleocr
@@ -154,11 +154,25 @@ uv run htrbench benchmark --model paddleocr --level lines \
 ```
 
 O `manifest.json` do treino já registra `checkpoint`, `weights` (caminho +
-sha256), `adaptation`, GPU-horas, hiperparâmetros, seed, perdas finais, hash do
-config e hash do manifesto de dados. Publique `export/` no HF/Drive e passe a
-URL em `--weights-url` ao reexecutar o treino (ou atualize o manifest) para
-que a avaliação adaptada seja reproduzível. O `evaluate.py` aceita o run
-adaptado pelo par `checkpoint` + `weights`.
+sha256 + URL), `adaptation`, GPU-horas, hiperparâmetros, seed, perdas finais,
+hash do config e hash do manifesto de dados. O export do run de referência
+está publicado em
+<https://huggingface.co/ramorca/pp-ocrv6-medium-rec-bressay> (modelo + tarball
+`export.tar.gz`, sha256 `36dc041a…`). O `evaluate.py` aceita o run adaptado
+pelo par `checkpoint` + `weights`; o agregado do #13 tem
+`experiment=mixed` e `paddleocr.adapted=true`.
+
+Resultado do run de referência (1.000 linhas, engine `paddle`):
+
+| run | CER | EM | EM@80 | WER |
+|---|---|---|---|---|
+| fine-tuned | **0,801** (IC95 0,788–0,813) | 0,4% | 2,8% | 0,978 |
+| zero-shot | 0,984 (IC95 0,976–0,990) | 0% | 0,9% | 0,996 |
+
+O run treinou 16 épocas (early stopping; melhor época 11, CER de validação
+0,796) porque o split `training` tem 19.561 recortes de linha limpos, não 30k.
+Os artefatos coletados ficam em `results/ft-paddle-rec/`, e a comparação em
+`results/ft-paddle-compare/`.
 
 ### Como acompanhar
 
