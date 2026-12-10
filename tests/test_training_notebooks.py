@@ -1,0 +1,56 @@
+"""Checks for the thin per-tool training notebooks and the ADR amendment (#39)."""
+
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+NOTEBOOKS = {
+    "paddle": REPO_ROOT / "notebooks" / "fine_tune_paddle.py",
+    "trocr": REPO_ROOT / "notebooks" / "fine_tune_trocr.py",
+    "qwen": REPO_ROOT / "notebooks" / "fine_tune_qwen.py",
+}
+CONFIGS = {
+    "paddle": "configs/treino/paddle_rec.yaml",
+    "trocr": "configs/treino/trocr.yaml",
+    "qwen": "configs/treino/qwen.yaml",
+}
+
+
+@pytest.mark.parametrize("tool", sorted(NOTEBOOKS))
+class TestTrainingNotebooks:
+    def test_each_notebook_exists_and_is_a_marimo_app(self, tool: str) -> None:
+        path = NOTEBOOKS[tool]
+        text = path.read_text(encoding="utf-8")
+
+        assert "import marimo" in text
+        assert "app = marimo.App" in text
+        assert "@app.cell" in text
+
+    def test_each_notebook_calls_the_training_cli(self, tool: str) -> None:
+        text = NOTEBOOKS[tool].read_text(encoding="utf-8")
+
+        assert "-m" in text and "htrbench" in text and "train" in text
+        assert CONFIGS[tool] in text
+        assert "subprocess.Popen" in text
+        assert "--resume" in text or "resume" in text
+        assert "--force" in text or "force" in text
+
+    def test_notebooks_do_not_train_or_score_inline(self, tool: str) -> None:
+        text = NOTEBOOKS[tool].read_text(encoding="utf-8")
+
+        assert "from htrbench.metrics" not in text
+        assert "import htrbench.metrics" not in text
+        assert "def train_epoch" not in text
+        assert "optimizer.step" not in text
+        assert "backward()" not in text
+
+
+def test_adr_0015_records_the_per_tool_training_notebooks() -> None:
+    text = (REPO_ROOT / "docs" / "adr" / "0015-molab-pair.md").read_text(encoding="utf-8")
+
+    assert "fine_tune_paddle.py" in text
+    assert "fine_tune_trocr.py" in text
+    assert "fine_tune_qwen.py" in text
+    assert "history.jsonl" in text
+    assert "run.exit" in text
