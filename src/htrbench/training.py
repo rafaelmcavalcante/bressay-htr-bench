@@ -782,13 +782,17 @@ def run_training(
             val_loss, predictions = trainer.validate(epoch)
             val_cer, val_accuracy = _score_predictions(predictions)
             elapsed = time.perf_counter() - started
+            lr_getter = getattr(trainer, "current_lr", None)
+            record_lr = float(lr_getter()) if callable(lr_getter) else None
+            if record_lr is None:
+                record_lr = learning_rate
             record = {
                 "epoch": epoch,
                 "train_loss": float(train_loss),
                 "val_loss": float(val_loss),
                 "val_cer": val_cer,
                 "val_accuracy": val_accuracy,
-                "lr": learning_rate,
+                "lr": record_lr,
                 "epoch_seconds": elapsed,
                 "gpu_hours_cumulative": trainer.gpu_hours(),
             }

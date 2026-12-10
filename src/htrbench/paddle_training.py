@@ -260,8 +260,14 @@ class PaddleRecognizerTrainer:
         self.epochs = epochs
         self.patience = patience
         self.output = output
-        best = getattr(runtime, "best_accuracy", None)
-        self._best_accuracy = float(best()) if callable(best) else -1.0
+        best = getattr(runtime, "best_metrics", None)
+        if callable(best):
+            accuracy, cer = best()
+            self._best_accuracy = float(accuracy)
+            self._best_cer = float(cer)
+        else:
+            self._best_accuracy = -1.0
+            self._best_cer = float("inf")
         self._stale_epochs = 0
         self._stop = False
         self._prepared = False
@@ -278,10 +284,18 @@ class PaddleRecognizerTrainer:
     def validate(self, epoch: int) -> tuple[float, list[tuple[str, str]]]:
         val_loss, predictions = self.runtime.validate(epoch)
         accuracy = _accuracy(predictions)
-        if accuracy > self._best_accuracy:
+        cer = _cer(predictions)
+        # Accuracy is the nominal selection metric, but exact match is ~0 on
+        # long handwritten lines early in fine-tuning. A tie on accuracy is
+        # broken by CER so patience does not stop while the model still learns.
+        improved = accuracy > self._best_accuracy + 1e-9 or (
+            abs(accuracy - self._best_accuracy) <= 1e-9 and cer < self._best_cer - 1e-9
+        )
+        if improved:
             self._best_accuracy = accuracy
+            self._best_cer = cer
             self._stale_epochs = 0
-            self.runtime.mark_best(epoch, accuracy)
+            self.runtime.mark_best(epoch, accuracy, cer)
         else:
             self._stale_epochs += 1
             if self.patience is not None and self._stale_epochs >= self.patience:
@@ -305,6 +319,10 @@ class PaddleRecognizerTrainer:
     def gpu_hours(self) -> float:
         return float(self.runtime.gpu_hours())
 
+    def current_lr(self) -> float | None:
+        current = getattr(self.runtime, "current_lr", None)
+        return float(current()) if callable(current) else None
+
     def describe(self) -> dict[str, Any]:
         describe = getattr(self.runtime, "describe", None)
         if callable(describe):
@@ -316,6 +334,14 @@ def _accuracy(predictions: Sequence[tuple[str, str]]) -> float:
     if not predictions:
         return 0.0
     return sum(score(reference, prediction).em for reference, prediction in predictions) / len(
+        predictions
+    )
+
+
+def _cer(predictions: Sequence[tuple[str, str]]) -> float:
+    if not predictions:
+        return float("inf")
+    return sum(score(reference, prediction).cer for reference, prediction in predictions) / len(
         predictions
     )
 
@@ -598,30 +624,43 @@ class PaddleRuntime:
             raise PaddleTrainingError("the validation loader produced no batches")
         return sum(losses) / len(losses), predictions
 
-    def best_accuracy(self) -> float:
+    def best_metrics(self) -> tuple[float, float]:
         manifest = self.output / "checkpoint" / "best" / "best.json"
         if not manifest.is_file():
-            return -1.0
+            return -1.0, float("inf")
         try:
             payload = json.loads(manifest.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError):
-            return -1.0
-        value = payload.get("accuracy")
-        return float(value) if isinstance(value, (int, float)) else -1.0
+            return -1.0, float("inf")
+        accuracy = payload.get("accuracy")
+        cer = payload.get("val_cer")
+        return (
+            float(accuracy) if isinstance(accuracy, (int, float)) else -1.0,
+            float(cer) if isinstance(cer, (int, float)) else float("inf"),
+        )
 
-    def mark_best(self, epoch: int, accuracy: float) -> None:
+    def mark_best(self, epoch: int, accuracy: float, cer: float) -> None:
         best = self.output / "checkpoint" / "best"
         best.mkdir(parents=True, exist_ok=True)
         self._paddle.save(self._model.state_dict(), str(best / "model.pdparams"))
         payload = {
             "epoch": epoch,
             "accuracy": float(accuracy),
+            "val_cer": float(cer),
             "config_sha256": self.config.sha256,
         }
         (best / "best.json").write_text(
             json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
         self._best_path = best / "model.pdparams"
+
+    def current_lr(self) -> float | None:
+        if self._optimizer is None:
+            return None
+        try:
+            return float(self._optimizer.get_lr())
+        except Exception:  # pragma: no cover - defensive across Paddle versions
+            return None
 
     def save_checkpoint(self, epoch: int) -> Path:
         checkpoint = self.output / "checkpoint"
@@ -668,7 +707,8 @@ class PaddleRuntime:
         from ppocr.utils.export_model import export  # type: ignore[import-not-found]
 
         if self._best_path is None or not self._best_path.is_file():
-            self.mark_best(self.epochs, max(self.best_accuracy(), 0.0))
+            accuracy, cer = self.best_metrics()
+            self.mark_best(self.epochs, max(accuracy, 0.0), cer)
         best_path = self._best_path
         if best_path is None:  # pragma: no cover - mark_best always sets it
             raise PaddleTrainingError("cannot export without a best checkpoint")

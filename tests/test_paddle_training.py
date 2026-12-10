@@ -194,7 +194,7 @@ class FakeRuntime:
     def validate(self, epoch: int):  # noqa: ANN201
         return 0.5, [("abc", "abd")] * 4
 
-    def mark_best(self, epoch: int, accuracy: float) -> None:
+    def mark_best(self, epoch: int, accuracy: float, cer: float) -> None:
         self.best_epochs.append(epoch)
 
     def save_checkpoint(self, epoch: int) -> Path:
@@ -250,6 +250,37 @@ class TestTrainerOrchestration:
 
         assert runtime.prepared == 1
         assert trainer.should_stop() is False
+
+    def test_keeps_training_while_accuracy_ties_and_cer_improves(self, monkeypatch) -> None:
+        from htrbench import paddle_training
+
+        trainer, runtime = self._trainer(patience=2)
+        accuracies = [0.0, 0.0, 0.0, 0.0]
+        cers = [0.9, 0.8, 0.7, 0.6]
+        monkeypatch.setattr(paddle_training, "_accuracy", lambda _predictions: accuracies.pop(0))
+        monkeypatch.setattr(paddle_training, "_cer", lambda _predictions: cers.pop(0))
+
+        for epoch in range(1, 5):
+            trainer.train_epoch(epoch)
+            trainer.validate(epoch)
+
+        assert trainer.should_stop() is False
+        assert runtime.best_epochs == [1, 2, 3, 4]
+
+    def test_stops_when_accuracy_and_cer_stagnate(self, monkeypatch) -> None:
+        from htrbench import paddle_training
+
+        trainer, _ = self._trainer(patience=2)
+        accuracies = [0.0, 0.0, 0.0, 0.0]
+        cers = [0.9, 0.8, 0.8, 0.8]
+        monkeypatch.setattr(paddle_training, "_accuracy", lambda _predictions: accuracies.pop(0))
+        monkeypatch.setattr(paddle_training, "_cer", lambda _predictions: cers.pop(0))
+
+        for epoch in range(1, 5):
+            trainer.train_epoch(epoch)
+            trainer.validate(epoch)
+
+        assert trainer.should_stop() is True
 
     def test_delegates_checkpoint_and_export_to_the_runtime(self) -> None:
         trainer, runtime = self._trainer(patience=None)
