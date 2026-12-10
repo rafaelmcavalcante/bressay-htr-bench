@@ -156,8 +156,7 @@ def _summary_row(rows: list[dict[str, str]], model: str, level: str, device: str
         and row["stratum"] == stratum
     ]
     assert len(matches) == 1, (
-        f"expected exactly one summary row for {model}/{level}/{device}/{stratum}, "
-        f"got {matches!r}"
+        f"expected exactly one summary row for {model}/{level}/{device}/{stratum}, got {matches!r}"
     )
     return matches[0]
 
@@ -202,8 +201,7 @@ def test_manifest_records_the_full_contract(run_id: str) -> None:
     )
 
     assert manifest["model"] == expected.manifest_model, (
-        f"{run_id}: manifest model must be {expected.manifest_model!r}, "
-        f"got {manifest['model']!r}"
+        f"{run_id}: manifest model must be {expected.manifest_model!r}, got {manifest['model']!r}"
     )
     assert manifest["checkpoint"] == expected.checkpoint, (
         f"{run_id}: checkpoint must be {expected.checkpoint!r}, got {manifest['checkpoint']!r}"
@@ -279,12 +277,10 @@ def test_predictions_cover_exactly_the_level_sample(run_id: str) -> None:
     missing = sorted(wanted - actual)
     extra = sorted(actual - wanted)
     assert not missing, (
-        f"{run_id}: {len(missing)} {expected.level} sample(s) missing "
-        f"(first: {missing[0]})"
+        f"{run_id}: {len(missing)} {expected.level} sample(s) missing (first: {missing[0]})"
     )
     assert not extra, (
-        f"{run_id}: {len(extra)} sample(s) outside the main sample set "
-        f"(first: {extra[0]})"
+        f"{run_id}: {len(extra)} sample(s) outside the main sample set (first: {extra[0]})"
     )
 
 
@@ -309,15 +305,11 @@ def test_aggregate_v2_covers_every_model_level_and_device() -> None:
 
     for model, level, device in expected_cells:
         mode = (
-            "pipeline"
-            if model in ("paddleocr", "trocr") and level == "paragraphs"
-            else "isolated"
+            "pipeline" if model in ("paddleocr", "trocr") and level == "paragraphs" else "isolated"
         )
         assert model in manifest["models"], f"aggregate is missing model {model}"
         device_block = manifest["models"][model]["levels"][level]["devices"].get(device)
-        assert device_block is not None, (
-            f"aggregate is missing {model}/{level}/device={device}"
-        )
+        assert device_block is not None, f"aggregate is missing {model}/{level}/device={device}"
         assert device_block["mode"] == mode, (
             f"aggregate {model}/{level}/{device} mode must be {mode!r}"
         )
@@ -344,9 +336,7 @@ def test_qwen_paragraph_rows_reproduce_the_aggregate_em() -> None:
             columns=["reference", "prediction"],
         )
         predictions = table.to_pylist()
-        evaluable = [
-            row for row in predictions if normalize_paragraph_text(row["reference"] or "")
-        ]
+        evaluable = [row for row in predictions if normalize_paragraph_text(row["reference"] or "")]
         assert evaluable, f"{run_id}: no evaluable paragraph rows"
         em = sum(
             score(row["reference"], row["prediction"], paragraph=True).em for row in evaluable
