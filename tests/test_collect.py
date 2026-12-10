@@ -569,3 +569,41 @@ class TestTrainingArtifacts:
 
         output = tmp_path / "results" / "ft-001"
         assert not output.exists() or not any(output.iterdir())
+
+    def test_collect_rejects_a_benchmark_bundle_without_predictions(self, tmp_path: Path) -> None:
+        from htrbench.collect import CollectError, collect
+
+        manifest = json.dumps({"command": "benchmark"}).encode("utf-8")
+        files = {"manifest.json": manifest, "run.log": b"log\n"}
+        run, _ = make_fake_runner(pair_result_json(bundle_json(files)))
+
+        with pytest.raises(CollectError) as excinfo:
+            collect(
+                "bench-001",
+                tmp_path / "results",
+                url="https://molab.example/s/abc",
+                runner=run,
+            )
+
+        assert "predictions.parquet" in str(excinfo.value)
+        output = tmp_path / "results" / "bench-001"
+        assert not output.exists() or not any(output.iterdir())
+
+    def test_collect_rejects_a_training_bundle_without_history(self, tmp_path: Path) -> None:
+        from htrbench.collect import CollectError, collect
+
+        manifest = json.dumps({"command": "train"}).encode("utf-8")
+        files = {"manifest.json": manifest, "run.log": b"log\n", "run.exit": b"0\n"}
+        run, _ = make_fake_runner(pair_result_json(bundle_json(files)))
+
+        with pytest.raises(CollectError) as excinfo:
+            collect(
+                "ft-002",
+                tmp_path / "results",
+                url="https://molab.example/s/abc",
+                runner=run,
+            )
+
+        assert "history.jsonl" in str(excinfo.value)
+        output = tmp_path / "results" / "ft-002"
+        assert not output.exists() or not any(output.iterdir())

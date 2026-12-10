@@ -29,7 +29,6 @@ Runner = Callable[[list[str]], subprocess.CompletedProcess[str]]
 
 TRAINING_ARTIFACTS = ("manifest.json", "history.jsonl", "run.log", "run.exit")
 BENCHMARK_ARTIFACTS = ("manifest.json", "predictions.parquet", "run.log")
-_OPTIONAL_ARTIFACTS = ("setup.log",)
 
 _REMOTE_PROGRAM = """
 import base64
@@ -40,8 +39,8 @@ from pathlib import Path
 
 root = Path(__REMOTE_ROOT__) / "results" / __RUN_ID__
 profiles = {
-    "train": ("manifest.json", "history.jsonl", "run.log", "run.exit"),
-    "benchmark": ("manifest.json", "predictions.parquet", "run.log"),
+    "train": __TRAINING_ARTIFACTS__,
+    "benchmark": __BENCHMARK_ARTIFACTS__,
 }
 optional = ("setup.log", "predictions.parquet", "history.jsonl", "run.exit")
 files = {}
@@ -232,10 +231,36 @@ def collect(
 
     bundle_text = parse_pair_result(completed.stdout)
     files = parse_bundle(bundle_text)
+    _validate_profile(files)
 
     output = Path(output_root) / run_id
     written = verify_bundle(list(files.values()), output)
     return CollectResult(run_id=run_id, output=output, files=written)
+
+
+def _validate_profile(files: dict[str, RemoteFile]) -> None:
+    """Reject a bundle that is missing the artifacts its manifest declares."""
+    manifest = files.get("manifest.json")
+    if manifest is None:
+        return
+    try:
+        payload = json.loads(manifest.content.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return
+    if not isinstance(payload, dict):
+        return
+    command = payload.get("command")
+    if not isinstance(command, str):
+        return
+    required = {
+        "train": TRAINING_ARTIFACTS,
+        "benchmark": BENCHMARK_ARTIFACTS,
+    }.get(command)
+    if required is None:
+        return
+    missing = [name for name in required if name not in files]
+    if missing:
+        raise CollectError(f"remote bundle for {command} is missing: {', '.join(missing)}")
 
 
 def _build_command(
@@ -260,8 +285,11 @@ def _build_command(
 
 
 def _remote_program(remote_root: str | Path, run_id: str) -> str:
-    return _REMOTE_PROGRAM.replace("__REMOTE_ROOT__", repr(str(remote_root))).replace(
-        "__RUN_ID__", repr(run_id)
+    return (
+        _REMOTE_PROGRAM.replace("__REMOTE_ROOT__", repr(str(remote_root)))
+        .replace("__RUN_ID__", repr(run_id))
+        .replace("__TRAINING_ARTIFACTS__", repr(TRAINING_ARTIFACTS))
+        .replace("__BENCHMARK_ARTIFACTS__", repr(BENCHMARK_ARTIFACTS))
     )
 
 

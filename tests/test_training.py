@@ -399,6 +399,21 @@ class TestTrainingData:
 
         assert "trunc" in str(excinfo.value).lower() or "limit" in str(excinfo.value).lower()
 
+    def test_load_data_manifest_rejects_a_checksum_mismatch(self, tmp_path: Path) -> None:
+        from htrbench.training import TrainingError, load_data_manifest
+
+        manifest, _, _ = prepare(tmp_path, samples=8)
+        meta_path = manifest.manifest_path
+        assert meta_path is not None
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        meta["sha256"] = "0" * 64
+        meta_path.write_text(json.dumps(meta), encoding="utf-8")
+
+        with pytest.raises(TrainingError) as excinfo:
+            load_data_manifest(manifest.samples_path)
+
+        assert "checksum" in str(excinfo.value).lower()
+
     def test_manifest_hashes_the_sample_file_and_records_max_length(self, tmp_path: Path) -> None:
         import hashlib
 
@@ -420,14 +435,16 @@ class TestTrainingData:
 
 
 class TestImageParity:
-    def test_paddle_training_preparation_matches_inference(self) -> None:
+    def test_paddle_training_preparation_matches_inference(self, tmp_path: Path) -> None:
         from htrbench import paddle
         from htrbench.training import prepare_paddle_image
 
         image = build_crop(seed=3)
         shape = (3, 48, 320)
+        image_path = tmp_path / "crop.png"
+        assert cv2.imwrite(str(image_path), image)
 
-        expected = paddle.prepare_line_image(image, shape)
+        expected = paddle._resize_to_input_shape(image_path, shape)
         actual = prepare_paddle_image(image, shape)
 
         assert np.array_equal(actual, expected)
@@ -439,7 +456,7 @@ class TestImageParity:
 
         image = build_crop(seed=4)
 
-        expected = trocr.preprocess_image(image)
+        expected = trocr._prepare_image(image, trocr._generation_config(False))
         actual = prepare_trocr_image(image)
 
         assert np.array_equal(actual, expected)
@@ -472,7 +489,7 @@ def paddle_after_variant(image: np.ndarray, variant: str) -> np.ndarray:
 
 
 class TestTrainingConfig:
-    @pytest.mark.parametrize("name", ("paddle_rec.yaml", "trocr.yaml"))
+    @pytest.mark.parametrize("name", ("paddle_rec.yaml", "trocr.yaml", "qwen.yaml"))
     def test_loads_the_versioned_training_configs(self, name: str) -> None:
         import hashlib
 
@@ -483,7 +500,7 @@ class TestTrainingConfig:
 
         assert config.path == path
         assert config.sha256 == hashlib.sha256(path.read_bytes()).hexdigest()
-        assert config.model in ("paddleocr", "trocr")
+        assert config.model in ("paddleocr", "trocr", "qwen")
         assert config.base_checkpoint
         assert config.training["epochs"] >= 1
         assert config.export["format"]
@@ -603,6 +620,7 @@ class TestSmokeTraining:
             smoke_steps=1,
             device="cpu",
         )
+        first_history = (output / "history.jsonl").read_bytes()
 
         config = write_training_config(tmp_path, training={"epochs": 3})
         run_training(
@@ -616,8 +634,14 @@ class TestSmokeTraining:
             resume=True,
         )
 
-        rows = read_jsonl(output / "history.jsonl")
+        history = output / "history.jsonl"
+        assert history.read_bytes().startswith(first_history), (
+            "resume must append to the existing history, not restart it"
+        )
+        rows = read_jsonl(history)
         assert [row["epoch"] for row in rows] == [1, 2, 3]
+        manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["resumed_from_epoch"] == 2
 
     def test_existing_run_requires_force_or_resume(self, tmp_path: Path) -> None:
         from htrbench.training import TrainingError, run_training

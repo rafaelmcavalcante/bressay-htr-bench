@@ -280,6 +280,7 @@ def prepare_training_data(
     eval_samples: str | Path | None = None,
     root: str | Path | None = None,
     validation_samples: int | None = None,
+    validation_split: str = "validation",
 ) -> DataManifest:
     """Draw deterministic training (and validation) samples from the index."""
     if samples < 1:
@@ -320,7 +321,11 @@ def prepare_training_data(
     validation_digest: str | None = None
     if validation_samples:
         validation_rows = _select_validation_rows(
-            entries, split_name="validation", level=level, seed=seed, target=validation_samples
+            entries,
+            split_name=validation_split,
+            level=level,
+            seed=seed,
+            target=validation_samples,
         )
         validation_path = output / "validation.jsonl"
         _write_jsonl(validation_path, validation_rows)
@@ -478,6 +483,7 @@ def _select_training_entries(
     seed: int,
     excluded_ids: set[str],
     split: str,
+    require_target: bool = True,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
     by_page: dict[str, list[dict[str, Any]]] = {}
     seen_ids: set[str] = set()
@@ -533,7 +539,7 @@ def _select_training_entries(
         if not progressed:
             break
 
-    if len(selected) < target:
+    if require_target and len(selected) < target:
         raise TrainingError(
             f"not enough cleaned '{split}' samples: need {target}, found {len(selected)}"
         )
@@ -580,8 +586,9 @@ def _select_validation_rows(
         seed=seed + 1,
         excluded_ids=set(),
         split=split_name,
+        require_target=False,
     )
-    rows = [_training_row(entry, seed, split_name, level) for entry in selected]
+    rows = [_training_row(entry, seed + 1, split_name, level) for entry in selected]
     rows.sort(key=lambda row: str(row["sample_id"]))
     return rows
 
@@ -741,18 +748,16 @@ def run_training(
         history_path = output / "history.jsonl"
         records: list[dict[str, Any]] = []
         start_epoch = 1
+        resumed_from_epoch: int | None = None
         if resume and history_path.is_file():
             records = _read_jsonl(history_path)
             if records:
-                last_epoch = int(records[-1]["epoch"])
-                start_epoch = last_epoch + 1
-                trainer.load_checkpoint(last_epoch)
-                log.write(f"resume from epoch {last_epoch}")
-        elif force or not history_path.exists():
-            history_path.unlink(missing_ok=True)
+                resumed_from_epoch = int(records[-1]["epoch"])
+                start_epoch = resumed_from_epoch + 1
+                trainer.load_checkpoint(resumed_from_epoch)
+                log.write(f"resume from epoch {resumed_from_epoch}")
         else:
             records = []
-        if not resume:
             history_path.unlink(missing_ok=True)
 
         epochs = int(config.training["epochs"])
@@ -775,8 +780,8 @@ def run_training(
                 "gpu_hours_cumulative": trainer.gpu_hours(),
             }
             records.append(record)
-            _append_jsonl(history_path, record)
             trainer.save_checkpoint(epoch)
+            _append_jsonl(history_path, record)
             log.write(
                 f"epoch {epoch}/{epochs} train_loss={train_loss:.6f} "
                 f"val_loss={val_loss:.6f} val_cer={val_cer:.6f}"
@@ -799,6 +804,7 @@ def run_training(
             trainer.gpu_hours(),
             device,
             weights_url,
+            resumed_from_epoch,
         )
         _write_text_atomic(
             manifest_path,
@@ -846,6 +852,7 @@ def _resolve_data(
         eval_samples=eval_samples,
         root=root,
         validation_samples=int(data.get("validation_samples", DEFAULT_VALIDATION_SAMPLES)),
+        validation_split=str(data.get("validation_split", "validation")),
     )
 
 
@@ -960,6 +967,7 @@ def _training_manifest(
     gpu_hours: float,
     device: str,
     weights_url: str | None,
+    resumed_from_epoch: int | None,
 ) -> dict[str, Any]:
     try:
         hardware = detect_hardware(device)
@@ -1034,6 +1042,7 @@ def _training_manifest(
         },
         "final": final,
         "history": history,
+        "resumed_from_epoch": resumed_from_epoch,
         "artifacts": {
             "manifest": "manifest.json",
             "history": "history.jsonl",

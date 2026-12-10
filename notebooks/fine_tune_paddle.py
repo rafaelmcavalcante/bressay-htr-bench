@@ -146,9 +146,6 @@ def setup_environment(
 ):
     mo.stop(not setup.value, mo.md("Clique em **1. Preparar ambiente**."))
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
-    repo_url = (
-        REPO_URL.replace("https://", f"https://x-access-token:{token}@") if token else REPO_URL
-    )
 
     started = time.perf_counter()
     if (REPO_DIR / ".git").is_dir():
@@ -156,7 +153,7 @@ def setup_environment(
         run(["git", "-C", str(REPO_DIR), "reset", "--hard", "FETCH_HEAD"], REPO_DIR, token)
     else:
         run(
-            ["git", "clone", "--branch", branch.value, "--depth", "1", repo_url, str(REPO_DIR)],
+            ["git", "clone", "--branch", branch.value, "--depth", "1", REPO_URL, str(REPO_DIR)],
             Path("/tmp"),
             token,
         )

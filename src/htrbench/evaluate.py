@@ -519,7 +519,7 @@ def _validate_adaptation(
                 f"declared {sha256.lower()}, got {actual.lower()}"
             )
     return {
-        "weights": dict(weights),
+        "weights": {**dict(weights), "verified": verified},
         "adaptation": dict(adaptation),
         "verified": verified,
     }
