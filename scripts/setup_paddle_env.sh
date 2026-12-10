@@ -62,6 +62,14 @@ PADDLE_PACKAGE="${HTRBENCH_PADDLE_PADDLE_PACKAGE:-${DEFAULT_PADDLE_PACKAGE}}"
 uv venv --python "${PYTHON_VERSION}" "${VENV}"
 uv pip install --python "${VENV}/bin/python" -r "${REQUIREMENTS}"
 uv pip install --python "${VENV}/bin/python" --index-url "${PADDLE_INDEX}" "${PADDLE_PACKAGE}"
+if [ "${VARIANT}" = "gpu" ]; then
+  # paddlepaddle-gpu (cu126) pulls nvidia-nccl-cu12, which installs the same
+  # nvidia/nccl/lib/libnccl.so.2 path as torch's nvidia-nccl-cu13 and shadows
+  # the newer ncclCommResume symbol torch needs. Reinstall torch's NCCL last
+  # so a GPU sandbox imports both torch (transformers engine) and paddle.
+  uv pip install --python "${VENV}/bin/python" -r "${REQUIREMENTS}" \
+    --reinstall-package nvidia-nccl-cu13
+fi
 uv pip install --python "${VENV}/bin/python" --no-deps -e "${REPO}"
 
 echo "setup_paddle_env: isolated paddle environment ready at ${VENV} (${VARIANT})"

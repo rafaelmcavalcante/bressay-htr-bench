@@ -1,0 +1,86 @@
+{
+  "artifacts": {
+    "predictions": "predictions.parquet"
+  },
+  "checkpoint": "PP-OCRv6_medium_rec",
+  "command": "benchmark",
+  "commit": "0c09cdb323dedb01b9e315b846b791f8c43c2615",
+  "config": {
+    "checkpoint": "PP-OCRv6_medium_rec",
+    "cost_config": "configs/custo.yaml",
+    "input_shape": [
+      3,
+      48,
+      320
+    ],
+    "level": "paragraphs",
+    "metrics_rule": "paragraph_dehyphenation",
+    "paragraphs_per_page": null,
+    "sample_file": "results/zero-shot/samples.jsonl",
+    "samples": 400,
+    "seed": 42,
+    "split": "test"
+  },
+  "counts": {
+    "errors": 0,
+    "ok": 400,
+    "total": 400
+  },
+  "device": "cpu",
+  "energy": {
+    "average_power_watts": "N/A",
+    "j_per_image": "N/A",
+    "power_samples_watts": "N/A",
+    "samples": 0,
+    "total_joules": "N/A"
+  },
+  "engine": "transformers",
+  "generation": {
+    "applicable": false,
+    "limit_reached": null,
+    "reason": "the PaddleOCR recognizer has no generation cap; the 320 px long-line collapse is documented in docs/diagnostico-linha-longa.md"
+  },
+  "hardware": {
+    "cpu_count": 20,
+    "kind": "cpu",
+    "name": "x86_64",
+    "ram_peak_bytes": 210608128,
+    "vram_peak_bytes": "N/A"
+  },
+  "input_shape": [
+    3,
+    48,
+    320
+  ],
+  "latency": {
+    "p50_seconds": 9.685917189500287,
+    "p95_seconds": 16.217332727950385,
+    "samples": 400,
+    "throughput_images_per_second": 0.1001789468999299,
+    "total_seconds": 3992.8549099199995
+  },
+  "level": "paragraphs",
+  "mode": "pipeline",
+  "model": "paddleocr",
+  "paddleocr_version": "3.8.0",
+  "paragraphs_per_page": null,
+  "per_1000_pages": {
+    "energy_joules": "N/A",
+    "seconds": "N/A",
+    "usd": "N/A"
+  },
+  "pipeline": {
+    "detector": true,
+    "detector_checkpoint": null,
+    "recognizer": true
+  },
+  "pricing": {
+    "consulted": "2026-12-06",
+    "currency": "USD",
+    "price_per_gpu_hour": 2.19,
+    "source": "howmanygpus.ai — median on-demand price across 14 providers for NVIDIA RTX PRO 6000 Blackwell 96 GB (molab hardware class)"
+  },
+  "samples": 400,
+  "seed": 42,
+  "split": "test"
+}

@@ -96,13 +96,22 @@ def test_paddle_paragraph_command_adds_pipeline() -> None:
     assert "--pipeline" in command
 
 
-def test_trocr_paragraph_command_uses_the_main_env_and_pipeline() -> None:
+def test_trocr_paragraph_command_uses_the_paddle_env_for_the_detector() -> None:
     run = spec("zs-v2-trocr-paragraphs-gpu")
     command = build_command(Path("/repo"), run)
-    assert command[0] == "/repo/.venv/bin/python"
+    assert command[0] == "/repo/.venv-paddle/bin/python", (
+        "the TrOCR paragraph pipeline needs the isolated PaddleOCR detector"
+    )
     assert command[command.index("--model") + 1] == "trocr"
     assert command[command.index("--checkpoint") + 1] == TROCR_CHECKPOINT
     assert "--pipeline" in command
+
+
+def test_trocr_words_and_lines_keep_the_main_env() -> None:
+    for run_id in ("zs-v2-trocr-words-gpu", "zs-v2-trocr-lines-gpu"):
+        command = build_command(Path("/repo"), spec(run_id))
+        assert command[0] == "/repo/.venv/bin/python"
+        assert "--pipeline" not in command
 
 
 def test_qwen_paragraph_command_does_not_use_pipeline() -> None:

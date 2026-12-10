@@ -1271,6 +1271,16 @@ class TestParagraphPipeline:
         )
         assert manifest["counts"] == {"total": 2, "ok": 2, "errors": 0}
 
+    def test_paragraph_detector_uses_the_transformers_engine(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        _result, calls, _entries, _output = run_paragraph_pipeline(tmp_path, monkeypatch)
+
+        assert calls["detector_kwargs"]["engine"] == "transformers", (
+            "the paragraph detector must use the transformers engine; the paddle "
+            "static runner does not support every CUDA architecture (e.g. Blackwell)"
+        )
+
     def test_paragraph_detector_can_run_on_its_own_device(
         self, tmp_path: Path, monkeypatch
     ) -> None:

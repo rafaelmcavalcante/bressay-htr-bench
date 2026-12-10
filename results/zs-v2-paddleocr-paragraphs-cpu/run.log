@@ -1,0 +1,9 @@
+[32mCreating model: ('PP-OCRv6_medium_det', None, 'transformers')[0m
+[33mChecking connectivity to the model hosters, this may take a while. To bypass this check, set `PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK` to `True`.[0m
+[32mUsing official model (PP-OCRv6_medium_det_safetensors), the model files will be automatically downloaded and saved in `/home/marimo/.paddlex/official_models/PP-OCRv6_medium_det_safetensors`.[0m
+Fetching 6 files:   0%|          | 0/6 [00:00<?, ?it/s]Fetching 6 files:  50%|█████     | 3/6 [00:00<00:00, 20.48it/s]Fetching 6 files: 100%|██████████| 6/6 [00:00<00:00,  6.12it/s]Fetching 6 files: 100%|██████████| 6/6 [00:00<00:00,  6.83it/s]
+Loading weights:   0%|          | 0/350 [00:00<?, ?it/s]Loading weights: 100%|██████████| 350/350 [00:00<00:00, 6203.07it/s]
+[32mCreating model: ('PP-OCRv6_medium_rec', None, 'transformers')[0m
+[32mModel files already exist. Using cached files. To redownload, please delete the directory manually: `/home/marimo/.paddlex/official_models/PP-OCRv6_medium_rec_safetensors`.[0m
+Loading weights:   0%|          | 0/269 [00:00<?, ?it/s]Loading weights: 100%|██████████| 269/269 [00:00<00:00, 6028.62it/s]
+htrbench benchmark: 400 images (400 ok, 0 errors), predictions.parquet and manifest.json at results/zs-v2-paddleocr-paragraphs-cpu

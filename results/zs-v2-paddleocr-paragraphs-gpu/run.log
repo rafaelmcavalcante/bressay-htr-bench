@@ -1,0 +1,7 @@
+[32mCreating model: ('PP-OCRv6_medium_det', None, 'transformers')[0m
+[32mModel files already exist. Using cached files. To redownload, please delete the directory manually: `/home/marimo/.paddlex/official_models/PP-OCRv6_medium_det_safetensors`.[0m
+Loading weights:   0%|          | 0/350 [00:00<?, ?it/s]Loading weights: 100%|██████████| 350/350 [00:00<00:00, 5052.46it/s]
+[32mCreating model: ('PP-OCRv6_medium_rec', None, 'transformers')[0m
+[32mModel files already exist. Using cached files. To redownload, please delete the directory manually: `/home/marimo/.paddlex/official_models/PP-OCRv6_medium_rec_safetensors`.[0m
+Loading weights:   0%|          | 0/269 [00:00<?, ?it/s]Loading weights: 100%|██████████| 269/269 [00:00<00:00, 4915.28it/s]
+htrbench benchmark: 400 images (400 ok, 0 errors), predictions.parquet and manifest.json at results/zs-v2-paddleocr-paragraphs-gpu
