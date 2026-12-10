@@ -799,7 +799,7 @@ def run_training(
                 f"epoch {epoch}/{epochs} train_loss={train_loss:.6f} "
                 f"val_loss={val_loss:.6f} val_cer={val_cer:.6f}"
             )
-            if trainer.should_stop():
+            if getattr(trainer, "should_stop", lambda: False)():
                 early_stopped = True
                 log.write(f"early stopping after epoch {epoch} with no validation improvement")
                 break

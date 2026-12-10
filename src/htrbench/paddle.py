@@ -393,8 +393,10 @@ def run_benchmark(
         "input_shape": list(input_shape),
         "metrics_rule": "paragraph_dehyphenation" if level == "paragraphs" else "plain",
     }
+    adapted_contract: dict[str, Any] | None = None
     if model_dir is not None:
         run_config["model_dir"] = str(model_dir)
+        adapted_contract = _adapted_contract(checkpoint, Path(model_dir))
     if level == "paragraphs":
         run_config["paragraphs_per_page"] = paragraphs_per_page
     if samples_file is not None:
@@ -439,6 +441,9 @@ def run_benchmark(
         "preprocess": manifest_block(preprocess_variant, level, preprocess_timing),
         "artifacts": {"predictions": "predictions.parquet"},
     }
+    if adapted_contract is not None:
+        manifest.update(adapted_contract)
+        manifest["experiment"] = "adapted"
     _write_text_atomic(
         output / "manifest.json",
         json.dumps(manifest, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True) + "\n",
@@ -451,6 +456,46 @@ def run_benchmark(
         output=output,
         parquet=parquet_path,
     )
+
+
+def _adapted_contract(checkpoint: str, model_dir: Path) -> dict[str, Any]:
+    """Describe an exported fine-tuned recognizer for the evaluate.py contract."""
+    from htrbench.training import hash_path
+
+    weights: dict[str, Any] = {
+        "path": str(model_dir.resolve()),
+        "sha256": hash_path(model_dir),
+        "base_checkpoint": checkpoint,
+        "url": None,
+    }
+    adaptation: dict[str, Any] = {
+        "method": "full",
+        "base_checkpoint": checkpoint,
+        "run_id": model_dir.parent.name,
+    }
+    train_manifest = model_dir.parent / "manifest.json"
+    if train_manifest.is_file():
+        try:
+            payload = json.loads(train_manifest.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            payload = {}
+        if isinstance(payload, dict) and payload.get("command") == "train":
+            source = payload.get("adaptation")
+            if isinstance(source, dict):
+                for key in (
+                    "method",
+                    "base_checkpoint",
+                    "seed",
+                    "run_id",
+                    "config_sha256",
+                    "data_manifest_sha256",
+                ):
+                    if key in source:
+                        adaptation[key] = source[key]
+            source_weights = payload.get("weights")
+            if isinstance(source_weights, dict) and source_weights.get("url"):
+                weights["url"] = source_weights["url"]
+    return {"weights": weights, "adaptation": adaptation}
 
 
 def _validate_engine(engine: str) -> None:

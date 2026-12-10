@@ -1752,3 +1752,54 @@ class TestBenchmarkCli:
         assert "pipeline" in combined.lower(), "the error must name the invalid combination"
         assert not (output / "manifest.json").exists()
         assert not (output / "predictions.parquet").exists()
+
+
+class TestAdaptedRunContract:
+    def test_model_dir_benchmark_records_the_adapted_contract(self, tmp_path: Path) -> None:
+        import hashlib
+
+        from htrbench.paddle import run_benchmark
+
+        index, root, entries = build_index(tmp_path, n=2)
+        output = tmp_path / "eval"
+        export = tmp_path / "ft-run" / "export"
+        export.mkdir(parents=True)
+        (export / "inference.json").write_text("{}", encoding="utf-8")
+        (tmp_path / "ft-run" / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "command": "train",
+                    "adaptation": {
+                        "method": "full",
+                        "base_checkpoint": "PP-OCRv6_medium_rec",
+                        "seed": 42,
+                        "run_id": "ft-run",
+                        "config_sha256": "c" * 64,
+                        "data_manifest_sha256": "d" * 64,
+                    },
+                }
+            ),
+            encoding="utf-8",
+        )
+        transcriber = FakeTranscriber({entry["sample_id"]: entry["text"] for entry in entries})
+
+        run_benchmark(
+            index,
+            root,
+            output,
+            level="lines",
+            samples=2,
+            seed=42,
+            device="cpu",
+            cost_config=write_cost_config(tmp_path / "custo.yaml"),
+            transcriber=transcriber,
+            model_dir=export,
+        )
+
+        manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["experiment"] == "adapted"
+        assert manifest["weights"]["path"] == str(export.resolve())
+        assert manifest["weights"]["base_checkpoint"] == "PP-OCRv6_medium_rec"
+        assert manifest["weights"]["sha256"] == hashlib.sha256(b"inference.json\0{}\0").hexdigest()
+        assert manifest["adaptation"]["run_id"] == "ft-run"
+        assert manifest["adaptation"]["config_sha256"] == "c" * 64
