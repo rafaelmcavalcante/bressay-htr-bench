@@ -495,10 +495,10 @@ def collect_help(REPO_DIR, mo, sys):
         _ids = []
 
     if not _ids:
-        mo.md("Rode o **1. Preparar ambiente** para ver os 15 run ids e o comando de coleta.")
+        _message = "Rode o **1. Preparar ambiente** para ver os 15 run ids e o comando de coleta."
     else:
         _joined = " ".join(_ids)
-        mo.md(f"""
+        _message = f"""
         ## Coleta local
 
         Depois de cada grupo (ou no fim), no checkout local, colete os runs e
@@ -513,7 +513,8 @@ def collect_help(REPO_DIR, mo, sys):
 
         Depois agregue com `htrbench evaluate` (os 15 `--run`) e gere
         `results/zero-shot-v2/`. O notebook não calcula métricas.
-        """)
+        """
+    mo.md(_message)
     return
 
 
