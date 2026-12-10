@@ -12,7 +12,10 @@ source:
 data:
   split: training
   level: lines
-  samples: 30000
+  # The BRESSAY training split has 19,565 line crops (19,561 after label
+  # cleanup); the 30k figure in the ticket is the dataset-wide line count.
+  # Training never reaches into validation/test to fill the gap.
+  samples: 19561
   seed: 42
   label_cleanup: bressay_artifacts
   max_text_length_rule: max_label_length

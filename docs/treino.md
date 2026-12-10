@@ -9,9 +9,11 @@ os dois divergirem, o config versionado vence — e a divergência é um bug.
 
 ## Dados
 
-- **Trilha controlada:** 30.000 recortes de linha do split `training`, com
-  `seed=42`. O harness de treino (#39) grava o manifesto com `sample_id`,
-  página, split e seed.
+- **Trilha controlada:** todos os recortes de linha do split `training`, com
+  `seed=42`. O BRESSAY tem **19.565** recortes de linha em `training` (19.561
+  após a limpeza de labels); o total do dataset inteiro é ≈30k, mas `validation`
+  e `test` nunca entram no treino. O harness de treino (#39) grava o manifesto
+  com `sample_id`, página, split e seed.
 - **Sem vazamento:** nenhum `sample_id` do treino pode aparecer em
   `validation`, `test` ou nas 1.000 linhas da avaliação principal.
 - **Validação:** o split `validation` seleciona o melhor checkpoint e alimenta
@@ -38,7 +40,7 @@ os dois divergirem, o config versionado vence — e a divergência é um bug.
 | Batch | 64 | Config oficial (`first_bs`) |
 | Entrada | 48×320, 3 canais | Config oficial |
 | Regularização | L2 `3e-5` | Config oficial |
-| `max_text_length` | máximo observado nos 30k + margem (≈200) | **Não usar 25**: o config oficial usa 25, mas as linhas do BRESSAY têm média 88 e máximo 178 caracteres, e o `BaseRecLabelEncode` descarta labels acima do limite |
+| `max_text_length` | máximo observado nos recortes de treino + margem (167 + 8 = 175) | **Não usar 25**: o config oficial usa 25, mas as linhas do BRESSAY são longas, e o `BaseRecLabelEncode` descarta labels acima do limite |
 | Augmentation | `RecConAug` + `RecAug` do config oficial | Mantém a receita oficial |
 | Avaliação | 1×/época | Ajusta `eval_batch_step` ao tamanho do dataset |
 | Seleção | melhor acurácia de validação | Checkpoint salvo pelo PaddleOCR |
@@ -135,8 +137,9 @@ uv run htrbench train --config configs/treino/paddle_rec.yaml \
 ```
 
 O `max_text_length` não é fixo no YAML: o harness usa
-`max(labels dos 30k) + max_text_length_margin` (8). Com máximo 178, o limite é
-186; se o config declarar um valor menor, o treino falha antes de começar.
+`max(labels do split de treino) + max_text_length_margin` (8). Com máximo 167,
+o limite é 175; se o config declarar um valor menor, o treino falha antes de
+começar.
 
 ### Avaliação e publicação
 
