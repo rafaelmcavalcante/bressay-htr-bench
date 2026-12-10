@@ -11,7 +11,9 @@ The isolated environment is defined by:
   fake ``nvidia-smi`` placed first on ``PATH`` (no network, no real venv). It
   makes FOUR ordered uv calls: venv, common requirements, the variant-selected
   Paddle wheel (``paddlepaddle`` for CPU, ``paddlepaddle-gpu`` for GPU, from
-  the matching paddle index), and the editable repo install;
+  the matching paddle index), and the editable repo install. The GPU variant
+  adds a fifth call that reinstalls torch's ``nvidia-nccl-cu13``, because
+  ``paddlepaddle-gpu`` shadows the shared ``libnccl.so.2`` with the cu12 copy;
 - ``htrbench.molab_env.selects_isolated_python`` — the notebook's interpreter
   selection contract (paddle-parity and paddleocr benchmarks run on the
   isolated ``.venv-paddle`` python, everything else on the main venv);
@@ -346,6 +348,55 @@ class TestSetupScript:
         assert editable_call[:2] == ["pip", "install"]
         assert "--no-deps" in editable_call
         assert editable_call[editable_call.index("-e") + 1] == str(repo)
+
+    def test_gpu_variant_reinstalls_torch_nccl_after_the_paddle_wheel(self, tmp_path: Path) -> None:
+        fake_dir, log = make_fake_uv(tmp_path)
+        venv, requirements, repo = write_basic_fixtures(tmp_path)
+        nvidia_dir = make_nvidia_smi(tmp_path, succeeds=True)
+
+        result = run_setup_script(
+            tmp_path,
+            venv=venv,
+            requirements=requirements,
+            repo=repo,
+            python_version="3.11",
+            path=controlled_path(fake_dir, nvidia_dir),
+            log=log,
+        )
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        calls = read_uv_log(log)
+        assert len(calls) == 5, (
+            f"the GPU setup must add a NCCL reassert call after the paddle wheel, got: {calls}"
+        )
+        reassert_call = calls[3]
+        assert reassert_call[:2] == ["pip", "install"]
+        assert reassert_call[reassert_call.index("--python") + 1] == f"{venv}/bin/python"
+        assert reassert_call[reassert_call.index("-r") + 1] == str(requirements)
+        assert reassert_call[reassert_call.index("--reinstall-package") + 1] == (
+            "nvidia-nccl-cu13"
+        ), "paddlepaddle-gpu shadows torch's NCCL; the torch copy must be reinstalled last"
+        assert calls[4][calls[4].index("-e") + 1] == str(repo)
+
+    def test_cpu_variant_does_not_reinstall_nccl(self, tmp_path: Path) -> None:
+        fake_dir, log = make_fake_uv(tmp_path)
+        venv, requirements, repo = write_basic_fixtures(tmp_path)
+        nvidia_dir = make_nvidia_smi(tmp_path, succeeds=False)
+
+        result = run_setup_script(
+            tmp_path,
+            venv=venv,
+            requirements=requirements,
+            repo=repo,
+            python_version="3.11",
+            path=controlled_path(fake_dir, nvidia_dir),
+            log=log,
+        )
+
+        assert result.returncode == 0, result.stdout + result.stderr
+        assert all("--reinstall-package" not in call for call in read_uv_log(log)), (
+            "the CPU paddle wheel does not pull the cu12 NCCL, so no reassert is needed"
+        )
 
     def test_setup_script_is_idempotent(self, tmp_path: Path) -> None:
         fake_dir, log = make_fake_uv(tmp_path)
