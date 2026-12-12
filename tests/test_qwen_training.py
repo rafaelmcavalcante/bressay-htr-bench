@@ -633,6 +633,25 @@ class TestRunTrainingQwenWiring:
 # ---------------------------------------------------------------------------
 
 
+class TestResumeStepCount:
+    def test_counts_the_completed_optimizer_steps_and_caps_on_max_steps(self) -> None:
+        from htrbench.qwen_training import resume_step_count
+
+        assert resume_step_count(0, 19561, 8) == 0
+        assert resume_step_count(1, 19561, 8) == 2446
+        assert resume_step_count(2, 19561, 8) == 4892
+        assert resume_step_count(1, 19561, 8, max_steps=600) == 600
+        assert resume_step_count(2, 19561, 8, max_steps=600) == 1200
+
+    def test_rejects_a_non_positive_gradient_accumulation_steps(self) -> None:
+        from htrbench.qwen_training import QwenTrainingError, resume_step_count
+
+        with pytest.raises(QwenTrainingError):
+            resume_step_count(1, 19561, 0)
+        with pytest.raises(QwenTrainingError):
+            resume_step_count(1, 19561, -8)
+
+
 class TestTrainCliVision:
     def test_train_help_exposes_the_vision_flag(self) -> None:
         result = run_module("train", "--help")
