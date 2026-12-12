@@ -1312,8 +1312,24 @@ class TestCpuGuard:
         assert not (output / "manifest.json").exists()
         assert not (output / "predictions.parquet").exists()
 
-    def test_device_auto_on_a_cpu_machine_also_requires_opt_in(self, tmp_path: Path) -> None:
+    def test_device_auto_on_a_cpu_machine_also_requires_opt_in(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        import htrbench.qwen as qwen
+        from htrbench.cost import HardwareInfo
         from htrbench.qwen import BenchmarkError
+
+        monkeypatch.setattr(
+            qwen,
+            "detect_hardware",
+            lambda device: HardwareInfo(
+                kind="cpu",
+                name="Fake CPU",
+                cpu_count=8,
+                ram_peak_bytes=1234,
+                vram_peak_bytes=None,
+            ),
+        )
 
         output = tmp_path / "out"
 
