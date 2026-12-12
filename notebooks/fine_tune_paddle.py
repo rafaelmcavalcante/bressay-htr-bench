@@ -37,6 +37,10 @@ def intro(mo):
        `~/.config/htrbench/molab-token` (modo 600).
     3. Clique em **1. Preparar ambiente**, depois em **2. Treinar**.
     4. Se a sessão de 12 h acabar, volte com **Retomar** ligado.
+
+    Se um agente estiver conduzindo o run, ele chama o CLI pelo
+    `marimo pair execute`; os botões são para uso humano. A célula **Status**
+    é somente leitura e funciona nos dois casos.
     """)
     return
 
@@ -216,7 +220,7 @@ def setup_environment(
     mo.stop(not setup.value, mo.md("Clique em **1. Preparar ambiente**."))
     token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
 
-    started = time.perf_counter()
+    _started = time.perf_counter()
     if (REPO_DIR / ".git").is_dir():
         run(["git", "-C", str(REPO_DIR), "fetch", "origin", branch.value], REPO_DIR, token)
         run(["git", "-C", str(REPO_DIR), "reset", "--hard", "FETCH_HEAD"], REPO_DIR, token)
@@ -226,7 +230,7 @@ def setup_environment(
             Path("/tmp"),
             token,
         )
-    clone_seconds = time.perf_counter() - started
+    clone_seconds = time.perf_counter() - _started
 
     deps_started = time.perf_counter()
     run(["uv", "sync", "--group", "ml", "--locked"], REPO_DIR, token)
@@ -320,10 +324,10 @@ def launch_smoke(
     start_training,
 ):
     mo.stop(not smoke.value, mo.md("Clique em **2. Smoke real** para validar o backend."))
-    python = REPO_DIR / ".venv-paddle/bin/python"
-    mo.stop(not python.is_file(), mo.md("Rode o **1. Preparar ambiente** primeiro."))
-    target = REPO_DIR / "results" / f"{run_id.value}-smoke"
-    command = [
+    _python = REPO_DIR / ".venv-paddle/bin/python"
+    mo.stop(not _python.is_file(), mo.md("Rode o **1. Preparar ambiente** primeiro."))
+    _target = REPO_DIR / "results" / f"{run_id.value}-smoke"
+    _command = [
         "-m",
         "htrbench",
         "train",
@@ -334,27 +338,27 @@ def launch_smoke(
         "--root",
         str(ROOT),
         "--output",
-        str(target),
+        str(_target),
         "--device",
         "gpu",
         "--run-id",
-        target.name,
+        _target.name,
         "--epochs",
         "1",
         "--max-steps",
         str(int(smoke_steps.value)),
     ]
-    eval_samples = REPO_DIR / "results/zero-shot/samples.jsonl"
-    if eval_samples.is_file():
-        command += ["--eval-samples", str(eval_samples)]
+    _eval_samples = REPO_DIR / "results/zero-shot/samples.jsonl"
+    if _eval_samples.is_file():
+        _command += ["--eval-samples", str(_eval_samples)]
     if force.value:
-        command.append("--force")
+        _command.append("--force")
     try:
-        pid = start_training(python, command, target)
+        _pid = start_training(_python, _command, _target)
     except RuntimeError as exc:
         mo.stop(True, mo.md(str(exc)))
     mo.md(
-        f"Smoke iniciado (pid {pid}) em `{target.name}`. Ele usa o modelo real, "
+        f"Smoke iniciado (pid {_pid}) em `{_target.name}`. Ele usa o modelo real, "
         "1 época e poucos passos; acompanhe em **Status** (troque o run id)."
     )
     return
@@ -381,11 +385,11 @@ def launch_training(
     start_training,
 ):
     mo.stop(not launch.value, mo.md("Clique em **3. Treinar** depois do setup."))
-    python = REPO_DIR / ".venv-paddle/bin/python"
-    mo.stop(not python.is_file(), mo.md("Rode o **1. Preparar ambiente** primeiro."))
+    _python = REPO_DIR / ".venv-paddle/bin/python"
+    mo.stop(not _python.is_file(), mo.md("Rode o **1. Preparar ambiente** primeiro."))
 
-    target = REPO_DIR / "results" / run_id.value
-    command = [
+    _target = REPO_DIR / "results" / run_id.value
+    _command = [
         "-m",
         "htrbench",
         "train",
@@ -396,24 +400,24 @@ def launch_training(
         "--root",
         str(ROOT),
         "--output",
-        str(target),
+        str(_target),
         "--device",
         "gpu",
         "--run-id",
         run_id.value,
     ]
-    eval_samples = REPO_DIR / "results/zero-shot/samples.jsonl"
-    if eval_samples.is_file():
-        command += ["--eval-samples", str(eval_samples)]
+    _eval_samples = REPO_DIR / "results/zero-shot/samples.jsonl"
+    if _eval_samples.is_file():
+        _command += ["--eval-samples", str(_eval_samples)]
     if resume.value:
-        command.append("--resume")
+        _command.append("--resume")
     if force.value:
-        command.append("--force")
+        _command.append("--force")
     try:
-        pid = start_training(python, command, target)
+        _pid = start_training(_python, _command, _target)
     except RuntimeError as exc:
         mo.stop(True, mo.md(str(exc)))
-    mo.md(f"Treino iniciado (pid {pid}). Acompanhe **Status** e os gráficos abaixo.")
+    mo.md(f"Treino iniciado (pid {_pid}). Acompanhe **Status** e os gráficos abaixo.")
     return
 
 
@@ -427,22 +431,22 @@ def refresh_button(mo):
 @app.cell
 def status(REPO_DIR, json, mo, process_alive, refresh, run_id, subprocess, time):
     refresh  # noqa: B018
-    target = REPO_DIR / "results" / run_id.value
-    exit_path = target / "run.exit"
-    manifest_path = target / "manifest.json"
-    history_path = target / "history.jsonl"
-    log_path = target / "run.log"
+    _target = REPO_DIR / "results" / run_id.value
+    _exit_path = _target / "run.exit"
+    manifest_path = _target / "manifest.json"
+    history_path = _target / "history.jsonl"
+    log_path = _target / "run.log"
 
     exit_code = None
-    if exit_path.is_file():
+    if _exit_path.is_file():
         try:
-            exit_code = int(exit_path.read_text(encoding="utf-8").strip())
+            exit_code = int(_exit_path.read_text(encoding="utf-8").strip())
         except ValueError:
             pass
-    pid = None
-    if (target / "run.pid").is_file():
+    _pid = None
+    if (_target / "run.pid").is_file():
         try:
-            pid = int((target / "run.pid").read_text(encoding="utf-8").strip())
+            _pid = int((_target / "run.pid").read_text(encoding="utf-8").strip())
         except ValueError:
             pass
 
@@ -451,9 +455,9 @@ def status(REPO_DIR, json, mo, process_alive, refresh, run_id, subprocess, time)
         state = "finished"
     elif exit_code is not None:
         state = "failed"
-    elif pid is not None and process_alive(pid):
+    elif _pid is not None and process_alive(_pid):
         state = "running"
-    elif target.exists():
+    elif _target.exists():
         state = "partial"
 
     history = []
@@ -464,10 +468,10 @@ def status(REPO_DIR, json, mo, process_alive, refresh, run_id, subprocess, time)
             except json.JSONDecodeError:
                 pass
     elapsed = "?"
-    started = target / "run.start"
-    if started.is_file():
+    _started = _target / "run.start"
+    if _started.is_file():
         try:
-            elapsed = f"{time.time() - float(started.read_text().strip()):.0f}s"
+            elapsed = f"{time.time() - float(_started.read_text().strip()):.0f}s"
         except ValueError:
             pass
 
@@ -578,6 +582,7 @@ def collect_help(REPO_DIR, mo, run_id):
 
     ```bash
     uv run htrbench collect --url "$MOLAB_URL" \\
+      --notebook "$(cat ~/.config/htrbench/molab-notebook)" \\
       --token-file ~/.config/htrbench/molab-token --run-id {run_id.value}
     ```
 

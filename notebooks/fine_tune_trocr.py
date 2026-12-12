@@ -219,25 +219,25 @@ def launch_training(
     time,
 ):
     mo.stop(not launch.value, mo.md("Clique em **2. Treinar** depois do setup."))
-    python = REPO_DIR / ".venv/bin/python"
-    mo.stop(not python.is_file(), mo.md("Rode o **1. Preparar ambiente** primeiro."))
+    _python = REPO_DIR / ".venv/bin/python"
+    mo.stop(not _python.is_file(), mo.md("Rode o **1. Preparar ambiente** primeiro."))
 
-    target = REPO_DIR / "results" / run_id.value
-    target.mkdir(parents=True, exist_ok=True)
-    pid_path = target / "run.pid"
-    exit_path = target / "run.exit"
+    _target = REPO_DIR / "results" / run_id.value
+    _target.mkdir(parents=True, exist_ok=True)
+    pid_path = _target / "run.pid"
+    _exit_path = _target / "run.exit"
     if pid_path.is_file():
         try:
             old_pid = int(pid_path.read_text(encoding="utf-8").strip())
         except ValueError:
             old_pid = None
         mo.stop(
-            old_pid is not None and process_alive(old_pid) and not exit_path.is_file(),
+            old_pid is not None and process_alive(old_pid) and not _exit_path.is_file(),
             mo.md("Já existe um treino em andamento; espere terminar ou reinicie o kernel."),
         )
 
-    command = [
-        str(python),
+    _command = [
+        str(_python),
         "-m",
         "htrbench",
         "train",
@@ -248,22 +248,22 @@ def launch_training(
         "--root",
         str(ROOT),
         "--output",
-        str(target),
+        str(_target),
         "--device",
         "gpu",
         "--run-id",
         run_id.value,
     ]
     if resume.value:
-        command.append("--resume")
+        _command.append("--resume")
     if force.value:
-        command.append("--force")
+        _command.append("--force")
 
-    exit_path.unlink(missing_ok=True)
-    log_file = open(target / "run.log", "ab")
+    _exit_path.unlink(missing_ok=True)
+    log_file = open(_target / "run.log", "ab")
     try:
         process = subprocess.Popen(
-            command,
+            _command,
             cwd=REPO_DIR,
             stdout=log_file,
             stderr=subprocess.STDOUT,
@@ -272,13 +272,13 @@ def launch_training(
     finally:
         log_file.close()
     pid_path.write_text(f"{process.pid}\n", encoding="utf-8")
-    (target / "run.start").write_text(f"{time.time()}\n", encoding="utf-8")
+    (_target / "run.start").write_text(f"{time.time()}\n", encoding="utf-8")
 
     def watch(proc, marker):
         marker.write_text(f"{proc.wait()}\n", encoding="utf-8")
 
-    threading.Thread(target=watch, args=(process, exit_path), daemon=True).start()
-    print(" ".join(command))
+    threading.Thread(target=watch, args=(process, _exit_path), daemon=True).start()
+    print(" ".join(_command))
     mo.md(f"Treino iniciado (pid {process.pid}). Acompanhe **Status**.")
     return
 
@@ -293,22 +293,22 @@ def refresh_button(mo):
 @app.cell
 def status(REPO_DIR, json, mo, os, process_alive, refresh, run_id, time):
     refresh  # noqa: B018
-    target = REPO_DIR / "results" / run_id.value
-    exit_path = target / "run.exit"
-    manifest_path = target / "manifest.json"
-    history_path = target / "history.jsonl"
-    log_path = target / "run.log"
+    _target = REPO_DIR / "results" / run_id.value
+    _exit_path = _target / "run.exit"
+    manifest_path = _target / "manifest.json"
+    history_path = _target / "history.jsonl"
+    log_path = _target / "run.log"
 
     exit_code = None
-    if exit_path.is_file():
+    if _exit_path.is_file():
         try:
-            exit_code = int(exit_path.read_text(encoding="utf-8").strip())
+            exit_code = int(_exit_path.read_text(encoding="utf-8").strip())
         except ValueError:
             pass
-    pid = None
-    if (target / "run.pid").is_file():
+    _pid = None
+    if (_target / "run.pid").is_file():
         try:
-            pid = int((target / "run.pid").read_text(encoding="utf-8").strip())
+            _pid = int((_target / "run.pid").read_text(encoding="utf-8").strip())
         except ValueError:
             pass
 
@@ -317,9 +317,9 @@ def status(REPO_DIR, json, mo, os, process_alive, refresh, run_id, time):
         state = "finished"
     elif exit_code is not None:
         state = "failed"
-    elif pid is not None and process_alive(pid):
+    elif _pid is not None and process_alive(_pid):
         state = "running"
-    elif target.exists():
+    elif _target.exists():
         state = "partial"
 
     history = []
@@ -362,6 +362,7 @@ def collect_help(REPO_DIR, mo, run_id):
 
     ```bash
     uv run htrbench collect --url "$MOLAB_URL" \\
+      --notebook "$(cat ~/.config/htrbench/molab-notebook)" \\
       --token-file ~/.config/htrbench/molab-token --run-id {run_id.value}
     ```
 
