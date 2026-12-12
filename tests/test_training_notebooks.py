@@ -13,7 +13,7 @@ NOTEBOOKS = {
 CONFIGS = {
     "paddle": "configs/treino/paddle_rec.yaml",
     "trocr": "configs/treino/trocr.yaml",
-    "qwen": "configs/treino/qwen.yaml",
+    "qwen": "configs/treino/qwen_4b_lora.yaml",
 }
 
 
@@ -64,6 +64,17 @@ class TestPaddleFineTuneNotebook:
         assert "export" in text
         assert "--max-steps" in text
         assert "--eval-samples" in text
+
+
+class TestQwenFineTuneNotebook:
+    def test_notebook_is_parameterized_by_model_track_and_vision(self) -> None:
+        text = NOTEBOOKS["qwen"].read_text(encoding="utf-8")
+
+        assert "model" in text and "track" in text and "vision" in text
+        assert "qwen-4b" in text
+        assert "controlada" in text
+        assert "freeze_vit" in text and "lora_llm" in text
+        assert "--vision" in text
 
 
 def test_adr_0015_records_the_per_tool_training_notebooks() -> None:

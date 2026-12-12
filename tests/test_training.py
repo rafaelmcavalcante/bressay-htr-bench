@@ -489,7 +489,7 @@ def paddle_after_variant(image: np.ndarray, variant: str) -> np.ndarray:
 
 
 class TestTrainingConfig:
-    @pytest.mark.parametrize("name", ("paddle_rec.yaml", "trocr.yaml", "qwen.yaml"))
+    @pytest.mark.parametrize("name", ("paddle_rec.yaml", "trocr.yaml", "qwen_4b_lora.yaml"))
     def test_loads_the_versioned_training_configs(self, name: str) -> None:
         import hashlib
 
