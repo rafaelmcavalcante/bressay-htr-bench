@@ -1,4 +1,4 @@
-.PHONY: install test test-file test-all test-gpu lint format format-check typecheck check data bench paddle-env paddle-parity
+.PHONY: install test test-file test-all test-gpu lint format format-check typecheck notebook-check check data bench paddle-env paddle-parity
 
 install:
 	uv sync --locked
@@ -28,7 +28,10 @@ format-check:
 typecheck:
 	uv run mypy src
 
-check: lint format-check typecheck test
+notebook-check:
+	uvx marimo@0.26.1 check notebooks/*.py
+
+check: lint format-check typecheck notebook-check test
 
 data:
 	uv run htrbench data fetch

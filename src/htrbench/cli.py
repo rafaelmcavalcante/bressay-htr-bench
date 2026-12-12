@@ -248,6 +248,18 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Samples walked per epoch in --smoke mode (default: 8).",
     )
     train_parser.add_argument(
+        "--epochs",
+        type=int,
+        default=None,
+        help="Override the config epoch count (smoke/controlled runs only).",
+    )
+    train_parser.add_argument(
+        "--max-steps",
+        type=int,
+        default=None,
+        help="Cap the batches walked per epoch (smoke/controlled runs only).",
+    )
+    train_parser.add_argument(
         "--resume", action="store_true", help="Continue from the last history epoch."
     )
     train_parser.add_argument(
@@ -782,6 +794,8 @@ def _train(args: argparse.Namespace) -> int:
             run_id=args.run_id,
             weights_url=args.weights_url,
             smoke_steps=args.smoke_steps,
+            epochs_override=args.epochs,
+            max_steps=args.max_steps,
         )
     except TrainingError as exc:
         print(f"htrbench train: {exc}", file=sys.stderr)

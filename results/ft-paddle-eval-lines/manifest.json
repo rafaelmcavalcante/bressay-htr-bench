@@ -1,0 +1,58 @@
+{
+  "bootstrap": "cluster_page",
+  "command": "metrics",
+  "compare": null,
+  "counts": {
+    "discarded_empty_reference": 1,
+    "evaluated": 999,
+    "total": 1000
+  },
+  "metrics": {
+    "cer": {
+      "ci95": [
+        0.7882828025073313,
+        0.812503790505672
+      ],
+      "estimate": 0.8009525850723569
+    },
+    "em": {
+      "ci95": [
+        0.0009970089730807576,
+        0.008016032064128256
+      ],
+      "estimate": 0.004004004004004004
+    },
+    "em80": {
+      "ci95": [
+        0.01796362409776658,
+        0.03980297912233448
+      ],
+      "estimate": 0.028028028028028028
+    },
+    "levenshtein": {
+      "ci95": [
+        69.00569260280842,
+        74.04919972844385
+      ],
+      "estimate": 71.58858858858859
+    },
+    "similarity": {
+      "ci95": [
+        0.28344632607809167,
+        0.3115167036799269
+      ],
+      "estimate": 0.29706385486853465
+    },
+    "wer": {
+      "ci95": [
+        0.9718858197245822,
+        0.9845131956913477
+      ],
+      "estimate": 0.9784588858621175
+    }
+  },
+  "paired": null,
+  "predictions": "/tmp/bressay-htr-bench/results/ft-paddle-eval-lines/predictions.parquet",
+  "resamples": 2000,
+  "seed": 42
+}

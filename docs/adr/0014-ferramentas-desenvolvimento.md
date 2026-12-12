@@ -63,7 +63,7 @@ comandos determinísticos em `docs/agents/workflow.json`.
 - CPU e GPU compartilham o mesmo `requirements.txt`; o wheel do Paddle é
   escolhido pelo script, que faz quatro chamadas `uv` ordenadas: `venv`,
   requirements comuns, `paddlepaddle==3.2.1` (índice `cpu/`) ou
-  `paddlepaddle-gpu==3.2.1` (índice `cu126/`), e instalação editável do repo.
+  `paddlepaddle-gpu==3.2.1` (índice `cu129/`), e instalação editável do repo.
   `HTRBENCH_PADDLE_VARIANT` (`auto`|`cpu`|`gpu`, default `auto`) decide: `auto`
   usa GPU quando `nvidia-smi -L` funciona e cai para CPU em qualquer falha,
   inclusive quando o binário não existe. `HTRBENCH_PADDLE_PADDLE_INDEX` e

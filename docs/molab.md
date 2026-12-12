@@ -157,7 +157,8 @@ do Hugging Face.
 CPU e GPU compartilham os requirements comuns; o script escolhe o wheel do
 Paddle em uma chamada `uv pip install --index-url ...` separada. `CPU` usa
 `paddlepaddle==3.2.1` do índice `stable/cpu/`; GPU usa
-`paddlepaddle-gpu==3.2.1` do índice `stable/cu126/`. A variável
+`paddlepaddle-gpu==3.2.1` do índice `stable/cu129/` (o `cu126` não tem kernels
+para a RTX Pro 6000 Blackwell, `sm_120`). A variável
 `HTRBENCH_PADDLE_VARIANT` (`auto`|`cpu`|`gpu`, default `auto`) decide, e `auto`
 só escolhe GPU quando `nvidia-smi -L` funciona; sem o binário ou com falha,
 cai para CPU. `HTRBENCH_PADDLE_PADDLE_INDEX` e

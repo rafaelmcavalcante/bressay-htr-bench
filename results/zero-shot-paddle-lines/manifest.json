@@ -1,0 +1,58 @@
+{
+  "bootstrap": "cluster_page",
+  "command": "metrics",
+  "compare": null,
+  "counts": {
+    "discarded_empty_reference": 1,
+    "evaluated": 999,
+    "total": 1000
+  },
+  "metrics": {
+    "cer": {
+      "ci95": [
+        0.9764267883169416,
+        0.9895521222725759
+      ],
+      "estimate": 0.9835313349086737
+    },
+    "em": {
+      "ci95": [
+        0.0,
+        0.0
+      ],
+      "estimate": 0.0
+    },
+    "em80": {
+      "ci95": [
+        0.003006012024048096,
+        0.015984015984015984
+      ],
+      "estimate": 0.009009009009009009
+    },
+    "levenshtein": {
+      "ci95": [
+        83.80259996039983,
+        88.52958376623377
+      ],
+      "estimate": 86.15815815815816
+    },
+    "similarity": {
+      "ci95": [
+        0.01201056883360537,
+        0.026172507002634886
+      ],
+      "estimate": 0.018570446740650396
+    },
+    "wer": {
+      "ci95": [
+        0.9928178677640627,
+        0.9989080262080262
+      ],
+      "estimate": 0.9960718294051627
+    }
+  },
+  "paired": null,
+  "predictions": "/tmp/bressay-htr-bench/results/zero-shot-paddle-lines/predictions.parquet",
+  "resamples": 2000,
+  "seed": 42
+}

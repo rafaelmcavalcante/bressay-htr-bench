@@ -1,0 +1,35 @@
+2026-12-10T22:12:29 epoch 1/30 start
+2026-12-10T22:12:57 epoch 1/30 train_loss=9.289272 val_loss=6.996229 val_cer=0.914640
+2026-12-10T22:12:57 epoch 2/30 start
+2026-12-10T22:13:16 epoch 2/30 train_loss=5.444985 val_loss=5.373726 val_cer=0.909548
+2026-12-10T22:13:16 epoch 3/30 start
+2026-12-10T22:13:36 epoch 3/30 train_loss=5.054084 val_loss=5.201065 val_cer=0.896522
+2026-12-10T22:13:36 epoch 4/30 start
+2026-12-10T22:13:54 epoch 4/30 train_loss=4.808762 val_loss=5.264441 val_cer=0.872854
+2026-12-10T22:13:54 epoch 5/30 start
+2026-12-10T22:14:13 epoch 5/30 train_loss=4.657985 val_loss=5.257699 val_cer=0.899597
+2026-12-10T22:14:13 epoch 6/30 start
+2026-12-10T22:14:31 epoch 6/30 train_loss=4.462503 val_loss=5.515494 val_cer=0.842019
+2026-12-10T22:14:31 epoch 7/30 start
+2026-12-10T22:14:53 epoch 7/30 train_loss=4.494564 val_loss=5.598512 val_cer=0.819828
+2026-12-10T22:14:53 epoch 8/30 start
+2026-12-10T22:15:11 epoch 8/30 train_loss=4.337035 val_loss=5.402383 val_cer=0.828329
+2026-12-10T22:15:11 epoch 9/30 start
+2026-12-10T22:15:32 epoch 9/30 train_loss=4.407804 val_loss=5.460579 val_cer=0.805051
+2026-12-10T22:15:32 epoch 10/30 start
+2026-12-10T22:15:51 epoch 10/30 train_loss=4.265401 val_loss=5.624920 val_cer=0.807108
+2026-12-10T22:15:51 epoch 11/30 start
+2026-12-10T22:16:10 epoch 11/30 train_loss=4.193261 val_loss=5.791932 val_cer=0.795633
+2026-12-10T22:16:10 epoch 12/30 start
+2026-12-10T22:16:31 epoch 12/30 train_loss=4.224134 val_loss=5.281610 val_cer=0.823986
+2026-12-10T22:16:31 epoch 13/30 start
+2026-12-10T22:16:50 epoch 13/30 train_loss=4.120569 val_loss=5.381352 val_cer=0.817712
+2026-12-10T22:16:50 epoch 14/30 start
+2026-12-10T22:17:09 epoch 14/30 train_loss=4.224690 val_loss=5.525717 val_cer=0.824191
+2026-12-10T22:17:09 epoch 15/30 start
+2026-12-10T22:17:31 epoch 15/30 train_loss=4.144328 val_loss=5.388842 val_cer=0.834440
+2026-12-10T22:17:31 epoch 16/30 start
+2026-12-10T22:17:50 epoch 16/30 train_loss=4.094743 val_loss=5.235000 val_cer=0.799998
+2026-12-10T22:17:50 early stopping after epoch 16 with no validation improvement
+2026-12-10T22:17:53 export export
+2026-12-10T22:17:53 done

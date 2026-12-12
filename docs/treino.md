@@ -9,9 +9,11 @@ os dois divergirem, o config versionado vence — e a divergência é um bug.
 
 ## Dados
 
-- **Trilha controlada:** 30.000 recortes de linha do split `training`, com
-  `seed=42`. O harness de treino (#39) grava o manifesto com `sample_id`,
-  página, split e seed.
+- **Trilha controlada:** todos os recortes de linha do split `training`, com
+  `seed=42`. O BRESSAY tem **19.565** recortes de linha em `training` (19.561
+  após a limpeza de labels); o total do dataset inteiro é ≈30k, mas `validation`
+  e `test` nunca entram no treino. O harness de treino (#39) grava o manifesto
+  com `sample_id`, página, split e seed.
 - **Sem vazamento:** nenhum `sample_id` do treino pode aparecer em
   `validation`, `test` ou nas 1.000 linhas da avaliação principal.
 - **Validação:** o split `validation` seleciona o melhor checkpoint e alimenta
@@ -38,11 +40,11 @@ os dois divergirem, o config versionado vence — e a divergência é um bug.
 | Batch | 64 | Config oficial (`first_bs`) |
 | Entrada | 48×320, 3 canais | Config oficial |
 | Regularização | L2 `3e-5` | Config oficial |
-| `max_text_length` | máximo observado nos 30k + margem (≈200) | **Não usar 25**: o config oficial usa 25, mas as linhas do BRESSAY têm média 88 e máximo 178 caracteres, e o `BaseRecLabelEncode` descarta labels acima do limite |
+| `max_text_length` | máximo observado nos recortes de treino + margem (167 + 8 = 175) | **Não usar 25**: o config oficial usa 25, mas as linhas do BRESSAY são longas, e o `BaseRecLabelEncode` descarta labels acima do limite |
 | Augmentation | `RecConAug` + `RecAug` do config oficial | Mantém a receita oficial |
 | Avaliação | 1×/época | Ajusta `eval_batch_step` ao tamanho do dataset |
-| Seleção | melhor acurácia de validação | Checkpoint salvo pelo PaddleOCR |
-| Early stopping | paciência 5 avaliações | Evita overfit em 30 épocas |
+| Seleção | melhor acurácia de validação; empate desempatado pelo menor CER | Acurácia exata é ~0 no começo em linhas longas; o CER evita escolher um checkpoint pior |
+| Early stopping | paciência 5 avaliações sem melhora de acurácia/CER | Evita overfit em 30 épocas sem parar enquanto o CER ainda cai |
 | Export | `tools/export_model.py` → `model_dir` | Formato de inferência consumido pelo harness |
 
 O `max_text_length` também precisa ser consistente em `Global`,
@@ -91,6 +93,119 @@ Todo run de treino grava:
 O `evaluate.py` aceita o run adaptado pelo par `checkpoint` + `weights`; um run
 com `weights` que não corresponde ao checkpoint é rejeitado. O contrato é
 implementado no harness de treino (#39).
+
+## Execução do fine-tuning do PaddleOCR (#13)
+
+O backend real fica em `src/htrbench/paddle_training.py` e é selecionado por
+`htrbench train` quando o config tem `model: paddleocr` e `--smoke` está
+desligado. Ele usa o loop oficial do PaddleOCR (`tools/train.py` não é chamado
+como subprocesso: o modelo, o loss multi-head, o otimizador e o export vêm dos
+módulos do repositório clonado em `~/.cache/htrbench/PaddleOCR`, no commit
+registrado em `configs/treino/paddle_rec.yaml`).
+
+O que o backend faz, em ordem:
+
+1. Escreve `train.txt`/`val.txt` no formato do PaddleOCR a partir do manifesto
+   do #39, com caminho absoluto e `\t`; copia o dicionário `ppocrv6_dict.txt`;
+2. Recusa label acima de `max_text_length` e caractere fora do dicionário, em
+   vez de deixar o `BaseRecLabelEncode` descartar a amostra;
+3. Carrega `PP-OCRv6_medium_rec_pretrained.pdparams` e treina com a receita da
+   tabela acima (Adam, cosine, `lr=1e-4`, warmup 1, 30 épocas, batch 64, L2
+   `3e-5`, 48×320);
+4. Avalia a validação a cada época e grava `history.jsonl` com `val_cer`
+   calculado por `htrbench.metrics.score` — o mesmo código da avaliação;
+5. Guarda `checkpoint/latest` (retomada) e `checkpoint/best` (melhor acurácia,
+   com CER como desempate) e para após 5 avaliações sem melhora;
+6. Exporta o melhor checkpoint para `export/` no formato de inferência
+   (`inference.json`, `inference.pdiparams`, `inference.yml`), que é o
+   `model_dir` consumido por `htrbench benchmark --model paddleocr
+   --model-dir`.
+
+### Comandos
+
+```bash
+# setup do ambiente isolado (inclui o loop de treino e o repo do PaddleOCR)
+make paddle-env   # cria/atualiza o .venv-paddle e o repo do PaddleOCR
+# smoke real: 1 época, 20 passos, falha se dados/modelo/export quebrarem
+uv run htrbench train --config configs/treino/paddle_rec.yaml \
+  --index data/bressay-index.jsonl --root data/bressay \
+  --output results/ft-paddle-smoke --device gpu --epochs 1 --max-steps 20
+# run completo
+uv run htrbench train --config configs/treino/paddle_rec.yaml \
+  --index data/bressay-index.jsonl --root data/bressay \
+  --output results/ft-paddle-rec --device gpu --run-id ft-paddle-rec
+```
+
+O `max_text_length` não é fixo no YAML: o harness usa
+`max(labels do split de treino) + max_text_length_margin` (8). Com máximo 167,
+o limite é 175; se o config declarar um valor menor, o treino falha antes de
+começar.
+
+### Avaliação e publicação
+
+Depois do treino, avalie as mesmas 1.000 linhas do zero-shot com a mesma
+preparação e decoding:
+
+```bash
+uv run htrbench benchmark --model paddleocr --level lines \
+  --sample-file results/zero-shot/samples.jsonl \
+  --model-dir results/ft-paddle-rec/export --device gpu \
+  --output results/ft-paddle-rec-eval
+```
+
+O `manifest.json` do treino já registra `checkpoint`, `weights` (caminho +
+sha256 + URL), `adaptation`, GPU-horas, hiperparâmetros, seed, perdas finais,
+hash do config e hash do manifesto de dados. O export do run de referência
+está publicado em
+<https://huggingface.co/ramorca/pp-ocrv6-medium-rec-bressay> (modelo + tarball
+`export.tar.gz`, sha256 `36dc041a…`). O `evaluate.py` aceita o run adaptado
+pelo par `checkpoint` + `weights`; o agregado do #13 tem
+`experiment=mixed` e `paddleocr.adapted=true`.
+
+Resultado do run de referência (1.000 linhas, engine `paddle`):
+
+| run | CER | EM | EM@80 | WER |
+|---|---|---|---|---|
+| fine-tuned | **0,801** (IC95 0,788–0,813) | 0,4% | 2,8% | 0,978 |
+| zero-shot | 0,984 (IC95 0,976–0,990) | 0% | 0,9% | 0,996 |
+
+O run treinou 16 épocas (early stopping; melhor época 11, CER de validação
+0,796) porque o split `training` tem 19.561 recortes de linha limpos, não 30k.
+Os artefatos coletados ficam em `results/ft-paddle-rec/`, e a comparação em
+`results/ft-paddle-compare/`. A curva de perda e a tabela por época estão em
+[`results/ft-paddle-rec/summary.md`](../results/ft-paddle-rec/summary.md):
+
+![Perda, CER e learning rate por época](../results/ft-paddle-rec/history.png)
+
+### Como acompanhar
+
+O notebook `notebooks/fine_tune_paddle.py` tem três botões: **Preparar
+ambiente**, **Smoke real** e **Treinar**. A célula **Status** é somente leitura,
+roda nos dois modos e lê o `history.jsonl` para mostrar:
+
+- estado, exit code, tempo decorrido, GPU-horas e caminho dos pesos;
+- gráficos de perda de treino/validação, CER de validação, learning rate e
+  GPU-horas acumulada;
+- tabela completa por época;
+- utilização/memória/temperatura da GPU no momento e o final do `run.log`.
+
+Nenhum número é calculado no notebook: ele só plota o que o CLI gravou. O
+run completo também é retomável (`--resume`) a partir de
+`checkpoint/latest`.
+
+Os botões são para uso humano: `marimo pair execute` não aciona
+`mo.ui.run_button`. Quando o run é conduzido pelo agente, ele chama o CLI
+`htrbench train` pelo kernel pareado e usa a célula **Status** para acompanhar.
+A coleta precisa do seletor do notebook:
+
+```bash
+uv run htrbench collect --url "$MOLAB_URL" \
+  --notebook "$(cat ~/.config/htrbench/molab-notebook)" \
+  --token-file ~/.config/htrbench/molab-token --run-id ft-paddle-rec
+```
+
+O notebook é validado no marimo com `make notebook-check`; o alvo faz parte de
+`make check`.
 
 ## Referências
 

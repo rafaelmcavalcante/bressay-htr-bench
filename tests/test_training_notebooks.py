@@ -46,6 +46,26 @@ class TestTrainingNotebooks:
         assert "backward()" not in text
 
 
+class TestPaddleFineTuneNotebook:
+    def test_plots_the_run_history_without_scoring_it(self) -> None:
+        text = NOTEBOOKS["paddle"].read_text(encoding="utf-8")
+
+        assert "history.jsonl" in text
+        assert "import altair as alt" in text
+        assert "val_cer" in text
+        assert "gpu_hours_cumulative" in text
+        assert "nvidia-smi" in text
+
+    def test_documents_the_artifacts_and_the_smoke_run(self) -> None:
+        text = NOTEBOOKS["paddle"].read_text(encoding="utf-8")
+
+        assert "manifest.json" in text
+        assert "checkpoint" in text
+        assert "export" in text
+        assert "--max-steps" in text
+        assert "--eval-samples" in text
+
+
 def test_adr_0015_records_the_per_tool_training_notebooks() -> None:
     text = (REPO_ROOT / "docs" / "adr" / "0015-molab-pair.md").read_text(encoding="utf-8")
 

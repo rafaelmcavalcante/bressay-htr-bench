@@ -1,0 +1,154 @@
+{
+  "adaptation": {
+    "base_checkpoint": "PP-OCRv6_medium_rec",
+    "config_sha256": "20e1a7e97a6d9c6ed98005da15d367b9e3b8b119a60252e3e04986d7acbb4dc7",
+    "data_manifest_sha256": "1269e25ae3c08f0bc724f0de340c75d07e6afb03a648115d536ceb3447177cc7",
+    "method": "full",
+    "run_id": "ft-paddle-rec",
+    "seed": 42
+  },
+  "artifacts": {
+    "data_manifest": "data/manifest.json",
+    "history": "history.jsonl",
+    "manifest": "manifest.json",
+    "run_exit": "run.exit",
+    "run_log": "run.log",
+    "weights": "export"
+  },
+  "backend": {
+    "best": {
+      "epoch": 11,
+      "val_accuracy": 0.0078125,
+      "val_cer": 0.7956326509277276
+    },
+    "early_stopping_patience": 5,
+    "input_shape": [
+      3,
+      48,
+      320
+    ],
+    "kind": "paddleocr",
+    "max_label_length": 167,
+    "max_text_length": 175,
+    "pretrained_weights": "https://paddle-model-ecology.bj.bcebos.com/paddlex/official_pretrained_model/PP-OCRv6_medium_rec_pretrained.pdparams",
+    "repo": "/home/marimo/.cache/htrbench/PaddleOCR",
+    "repo_commit": "5cf92330404ea5860077b488557bdce2268e980e"
+  },
+  "checkpoint": "PP-OCRv6_medium_rec",
+  "command": "train",
+  "commit": "fac12039c4153e72e13fba972d498f86abb7f581",
+  "config": {
+    "path": "configs/treino/paddle_rec.yaml",
+    "sha256": "20e1a7e97a6d9c6ed98005da15d367b9e3b8b119a60252e3e04986d7acbb4dc7"
+  },
+  "config_sha256": "20e1a7e97a6d9c6ed98005da15d367b9e3b8b119a60252e3e04986d7acbb4dc7",
+  "data": {
+    "count": 19561,
+    "label_cleanup": {
+      "changed": 2758,
+      "examples": [
+        {
+          "after": "mover isonomia no acesso aos cinemas, bem como, incentivar tal setor no Bra-",
+          "before": "mover isonomia no acesso aos cinemas, bem como, incentivar tal setor no --país-- Bra-",
+          "sample_id": "6911-018-04-03"
+        },
+        {
+          "after": "Outrossim, a veiculação, no senso comum, de paradigmas errôneos acerca da saúde mental maxi-",
+          "before": "Outrossim, a veiculação, no senso comum, de paradigmas errôneos acerca da saúde mental --xxx-- maxi-",
+          "sample_id": "4673-236-03-01"
+        },
+        {
+          "after": "lise sistematizada de dados - abre-se espaço para que empresas como planos de saúde",
+          "before": "lise sistematizada de dados - abre-se espaço para que ##empresas## --xxx-- como planos de saúde",
+          "sample_id": "0761-022-04-05"
+        },
+        {
+          "after": "Até a década de 1990, os transtornos mentais eram tratados simples-",
+          "before": "Até a década de 1990, os transtornos mentais --xxx-- eram tratados simples-",
+          "sample_id": "8451-045-01-01"
+        },
+        {
+          "after": "atitude de não acolhimento dos portadores de disfunções mentais favorece a estigmatiza",
+          "before": "atitude de não acolhimento dos portadores de disfunções mentais favorece a estigmatiza --ção--",
+          "sample_id": "1213-020-02-08"
+        }
+      ],
+      "excluded": 0,
+      "removed_empty": 4,
+      "rule": "bressay_artifacts"
+    },
+    "manifest": "data/manifest.json",
+    "max_label_length": 167,
+    "root": "data/bressay",
+    "samples": "data/samples.jsonl",
+    "sha256": "1269e25ae3c08f0bc724f0de340c75d07e6afb03a648115d536ceb3447177cc7",
+    "validation": {
+      "count": 256,
+      "path": "data/validation.jsonl",
+      "sha256": "c8d824d1b93bcfc2420e9280f9653a723434f22903c33b5fa8f308c40ebe2c3c"
+    }
+  },
+  "data_manifest_sha256": "1269e25ae3c08f0bc724f0de340c75d07e6afb03a648115d536ceb3447177cc7",
+  "device": "gpu",
+  "duration_seconds": 290.48251564000066,
+  "early_stopped": true,
+  "experiment": "adapted",
+  "final": {
+    "train_loss": 4.094742862271591,
+    "val_accuracy": 0.00390625,
+    "val_cer": 0.7999979941598837,
+    "val_loss": 5.234999895095825
+  },
+  "gpu_hours": 0.09009276579722218,
+  "hardware": {
+    "cpu_count": 20,
+    "kind": "gpu",
+    "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+    "ram_peak_bytes": 6276149248,
+    "vram_peak_bytes": 102641958912
+  },
+  "history": {
+    "epochs": 16,
+    "path": "history.jsonl",
+    "sha256": "5f074f4cae8923c058865579ca074ae7cd38470d3bde00226c7237ae130e4fde"
+  },
+  "hyperparameters": {
+    "batch_size": 64,
+    "betas": [
+      0.9,
+      0.999
+    ],
+    "checkpoint_selection": "best_validation_accuracy",
+    "early_stopping_patience": 5,
+    "epochs": 30,
+    "eval_every_epochs": 1,
+    "input_shape": [
+      3,
+      48,
+      320
+    ],
+    "l2_decay": 3e-05,
+    "learning_rate": 0.0001,
+    "optimizer": "Adam",
+    "scheduler": "Cosine",
+    "warmup_epochs": 1
+  },
+  "model": "paddleocr",
+  "resumed_from_epoch": null,
+  "run_id": "ft-paddle-rec",
+  "seed": 42,
+  "training": {
+    "completed_epochs": 16,
+    "epochs": 30,
+    "train_loss": 4.094742862271591,
+    "val_accuracy": 0.00390625,
+    "val_cer": 0.7999979941598837,
+    "val_loss": 5.234999895095825
+  },
+  "weights": {
+    "base_checkpoint": "PP-OCRv6_medium_rec",
+    "path": "export",
+    "sha256": "9b6e125f6f1fe7c9967b0ed4da67ba19dee9c7d83966c1e23805144aba11bf81",
+    "url": "https://huggingface.co/ramorca/pp-ocrv6-medium-rec-bressay"
+  }
+}

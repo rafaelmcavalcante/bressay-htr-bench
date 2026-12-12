@@ -139,6 +139,10 @@ class Trainer(Protocol):
 
     def gpu_hours(self) -> float: ...
 
+    def should_stop(self) -> bool: ...
+
+    def describe(self) -> dict[str, Any]: ...
+
 
 TrainerFactory = Callable[
     [TrainingConfig, Sequence[dict[str, Any]], Sequence[dict[str, Any]], Path, str, int, int],
@@ -632,6 +636,12 @@ def load_training_config(path: str | Path) -> TrainingConfig:
     seed = data_block.get("seed", DEFAULT_SEED)
     if not isinstance(seed, int) or isinstance(seed, bool):
         raise TrainingError("training config 'data.seed' must be an integer")
+    for key in ("max_text_length_margin", "max_target_length_margin"):
+        margin = data_block.get(key)
+        if margin is None:
+            continue
+        if not isinstance(margin, int) or isinstance(margin, bool) or margin < 0:
+            raise TrainingError(f"training config 'data.{key}' must be a non-negative integer")
 
     training_raw = data.get("training")
     if not isinstance(training_raw, dict):
@@ -694,10 +704,16 @@ def run_training(
     run_id: str | None = None,
     weights_url: str | None = None,
     smoke_steps: int = 8,
+    epochs_override: int | None = None,
+    max_steps: int | None = None,
     trainer_factory: TrainerFactory | None = None,
 ) -> TrainingResult:
     """Run the shared training pipeline and write the run artifacts."""
     config = load_training_config(config_path)
+    if epochs_override is not None and epochs_override < 1:
+        raise TrainingError("epochs_override must be at least 1")
+    if max_steps is not None and max_steps < 1:
+        raise TrainingError("max_steps must be at least 1")
     output = Path(output_dir)
     run_id = run_id or output.name
     if smoke_steps < 1:
@@ -744,24 +760,33 @@ def run_training(
             smoke,
             smoke_steps,
             trainer_factory,
+            epochs_override=epochs_override,
+            max_steps=max_steps,
         )
         history_path = output / "history.jsonl"
         records: list[dict[str, Any]] = []
         start_epoch = 1
         resumed_from_epoch: int | None = None
+        gpu_offset = 0.0
         if resume and history_path.is_file():
             records = _read_jsonl(history_path)
             if records:
                 resumed_from_epoch = int(records[-1]["epoch"])
                 start_epoch = resumed_from_epoch + 1
+                raw_offset = records[-1].get("gpu_hours_cumulative", 0.0)
+                try:
+                    gpu_offset = float(raw_offset)
+                except (TypeError, ValueError) as exc:
+                    raise TrainingError("history 'gpu_hours_cumulative' must be numeric") from exc
                 trainer.load_checkpoint(resumed_from_epoch)
                 log.write(f"resume from epoch {resumed_from_epoch}")
         else:
             records = []
             history_path.unlink(missing_ok=True)
 
-        epochs = int(config.training["epochs"])
+        epochs = int(epochs_override or config.training["epochs"])
         learning_rate = float(config.training["learning_rate"])
+        early_stopped = False
         for epoch in range(start_epoch, epochs + 1):
             started = time.perf_counter()
             log.write(f"epoch {epoch}/{epochs} start")
@@ -769,15 +794,18 @@ def run_training(
             val_loss, predictions = trainer.validate(epoch)
             val_cer, val_accuracy = _score_predictions(predictions)
             elapsed = time.perf_counter() - started
+            lr_getter = getattr(trainer, "current_lr", None)
+            current_lr = lr_getter() if callable(lr_getter) else None
+            record_lr = float(current_lr) if current_lr is not None else learning_rate
             record = {
                 "epoch": epoch,
                 "train_loss": float(train_loss),
                 "val_loss": float(val_loss),
                 "val_cer": val_cer,
                 "val_accuracy": val_accuracy,
-                "lr": learning_rate,
+                "lr": record_lr,
                 "epoch_seconds": elapsed,
-                "gpu_hours_cumulative": trainer.gpu_hours(),
+                "gpu_hours_cumulative": trainer.gpu_hours() + gpu_offset,
             }
             records.append(record)
             trainer.save_checkpoint(epoch)
@@ -786,6 +814,10 @@ def run_training(
                 f"epoch {epoch}/{epochs} train_loss={train_loss:.6f} "
                 f"val_loss={val_loss:.6f} val_cer={val_cer:.6f}"
             )
+            if getattr(trainer, "should_stop", lambda: False)():
+                early_stopped = True
+                log.write(f"early stopping after epoch {epoch} with no validation improvement")
+                break
 
         weights_path = trainer.export()
         log.write(f"export {_relative(weights_path, output)}")
@@ -801,11 +833,20 @@ def run_training(
             history_sha,
             weights,
             final,
-            trainer.gpu_hours(),
+            trainer.gpu_hours() + gpu_offset,
             device,
             weights_url,
             resumed_from_epoch,
+            epochs=epochs,
         )
+        manifest["early_stopped"] = early_stopped
+        if epochs_override is not None:
+            manifest["epochs_override"] = epochs_override
+        if max_steps is not None:
+            manifest["max_steps"] = max_steps
+        describe = getattr(trainer, "describe", None)
+        if callable(describe):
+            manifest["backend"] = describe()
         _write_text_atomic(
             manifest_path,
             json.dumps(manifest, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True)
@@ -886,6 +927,9 @@ def _build_trainer(
     smoke: bool,
     smoke_steps: int,
     factory: TrainerFactory | None,
+    *,
+    epochs_override: int | None = None,
+    max_steps: int | None = None,
 ) -> Trainer:
     if factory is not None:
         return factory(
@@ -895,11 +939,27 @@ def _build_trainer(
             root,
             device,
             smoke_steps,
-            int(config.training["epochs"]),
+            int(epochs_override or config.training["epochs"]),
         )
     if not smoke:
+        if config.model == "paddleocr":
+            from htrbench.paddle_training import build_paddle_trainer
+
+            if not data.validation_entries:
+                raise TrainingError(
+                    "real fine-tuning needs the validation split for checkpoint selection"
+                )
+            return build_paddle_trainer(
+                config,
+                data,
+                root,
+                output,
+                device,
+                epochs=epochs_override,
+                max_steps=max_steps,
+            )
         raise TrainingError(
-            f"the real '{config.model}' training backend is delivered by #13-#17; "
+            f"the real '{config.model}' training backend is delivered by #14-#17; "
             "use smoke=True (the --smoke CLI flag) to exercise the shared harness"
         )
     input_shape_raw = config.training.get("input_shape", list(paddle.DEFAULT_INPUT_SHAPE))
@@ -968,6 +1028,8 @@ def _training_manifest(
     device: str,
     weights_url: str | None,
     resumed_from_epoch: int | None,
+    *,
+    epochs: int,
 ) -> dict[str, Any]:
     try:
         hardware = detect_hardware(device)
@@ -1036,7 +1098,7 @@ def _training_manifest(
         "data": data_block,
         "data_manifest_sha256": data.sha256,
         "training": {
-            "epochs": int(config.training["epochs"]),
+            "epochs": int(epochs),
             "completed_epochs": len(records),
             **final,
         },
@@ -1220,6 +1282,12 @@ class _SmokeTrainer:
         if self.device == "cpu":
             return 0.0
         return (time.perf_counter() - self._started) / 3600.0
+
+    def should_stop(self) -> bool:
+        return False
+
+    def describe(self) -> dict[str, Any]:
+        return {"kind": "smoke", "model": self.model, "data_sha256": self.data_sha256}
 
 
 __all__ = [
