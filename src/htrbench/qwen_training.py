@@ -275,6 +275,23 @@ def prompt_for_sample(sample_id: str, prompts: Sequence[str] | None = None) -> s
     return configured[index]
 
 
+def resume_step_count(
+    completed_epochs: int,
+    samples: int,
+    gradient_accumulation_steps: int,
+    max_steps: int | None = None,
+) -> int:
+    """Optimizer steps completed after ``completed_epochs`` full epochs."""
+    if completed_epochs <= 0:
+        return 0
+    if gradient_accumulation_steps < 1:
+        raise QwenTrainingError("gradient_accumulation_steps must be at least 1")
+    steps_per_epoch = max(1, math.ceil(samples / gradient_accumulation_steps))
+    if max_steps is not None:
+        steps_per_epoch = min(steps_per_epoch, max_steps)
+    return completed_epochs * steps_per_epoch
+
+
 def compute_labels(prompt_ids: Sequence[int], full_ids: Sequence[int]) -> list[int]:
     """Mask the prompt tokens with ``-100`` and supervise only the assistant.
 
@@ -1010,11 +1027,20 @@ class QwenRuntime:
             self._optimizer.load_state_dict(
                 self._torch.load(str(optimizer), map_location=self._resolved_device)
             )
-        scheduler = latest / "scheduler.pt"
-        if scheduler.is_file():
-            self._scheduler.load_state_dict(
-                self._torch.load(str(scheduler), map_location=self._resolved_device)
-            )
+        # The LR schedule depends on the total epoch budget. A run split
+        # across sessions can resume with a larger budget (e.g. 1 -> 2
+        # epochs); restoring the old scheduler state would keep the LR at the
+        # end of the previous cosine and train the next epoch at ~0. Rebuild
+        # it for the current budget and advance it to the completed steps.
+        completed_epochs = int(epoch or 0)
+        completed_steps = resume_step_count(
+            completed_epochs,
+            len(self.data.entries),
+            self.recipe.gradient_accumulation_steps,
+            self.max_steps,
+        )
+        if completed_steps:
+            self._scheduler.step(completed_steps)
 
     def export(self) -> Path:
         if not self._prepared:
@@ -1114,4 +1140,5 @@ __all__ = [
     "compute_labels",
     "load_lora_recipe",
     "prompt_for_sample",
+    "resume_step_count",
 ]
