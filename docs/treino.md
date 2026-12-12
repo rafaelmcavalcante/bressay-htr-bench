@@ -172,13 +172,16 @@ Resultado do run de referência (1.000 linhas, engine `paddle`):
 O run treinou 16 épocas (early stopping; melhor época 11, CER de validação
 0,796) porque o split `training` tem 19.561 recortes de linha limpos, não 30k.
 Os artefatos coletados ficam em `results/ft-paddle-rec/`, e a comparação em
-`results/ft-paddle-compare/`.
+`results/ft-paddle-compare/`. A curva de perda e a tabela por época estão em
+[`results/ft-paddle-rec/summary.md`](../results/ft-paddle-rec/summary.md):
+
+![Perda, CER e learning rate por época](../results/ft-paddle-rec/history.png)
 
 ### Como acompanhar
 
 O notebook `notebooks/fine_tune_paddle.py` tem três botões: **Preparar
-ambiente**, **Smoke real** e **Treinar**. A célula **Status** lê o
-`history.jsonl` e mostra:
+ambiente**, **Smoke real** e **Treinar**. A célula **Status** é somente leitura,
+roda nos dois modos e lê o `history.jsonl` para mostrar:
 
 - estado, exit code, tempo decorrido, GPU-horas e caminho dos pesos;
 - gráficos de perda de treino/validação, CER de validação, learning rate e
@@ -189,6 +192,20 @@ ambiente**, **Smoke real** e **Treinar**. A célula **Status** lê o
 Nenhum número é calculado no notebook: ele só plota o que o CLI gravou. O
 run completo também é retomável (`--resume`) a partir de
 `checkpoint/latest`.
+
+Os botões são para uso humano: `marimo pair execute` não aciona
+`mo.ui.run_button`. Quando o run é conduzido pelo agente, ele chama o CLI
+`htrbench train` pelo kernel pareado e usa a célula **Status** para acompanhar.
+A coleta precisa do seletor do notebook:
+
+```bash
+uv run htrbench collect --url "$MOLAB_URL" \
+  --notebook "$(cat ~/.config/htrbench/molab-notebook)" \
+  --token-file ~/.config/htrbench/molab-token --run-id ft-paddle-rec
+```
+
+O notebook é validado no marimo com `make notebook-check`; o alvo faz parte de
+`make check`.
 
 ## Referências
 
