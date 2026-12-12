@@ -647,6 +647,7 @@ class QwenRuntime:
         self._peft: Any = None
         self._optimizer: Any = None
         self._scheduler: Any = None
+        self._last_lr: float | None = None
         self._resolved_device: str = "cpu"
         self._started = time.perf_counter()
         self._prepared = False
@@ -663,6 +664,7 @@ class QwenRuntime:
         self._transformers = transformers
         self._peft = peft
         self._resolved_device = _resolve_device(torch, self.device)
+        dtype = torch.bfloat16 if self._resolved_device != "cpu" else torch.float32
 
         try:
             processor = transformers.AutoProcessor.from_pretrained(
@@ -672,7 +674,7 @@ class QwenRuntime:
             )
             model = transformers.Qwen3VLForConditionalGeneration.from_pretrained(
                 self.base_checkpoint,
-                torch_dtype=torch.bfloat16,
+                dtype=dtype,
                 attn_implementation="sdpa",
             )
         except Exception as exc:
@@ -694,7 +696,9 @@ class QwenRuntime:
         visual.requires_grad_(self.recipe.vision == "lora_llm")
 
         if self.recipe.gradient_checkpointing:
-            enable = getattr(model, "gradient_checkpointing_enable", None)
+            enable = getattr(model, "activation_checkpointing_enable", None) or getattr(
+                model, "gradient_checkpointing_enable", None
+            )
             if callable(enable):
                 enable()
         config = getattr(model, "config", None)
@@ -806,6 +810,7 @@ class QwenRuntime:
 
     def _step(self) -> None:
         self._torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.recipe.max_gradient_norm)
+        self._last_lr = float(self._optimizer.param_groups[0]["lr"])
         self._optimizer.step()
         self._scheduler.step()
         self._optimizer.zero_grad(set_to_none=True)
@@ -840,7 +845,7 @@ class QwenRuntime:
                 min_pixels=self.recipe.min_pixels,
                 max_pixels=self.recipe.max_pixels,
             )
-            outputs = self.model(**self._to_tensors(batch, labels))
+            outputs = self.model(**self._to_tensors(batch, labels), use_cache=False)
             loss = outputs.loss
             losses.append(float(loss.detach()))
             (loss / self.recipe.gradient_accumulation_steps).backward()
@@ -865,39 +870,63 @@ class QwenRuntime:
         prompt = _prompt_text(self.recipe.eval_prompt)
         losses: list[float] = []
         predictions: list[tuple[str, str]] = []
-        with torch.no_grad():
-            for entry in self.data.validation_entries:
-                label = str(entry.get("label", ""))
-                if not label.strip():
-                    raise QwenTrainingError(
-                        f"validation sample '{entry.get('sample_id')}' has an empty label"
+        # Greedy generation with a KV cache is much faster over the validation
+        # split. Gradient checkpointing forces ``use_cache=False``, so disable
+        # it for the read-only validation pass and restore it afterwards.
+        checkpointing_disabled = False
+        if self.recipe.gradient_checkpointing:
+            disable = getattr(self.model, "activation_checkpointing_disable", None) or getattr(
+                self.model, "gradient_checkpointing_disable", None
+            )
+            if callable(disable):
+                disable()
+                checkpointing_disabled = True
+        config = getattr(self.model, "config", None)
+        if config is not None:
+            config.use_cache = True
+        try:
+            with torch.no_grad():
+                for entry in self.data.validation_entries:
+                    label = str(entry.get("label", ""))
+                    if not label.strip():
+                        raise QwenTrainingError(
+                            f"validation sample '{entry.get('sample_id')}' has an empty label"
+                        )
+                    image = self._prepare_image(entry)
+                    batch, labels = build_batch_lists(
+                        self._processor,
+                        image,
+                        prompt,
+                        label,
+                        min_pixels=self.recipe.min_pixels,
+                        max_pixels=self.recipe.max_pixels,
                     )
-                image = self._prepare_image(entry)
-                batch, labels = build_batch_lists(
-                    self._processor,
-                    image,
-                    prompt,
-                    label,
-                    min_pixels=self.recipe.min_pixels,
-                    max_pixels=self.recipe.max_pixels,
-                )
-                outputs = self.model(**self._to_tensors(batch, labels))
-                losses.append(float(outputs.loss.detach()))
+                    outputs = self.model(**self._to_tensors(batch, labels), use_cache=False)
+                    losses.append(float(outputs.loss.detach()))
 
-                prompt_batch = self._build_prompt_batch(image, prompt)
-                prompt_tensors = self._to_tensors(prompt_batch, None)
-                with torch.inference_mode():
-                    generated = self.model.generate(
-                        **prompt_tensors,
-                        max_new_tokens=self.recipe.max_new_tokens,
-                        do_sample=False,
-                        use_cache=True,
-                    )
-                prompt_length = int(prompt_tensors["input_ids"].shape[-1])
-                trimmed = generated[:, prompt_length:]
-                decoded = self._processor.batch_decode(trimmed, skip_special_tokens=True)
-                predictions.append((label, str(decoded[0]).strip() if decoded else ""))
-        self.model.train()
+                    prompt_batch = self._build_prompt_batch(image, prompt)
+                    prompt_tensors = self._to_tensors(prompt_batch, None)
+                    with torch.inference_mode():
+                        generated = self.model.generate(
+                            **prompt_tensors,
+                            max_new_tokens=self.recipe.max_new_tokens,
+                            do_sample=False,
+                            use_cache=True,
+                        )
+                    prompt_length = int(prompt_tensors["input_ids"].shape[-1])
+                    trimmed = generated[:, prompt_length:]
+                    decoded = self._processor.batch_decode(trimmed, skip_special_tokens=True)
+                    predictions.append((label, str(decoded[0]).strip() if decoded else ""))
+        finally:
+            if checkpointing_disabled:
+                enable = getattr(self.model, "activation_checkpointing_enable", None) or getattr(
+                    self.model, "gradient_checkpointing_enable", None
+                )
+                if callable(enable):
+                    enable()
+            if config is not None:
+                config.use_cache = False
+            self.model.train()
         if not losses:
             raise QwenTrainingError("the validation split is empty")
         return sum(losses) / len(losses), predictions
@@ -996,10 +1025,11 @@ class QwenRuntime:
             self.mark_best(self.epochs, max(accuracy, 0.0), cer)
         transformers = self._transformers
         torch = self._torch
+        dtype = torch.bfloat16 if self._resolved_device != "cpu" else torch.float32
         try:
             base = transformers.Qwen3VLForConditionalGeneration.from_pretrained(
                 self.base_checkpoint,
-                torch_dtype=torch.bfloat16,
+                dtype=dtype,
                 attn_implementation="sdpa",
             )
             peft_model = self._peft.PeftModel.from_pretrained(base, str(best))
@@ -1020,6 +1050,8 @@ class QwenRuntime:
         return (time.perf_counter() - self._started) / 3600.0
 
     def current_lr(self) -> float | None:
+        if self._last_lr is not None:
+            return self._last_lr
         if self._scheduler is None:
             return None
         try:
