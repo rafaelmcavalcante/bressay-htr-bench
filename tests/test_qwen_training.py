@@ -246,7 +246,6 @@ class TestPublicSurface:
 
     def test_qwen_training_error_extends_the_harness_error(self) -> None:
         from htrbench.qwen_training import QwenTrainingError
-
         from htrbench.training import TrainingError
 
         assert issubclass(QwenTrainingError, TrainingError)
