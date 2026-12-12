@@ -1,0 +1,1085 @@
+"""Real Qwen3-VL 4B LoRA training backend for the shared training harness (#15).
+
+The harness (#39) owns the data manifest, label cleanup, history, checkpoint
+contract and export ordering. This module is the ``qwen`` backend consumed by
+``htrbench train`` when the versioned config selects the Qwen3-VL 4B model and
+``--smoke`` is off:
+
+- PEFT LoRA on the LLM attention/MLP projections, with the ViT frozen
+  (``freeze_vit``) or fully trained (``lora_llm``, the vision ablation);
+- prompt-mask labels built from a two-pass chat template (the prompt tokens are
+  ``-100`` so the loss only supervises the assistant's transcription);
+- teacher-forced validation loss plus greedy generation for ``val_cer``;
+- ``checkpoint/latest`` for resume and ``checkpoint/best`` for the best CER;
+- export with ``merge_and_unload`` to a local ``save_pretrained`` directory,
+  which the benchmark loads with ``AutoProcessor``/``Qwen3VLForConditionalGeneration``.
+
+Torch, Transformers and PEFT are imported lazily inside the runtime so the main
+test environment (without the ``ml`` group) can import this module and exercise
+the recipe, prompt mask and trainer orchestration with fakes.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import importlib
+import json
+import math
+import random
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, cast
+
+import cv2
+import numpy as np
+import numpy.typing as npt
+
+from htrbench import qwen
+from htrbench.metrics import score
+from htrbench.training import DataManifest, TrainingConfig, TrainingError
+
+VISION_MODES = ("freeze_vit", "lora_llm")
+DEFAULT_VISION = "freeze_vit"
+DEFAULT_PROMPTS = ("faithful", "simple", "strict")
+
+_MASK_LABEL = -100
+
+
+class QwenTrainingError(TrainingError):
+    """Raised when the Qwen backend cannot prepare or run the training."""
+
+
+@dataclass(frozen=True)
+class LoraRecipe:
+    """The resolved Qwen3-VL LoRA recipe (validated versioned config)."""
+
+    r: int
+    alpha: int
+    dropout: float
+    target_modules: tuple[str, ...]
+    learning_rate: float
+    scheduler: str
+    warmup_ratio: float
+    epochs: int
+    batch_size: int
+    gradient_accumulation_steps: int
+    precision: str
+    weight_decay: float
+    max_gradient_norm: float
+    vision: str
+    freeze_vit: bool
+    vit_learning_rate: float
+    min_pixels: int
+    max_pixels: int
+    resolution: str
+    prompts: tuple[str, ...]
+    eval_prompt: str
+    max_target_length: int
+    early_stopping_patience: int | None
+    gradient_checkpointing: bool
+    max_new_tokens: int
+
+
+# ---------------------------------------------------------------------------
+# Lazy optional dependencies
+# ---------------------------------------------------------------------------
+
+
+def _require(module: str) -> Any:
+    try:
+        return importlib.import_module(module)
+    except ImportError as exc:
+        raise QwenTrainingError(
+            f"cannot import '{module}' for Qwen training: {exc}; run "
+            "'uv sync --group ml' to install the ML dependencies (torch, "
+            "transformers and peft)"
+        ) from exc
+
+
+# ---------------------------------------------------------------------------
+# Recipe
+# ---------------------------------------------------------------------------
+
+
+def canonical_vision(value: str | None) -> str:
+    """Normalise the vision ablation mode, defaulting to ``freeze_vit``."""
+    canonical = (value or DEFAULT_VISION).strip()
+    if canonical not in VISION_MODES:
+        choices = ", ".join(VISION_MODES)
+        raise QwenTrainingError(f"unknown vision mode '{value}'; expected one of: {choices}")
+    return canonical
+
+
+def _mapping(value: Any, name: str) -> dict[str, Any]:
+    if not isinstance(value, dict):
+        raise QwenTrainingError(f"training config '{name}' must be a mapping")
+    return cast("dict[str, Any]", value)
+
+
+def _integer(block: dict[str, Any], key: str, *, minimum: int = 0) -> int:
+    value = block.get(key)
+    if not isinstance(value, int) or isinstance(value, bool) or value < minimum:
+        raise QwenTrainingError(f"training config '{key}' must be an integer >= {minimum}")
+    return value
+
+
+def _number(block: dict[str, Any], key: str, *, positive: bool = False) -> float:
+    value = block.get(key)
+    if not isinstance(value, (int, float)) or isinstance(value, bool):
+        raise QwenTrainingError(f"training config '{key}' must be a number")
+    number = float(value)
+    if positive and number <= 0.0:
+        raise QwenTrainingError(f"training config '{key}' must be positive")
+    return number
+
+
+def _boolean(block: dict[str, Any], key: str) -> bool:
+    value = block.get(key)
+    if not isinstance(value, bool):
+        raise QwenTrainingError(f"training config '{key}' must be a boolean")
+    return value
+
+
+def _string(block: dict[str, Any], key: str) -> str:
+    value = block.get(key)
+    if not isinstance(value, str) or not value.strip():
+        raise QwenTrainingError(f"training config '{key}' must be a non-empty string")
+    return value
+
+
+def load_lora_recipe(config: TrainingConfig, vision: str | None = None) -> LoraRecipe:
+    """Resolve and validate the LoRA recipe from a versioned training config."""
+    training = _mapping(config.training, "training")
+    data = _mapping(config.data, "data")
+    method = training.get("method", "lora")
+    if method != "lora":
+        raise QwenTrainingError(f"the qwen backend only trains with method 'lora', got '{method}'")
+
+    mode = canonical_vision(vision if vision is not None else training.get("vision"))
+    scheduler = _string(training, "scheduler")
+    if scheduler != "cosine":
+        raise QwenTrainingError(f"unsupported scheduler '{scheduler}'; the qwen recipe uses cosine")
+
+    targets_raw = training.get("lora_target_modules")
+    if not isinstance(targets_raw, (list, tuple)) or not targets_raw:
+        raise QwenTrainingError("training config 'lora_target_modules' must be a non-empty list")
+    targets = tuple(str(item) for item in targets_raw)
+    if any("visual" in target.lower() for target in targets):
+        raise QwenTrainingError("lora_target_modules must target the LLM, never the visual tower")
+
+    prompts_raw = training.get("prompts", DEFAULT_PROMPTS)
+    if not isinstance(prompts_raw, (list, tuple)) or not prompts_raw:
+        raise QwenTrainingError("training config 'prompts' must be a non-empty list")
+    prompts = tuple(str(item) for item in prompts_raw)
+    unknown = [prompt for prompt in prompts if prompt not in qwen.PROMPTS]
+    if unknown:
+        raise QwenTrainingError(
+            f"unknown prompts {unknown!r}; expected one of: {', '.join(qwen.PROMPTS)}"
+        )
+
+    eval_prompt = _string(training, "eval_prompt")
+    if eval_prompt not in qwen.PROMPTS:
+        raise QwenTrainingError(f"unknown eval_prompt '{eval_prompt}'")
+
+    resolution = _string(training, "resolution")
+    if resolution not in qwen.RESOLUTION_SCALES:
+        raise QwenTrainingError(
+            f"unknown resolution '{resolution}'; expected one of: "
+            f"{', '.join(qwen.RESOLUTION_SCALES)}"
+        )
+
+    min_pixels = _integer(training, "min_pixels", minimum=1)
+    max_pixels = _integer(training, "max_pixels", minimum=1)
+    if max_pixels < min_pixels:
+        raise QwenTrainingError("training config 'max_pixels' must be >= 'min_pixels'")
+
+    patience_raw = training.get("early_stopping_patience")
+    if patience_raw is not None:
+        if not isinstance(patience_raw, int) or isinstance(patience_raw, bool) or patience_raw < 1:
+            raise QwenTrainingError(
+                "training config 'early_stopping_patience' must be a positive integer or null"
+            )
+        patience: int | None = patience_raw
+    else:
+        patience = None
+
+    max_target_length = data.get("max_text_length", training.get("max_target_length"))
+    if not isinstance(max_target_length, int) or isinstance(max_target_length, bool):
+        raise QwenTrainingError("training config 'data.max_text_length' must be an integer")
+    if max_target_length < 1:
+        raise QwenTrainingError("training config 'data.max_text_length' must be positive")
+
+    dropout = _number(training, "lora_dropout")
+    if not 0.0 <= dropout < 1.0:
+        raise QwenTrainingError("training config 'lora_dropout' must be in [0, 1)")
+    warmup_ratio = _number(training, "warmup_ratio")
+    if not 0.0 <= warmup_ratio < 1.0:
+        raise QwenTrainingError("training config 'warmup_ratio' must be in [0, 1)")
+    weight_decay = _number(training, "weight_decay")
+    if weight_decay < 0.0:
+        raise QwenTrainingError("training config 'weight_decay' must not be negative")
+
+    batch_size = _integer(training, "batch_size", minimum=1)
+    if batch_size != 1:
+        raise QwenTrainingError(
+            "the qwen backend trains one sample per micro-batch; use 'batch_size: 1' "
+            "and raise 'gradient_accumulation_steps' instead"
+        )
+    precision = _string(training, "precision")
+    if precision != "bf16":
+        raise QwenTrainingError(f"unsupported precision '{precision}'; the qwen runtime uses bf16")
+
+    return LoraRecipe(
+        r=_integer(training, "lora_r", minimum=1),
+        alpha=_integer(training, "lora_alpha", minimum=1),
+        dropout=dropout,
+        target_modules=targets,
+        learning_rate=_number(training, "learning_rate", positive=True),
+        scheduler=scheduler,
+        warmup_ratio=warmup_ratio,
+        epochs=_integer(training, "epochs", minimum=1),
+        batch_size=batch_size,
+        gradient_accumulation_steps=_integer(training, "gradient_accumulation_steps", minimum=1),
+        precision=precision,
+        weight_decay=weight_decay,
+        max_gradient_norm=_number(training, "max_gradient_norm", positive=True),
+        vision=mode,
+        freeze_vit=mode == "freeze_vit",
+        vit_learning_rate=_number(training, "vit_learning_rate", positive=True),
+        min_pixels=min_pixels,
+        max_pixels=max_pixels,
+        resolution=resolution,
+        prompts=prompts,
+        eval_prompt=eval_prompt,
+        max_target_length=max_target_length,
+        early_stopping_patience=patience,
+        gradient_checkpointing=_boolean(training, "gradient_checkpointing"),
+        max_new_tokens=_integer(training, "max_new_tokens", minimum=1),
+    )
+
+
+# ---------------------------------------------------------------------------
+# Prompt mask and batch assembly
+# ---------------------------------------------------------------------------
+
+
+def prompt_for_sample(sample_id: str, prompts: Sequence[str] | None = None) -> str:
+    """Pick a configured prompt deterministically for one training sample."""
+    configured = tuple(prompts) if prompts is not None else DEFAULT_PROMPTS
+    if not configured:
+        raise QwenTrainingError("prompt rotation needs at least one configured prompt")
+    digest = hashlib.sha256(sample_id.encode("utf-8")).hexdigest()
+    index = int(digest, 16) % len(configured)
+    return configured[index]
+
+
+def compute_labels(prompt_ids: Sequence[int], full_ids: Sequence[int]) -> list[int]:
+    """Mask the prompt tokens with ``-100`` and supervise only the assistant.
+
+    ``full_ids`` must extend ``prompt_ids`` exactly; anything else means the
+    prompt mask is broken and the loss would train on the instruction.
+    """
+    prompt = list(prompt_ids)
+    full = list(full_ids)
+    if not prompt:
+        raise QwenTrainingError("the prompt mask is empty: prompt ids must not be empty")
+    if len(full) <= len(prompt):
+        raise QwenTrainingError(
+            "the full sequence has no assistant tokens to supervise; the prompt mask is broken"
+        )
+    if full[: len(prompt)] != prompt:
+        raise QwenTrainingError(
+            "the prompt ids are not a prefix of the full sequence; the prompt mask is broken"
+        )
+    return [_MASK_LABEL] * len(prompt) + full[len(prompt) :]
+
+
+def _flat_ids(value: Any) -> list[int]:
+    if not isinstance(value, (list, tuple)):
+        tolist = getattr(value, "tolist", None)
+        if callable(tolist):
+            value = tolist()
+    if not isinstance(value, (list, tuple)):
+        raise QwenTrainingError(f"cannot flatten token ids of type {type(value).__name__}")
+    if not value:
+        return []
+    first = value[0]
+    if isinstance(first, (list, tuple)):
+        return _flat_ids(first)
+    return [int(item) for item in value]
+
+
+def _user_message(image: Any, prompt: str) -> dict[str, Any]:
+    return {
+        "role": "user",
+        "content": [
+            {"type": "image", "image": image},
+            {"type": "text", "text": prompt},
+        ],
+    }
+
+
+def build_batch_lists(
+    processor: Any,
+    image: Any,
+    prompt: str,
+    label: str,
+    *,
+    min_pixels: int,
+    max_pixels: int,
+) -> tuple[dict[str, Any], list[int]]:
+    """Build one training example and its prompt-masked labels.
+
+    Two chat-template passes are mandatory: the generation prompt gives the
+    exact prompt prefix, and the user+assistant conversation gives the full
+    sequence. The real Qwen3-VL chat template does not emit a generation mask,
+    so the prefix is the mask.
+    """
+    if min_pixels < 1 or max_pixels < min_pixels:
+        raise QwenTrainingError("invalid min_pixels/max_pixels for the image processor")
+    user = _user_message(image, prompt)
+    prompt_conversation = [user]
+    full_conversation = [
+        user,
+        {"role": "assistant", "content": [{"type": "text", "text": label}]},
+    ]
+    try:
+        prompt_raw = processor.apply_chat_template(
+            prompt_conversation,
+            tokenize=True,
+            return_dict=True,
+            return_tensors=None,
+            add_generation_prompt=True,
+        )
+        full_raw = processor.apply_chat_template(
+            full_conversation,
+            tokenize=True,
+            return_dict=True,
+            return_tensors=None,
+            add_generation_prompt=False,
+        )
+    except Exception as exc:
+        raise QwenTrainingError(f"cannot apply the chat template: {exc}") from exc
+
+    prompt_ids = _flat_ids(prompt_raw["input_ids"])
+    full_ids = _flat_ids(full_raw["input_ids"])
+    labels = compute_labels(prompt_ids, full_ids)
+
+    batch = dict(full_raw)
+    batch["input_ids"] = full_ids
+    batch.pop("token_type_ids", None)
+    if "mm_token_type_ids" in batch:
+        batch["mm_token_type_ids"] = _flat_ids(batch["mm_token_type_ids"])
+    return batch, labels
+
+
+# ---------------------------------------------------------------------------
+# Trainer orchestration
+# ---------------------------------------------------------------------------
+
+
+def _accuracy(predictions: Sequence[tuple[str, str]]) -> float:
+    if not predictions:
+        return 0.0
+    return sum(score(reference, prediction).em for reference, prediction in predictions) / len(
+        predictions
+    )
+
+
+def _cer(predictions: Sequence[tuple[str, str]]) -> float:
+    if not predictions:
+        return float("inf")
+    return sum(score(reference, prediction).cer for reference, prediction in predictions) / len(
+        predictions
+    )
+
+
+def _numel(param: Any) -> int:
+    numel = getattr(param, "numel", None)
+    if callable(numel):
+        return int(numel())
+    if isinstance(numel, int):
+        return numel
+    return 0
+
+
+class QwenLoraTrainer:
+    """Harness-facing trainer around a Qwen runtime.
+
+    ``runtime`` mirrors the Paddle runtime protocol. The real implementation is
+    :class:`QwenRuntime`; tests inject a fake to exercise best-CER selection,
+    patience, checkpoint and export ordering without importing torch.
+    """
+
+    def __init__(
+        self,
+        *,
+        runtime: Any,
+        recipe: LoraRecipe,
+        model: Any | None,
+        base_checkpoint: str,
+        output: Path,
+        epochs: int,
+        patience: int | None,
+    ) -> None:
+        self.runtime = runtime
+        self.recipe = recipe
+        self.model = model
+        self.base_checkpoint = base_checkpoint
+        self.output = Path(output)
+        self.epochs = epochs
+        self.patience = patience
+        best = getattr(runtime, "best_metrics", None)
+        if callable(best):
+            accuracy, cer = best()
+            self._best_accuracy = float(accuracy)
+            self._best_cer = float(cer)
+        else:
+            self._best_accuracy = -1.0
+            self._best_cer = float("inf")
+        self._best_epoch: int | None = None
+        self._stale_epochs = 0
+        self._stop = False
+        self._prepared = False
+
+    def prepare(self) -> None:
+        if not self._prepared:
+            self.runtime.prepare()
+            self._prepared = True
+
+    def train_epoch(self, epoch: int) -> float:
+        self.prepare()
+        return float(self.runtime.train_epoch(epoch))
+
+    def validate(self, epoch: int) -> tuple[float, list[tuple[str, str]]]:
+        val_loss, predictions = self.runtime.validate(epoch)
+        accuracy = _accuracy(predictions)
+        cer = _cer(predictions)
+        # Accuracy is the nominal metric, but exact match is ~0 on long
+        # handwritten lines early in fine-tuning. A tie on accuracy is broken
+        # by CER so patience does not stop while the model still learns.
+        improved = accuracy > self._best_accuracy + 1e-9 or (
+            abs(accuracy - self._best_accuracy) <= 1e-9 and cer < self._best_cer - 1e-9
+        )
+        if improved:
+            self._best_accuracy = accuracy
+            self._best_cer = cer
+            self._best_epoch = epoch
+            self._stale_epochs = 0
+            self.runtime.mark_best(epoch, accuracy, cer)
+        else:
+            self._stale_epochs += 1
+            if self.patience is not None and self._stale_epochs >= self.patience:
+                self._stop = True
+        return float(val_loss), predictions
+
+    def should_stop(self) -> bool:
+        return self._stop
+
+    def save_checkpoint(self, epoch: int) -> Path:
+        self.prepare()
+        return cast("Path", self.runtime.save_checkpoint(epoch))
+
+    def load_checkpoint(self, epoch: int | None) -> None:
+        self.prepare()
+        self.runtime.load_checkpoint(epoch)
+
+    def export(self) -> Path:
+        self.prepare()
+        return cast("Path", self.runtime.export())
+
+    def gpu_hours(self) -> float:
+        return float(self.runtime.gpu_hours())
+
+    def current_lr(self) -> float | None:
+        current = getattr(self.runtime, "current_lr", None)
+        return float(current()) if callable(current) else None
+
+    def describe(self) -> dict[str, Any]:
+        model = self.model if self.model is not None else getattr(self.runtime, "model", None)
+        if model is None:
+            raise QwenTrainingError("cannot describe the qwen trainer before the model is loaded")
+
+        modules: list[str] = []
+        trainable_parameters = 0
+        total_parameters = 0
+        for name, param in model.named_parameters():
+            count = _numel(param)
+            total_parameters += count
+            if getattr(param, "requires_grad", False):
+                modules.append(str(name))
+                trainable_parameters += count
+        fraction = trainable_parameters / total_parameters if total_parameters else 0.0
+
+        best = getattr(self.runtime, "best_metrics", None)
+        if callable(best):
+            accuracy, cer = best()
+            accuracy = float(accuracy)
+            cer = float(cer)
+        else:
+            accuracy, cer = -1.0, float("inf")
+
+        return {
+            "kind": "qwen3-vl-lora",
+            "base_checkpoint": self.base_checkpoint,
+            "lora": {
+                "r": self.recipe.r,
+                "alpha": self.recipe.alpha,
+                "dropout": self.recipe.dropout,
+                "target_modules": list(self.recipe.target_modules),
+                "learning_rate": self.recipe.learning_rate,
+                "scheduler": self.recipe.scheduler,
+                "warmup_ratio": self.recipe.warmup_ratio,
+                "epochs": self.recipe.epochs,
+            },
+            "vision": {
+                "mode": self.recipe.vision,
+                "freeze_vit": self.recipe.freeze_vit,
+                "vit_learning_rate": self.recipe.vit_learning_rate,
+            },
+            "trainable": {
+                "modules": modules,
+                "parameters": trainable_parameters,
+                "total_parameters": total_parameters,
+                "fraction": fraction,
+            },
+            "best": {
+                "epoch": self._best_epoch,
+                "val_cer": cer if math.isfinite(cer) else None,
+                "val_accuracy": accuracy if math.isfinite(accuracy) and accuracy >= 0 else None,
+            },
+            "resolution": {
+                "level": self.recipe.resolution,
+                "min_pixels": self.recipe.min_pixels,
+                "max_pixels": self.recipe.max_pixels,
+            },
+            "precision": self.recipe.precision,
+            "batch_size": self.recipe.batch_size,
+            "gradient_accumulation_steps": self.recipe.gradient_accumulation_steps,
+        }
+
+
+# ---------------------------------------------------------------------------
+# Real runtime (lazy imports)
+# ---------------------------------------------------------------------------
+
+
+def _resolve_device(torch: Any, device: str) -> str:
+    if device == "cpu":
+        return "cpu"
+    cuda = getattr(torch, "cuda", None)
+    is_available = getattr(cuda, "is_available", None)
+    available = bool(callable(is_available) and is_available())
+    if device == "gpu":
+        if not available:
+            raise QwenTrainingError(
+                "device 'gpu' requested but CUDA is not available; use '--device cpu' "
+                "or run on a GPU host"
+            )
+        return "cuda"
+    if device == "auto":
+        return "cuda" if available else "cpu"
+    raise QwenTrainingError(f"unknown device '{device}'; expected one of: auto, cpu, gpu")
+
+
+def _visual_tower(model: Any) -> Any:
+    candidates: list[Any] = [model]
+    base = getattr(model, "base_model", None)
+    if base is not None:
+        candidates.append(base)
+        inner = getattr(base, "model", None)
+        if inner is not None:
+            candidates.append(inner)
+    for candidate in candidates:
+        container = getattr(candidate, "model", None)
+        visual = getattr(container, "visual", None) if container is not None else None
+        if visual is not None:
+            return visual
+    raise QwenTrainingError(
+        "cannot locate the ViT tower (model.model.visual) to apply the vision mode"
+    )
+
+
+def _prompt_text(prompt_id: str) -> str:
+    try:
+        return qwen.PROMPTS[prompt_id]
+    except KeyError:
+        raise QwenTrainingError(f"unknown prompt '{prompt_id}'") from None
+
+
+class QwenRuntime:
+    """Real Qwen3-VL + PEFT training runtime (lazy imports, GPU aware)."""
+
+    def __init__(
+        self,
+        *,
+        config: TrainingConfig,
+        data: DataManifest,
+        root: Path,
+        output: Path,
+        device: str,
+        recipe: LoraRecipe,
+        epochs: int,
+        max_steps: int | None = None,
+    ) -> None:
+        if config.model != "qwen":
+            raise QwenTrainingError(f"QwenRuntime cannot train model '{config.model}'")
+        if not data.validation_entries:
+            raise QwenTrainingError(
+                "real fine-tuning needs the validation split for checkpoint selection"
+            )
+        self.config = config
+        self.data = data
+        self.root = Path(root)
+        self.output = Path(output)
+        self.device = device
+        self.recipe = recipe
+        self.epochs = epochs
+        self.max_steps = max_steps
+        self.base_checkpoint = config.base_checkpoint
+        self.seed = int(config.data.get("seed", 42))
+        self.model: Any = None
+        self._processor: Any = None
+        self._torch: Any = None
+        self._transformers: Any = None
+        self._peft: Any = None
+        self._optimizer: Any = None
+        self._scheduler: Any = None
+        self._resolved_device: str = "cpu"
+        self._started = time.perf_counter()
+        self._prepared = False
+
+    # -- setup -------------------------------------------------------------
+
+    def prepare(self) -> None:
+        if self._prepared:
+            return
+        torch = _require("torch")
+        transformers = _require("transformers")
+        peft = _require("peft")
+        self._torch = torch
+        self._transformers = transformers
+        self._peft = peft
+        self._resolved_device = _resolve_device(torch, self.device)
+
+        try:
+            processor = transformers.AutoProcessor.from_pretrained(
+                self.base_checkpoint,
+                min_pixels=self.recipe.min_pixels,
+                max_pixels=self.recipe.max_pixels,
+            )
+            model = transformers.Qwen3VLForConditionalGeneration.from_pretrained(
+                self.base_checkpoint,
+                torch_dtype=torch.bfloat16,
+                attn_implementation="sdpa",
+            )
+        except Exception as exc:
+            raise QwenTrainingError(
+                f"cannot load the Qwen3-VL checkpoint '{self.base_checkpoint}': {exc}"
+            ) from exc
+
+        lora_config = peft.LoraConfig(
+            r=self.recipe.r,
+            lora_alpha=self.recipe.alpha,
+            lora_dropout=self.recipe.dropout,
+            target_modules=list(self.recipe.target_modules),
+            bias="none",
+            task_type="CAUSAL_LM",
+        )
+        model = peft.get_peft_model(model, lora_config)
+
+        visual = _visual_tower(model)
+        visual.requires_grad_(self.recipe.vision == "lora_llm")
+
+        if self.recipe.gradient_checkpointing:
+            enable = getattr(model, "gradient_checkpointing_enable", None)
+            if callable(enable):
+                enable()
+        config = getattr(model, "config", None)
+        if config is not None:
+            config.use_cache = False
+        enable_inputs = getattr(model, "enable_input_require_grads", None)
+        if callable(enable_inputs):
+            enable_inputs()
+
+        model.to(self._resolved_device)
+        self._processor = processor
+        self.model = model
+        self._optimizer = self._build_optimizer(torch, model)
+        self._scheduler = self._build_scheduler(transformers)
+        self._prepared = True
+
+    def _build_optimizer(self, torch: Any, model: Any) -> Any:
+        lora_params: list[Any] = []
+        vit_params: list[Any] = []
+        for name, param in model.named_parameters():
+            if not getattr(param, "requires_grad", False):
+                continue
+            if "visual" in str(name):
+                vit_params.append(param)
+            else:
+                lora_params.append(param)
+        if not lora_params:
+            raise QwenTrainingError(
+                "LoRA produced no trainable parameters; check training.lora_target_modules"
+            )
+        groups: list[dict[str, Any]] = [
+            {
+                "params": lora_params,
+                "lr": self.recipe.learning_rate,
+                "weight_decay": self.recipe.weight_decay,
+            }
+        ]
+        if vit_params:
+            groups.append(
+                {
+                    "params": vit_params,
+                    "lr": self.recipe.vit_learning_rate,
+                    "weight_decay": self.recipe.weight_decay,
+                }
+            )
+        return torch.optim.AdamW(groups)
+
+    def _build_scheduler(self, transformers: Any) -> Any:
+        steps_per_epoch = max(
+            1,
+            math.ceil(len(self.data.entries) / self.recipe.gradient_accumulation_steps),
+        )
+        if self.max_steps is not None:
+            steps_per_epoch = min(steps_per_epoch, self.max_steps)
+        total_steps = max(1, steps_per_epoch * self.epochs)
+        warmup_steps = int(round(total_steps * self.recipe.warmup_ratio))
+        return transformers.get_cosine_schedule_with_warmup(
+            self._optimizer,
+            num_warmup_steps=warmup_steps,
+            num_training_steps=total_steps,
+        )
+
+    # -- image and batch preparation --------------------------------------
+
+    def _load_image(self, entry: dict[str, Any]) -> npt.NDArray[np.uint8]:
+        image_path = self.root / str(entry.get("image", ""))
+        if not image_path.is_file():
+            raise QwenTrainingError(
+                f"training image not found: '{image_path}'; the data manifest is broken"
+            )
+        decoded = cv2.imread(str(image_path), cv2.IMREAD_COLOR)
+        if decoded is None:
+            raise QwenTrainingError(f"cannot read training image: '{image_path}'")
+        rgb = cv2.cvtColor(decoded, cv2.COLOR_BGR2RGB)
+        return np.asarray(rgb, dtype=np.uint8)
+
+    def _prepare_image(self, entry: dict[str, Any]) -> npt.NDArray[np.uint8]:
+        return qwen.preprocess_image(self._load_image(entry), resolution=self.recipe.resolution)
+
+    def _to_tensors(self, batch: dict[str, Any], labels: Sequence[int] | None) -> dict[str, Any]:
+        torch = self._torch
+        tensors: dict[str, Any] = {}
+        for key, value in batch.items():
+            tensor = torch.as_tensor(value)
+            if key in {"input_ids", "mm_token_type_ids", "attention_mask"}:
+                if tensor.ndim == 1:
+                    tensor = tensor.unsqueeze(0)
+            tensors[key] = tensor.to(self._resolved_device)
+        if labels is not None:
+            tensors["labels"] = torch.as_tensor(
+                [list(labels)], dtype=torch.long, device=self._resolved_device
+            )
+        return tensors
+
+    def _build_prompt_batch(self, image: npt.NDArray[np.uint8], prompt: str) -> dict[str, Any]:
+        raw = self._processor.apply_chat_template(
+            [_user_message(image, prompt)],
+            tokenize=True,
+            return_dict=True,
+            return_tensors=None,
+            add_generation_prompt=True,
+        )
+        batch = dict(raw)
+        batch.pop("token_type_ids", None)
+        batch["input_ids"] = _flat_ids(batch["input_ids"])
+        if "mm_token_type_ids" in batch:
+            batch["mm_token_type_ids"] = _flat_ids(batch["mm_token_type_ids"])
+        return batch
+
+    def _step(self) -> None:
+        self._torch.nn.utils.clip_grad_norm_(self.model.parameters(), self.recipe.max_gradient_norm)
+        self._optimizer.step()
+        self._scheduler.step()
+        self._optimizer.zero_grad(set_to_none=True)
+
+    # -- training ----------------------------------------------------------
+
+    def train_epoch(self, epoch: int) -> float:
+        if not self._prepared:
+            self.prepare()
+        entries = list(self.data.entries)
+        random.Random(self.seed + epoch).shuffle(entries)
+        self.model.train()
+        losses: list[float] = []
+        pending = 0
+        steps = 0
+        self._optimizer.zero_grad(set_to_none=True)
+        for entry in entries:
+            if self.max_steps is not None and steps >= self.max_steps:
+                break
+            prompt_id = prompt_for_sample(str(entry.get("sample_id", "")), self.recipe.prompts)
+            image = self._prepare_image(entry)
+            label = str(entry.get("label", ""))
+            if not label.strip():
+                raise QwenTrainingError(
+                    f"training sample '{entry.get('sample_id')}' has an empty label"
+                )
+            batch, labels = build_batch_lists(
+                self._processor,
+                image,
+                _prompt_text(prompt_id),
+                label,
+                min_pixels=self.recipe.min_pixels,
+                max_pixels=self.recipe.max_pixels,
+            )
+            outputs = self.model(**self._to_tensors(batch, labels))
+            loss = outputs.loss
+            losses.append(float(loss.detach()))
+            (loss / self.recipe.gradient_accumulation_steps).backward()
+            pending += 1
+            if pending >= self.recipe.gradient_accumulation_steps:
+                self._step()
+                pending = 0
+                steps += 1
+        if pending:
+            if self.max_steps is None or steps < self.max_steps:
+                self._step()
+                steps += 1
+        if not losses:
+            raise QwenTrainingError("the training split produced no batches")
+        return sum(losses) / len(losses)
+
+    def validate(self, epoch: int) -> tuple[float, list[tuple[str, str]]]:
+        if not self._prepared:
+            self.prepare()
+        torch = self._torch
+        self.model.eval()
+        prompt = _prompt_text(self.recipe.eval_prompt)
+        losses: list[float] = []
+        predictions: list[tuple[str, str]] = []
+        with torch.no_grad():
+            for entry in self.data.validation_entries:
+                label = str(entry.get("label", ""))
+                if not label.strip():
+                    raise QwenTrainingError(
+                        f"validation sample '{entry.get('sample_id')}' has an empty label"
+                    )
+                image = self._prepare_image(entry)
+                batch, labels = build_batch_lists(
+                    self._processor,
+                    image,
+                    prompt,
+                    label,
+                    min_pixels=self.recipe.min_pixels,
+                    max_pixels=self.recipe.max_pixels,
+                )
+                outputs = self.model(**self._to_tensors(batch, labels))
+                losses.append(float(outputs.loss.detach()))
+
+                prompt_batch = self._build_prompt_batch(image, prompt)
+                prompt_tensors = self._to_tensors(prompt_batch, None)
+                with torch.inference_mode():
+                    generated = self.model.generate(
+                        **prompt_tensors,
+                        max_new_tokens=self.recipe.max_new_tokens,
+                        do_sample=False,
+                        use_cache=True,
+                    )
+                prompt_length = int(prompt_tensors["input_ids"].shape[-1])
+                trimmed = generated[:, prompt_length:]
+                decoded = self._processor.batch_decode(trimmed, skip_special_tokens=True)
+                predictions.append((label, str(decoded[0]).strip() if decoded else ""))
+        self.model.train()
+        if not losses:
+            raise QwenTrainingError("the validation split is empty")
+        return sum(losses) / len(losses), predictions
+
+    # -- checkpoints -------------------------------------------------------
+
+    def best_metrics(self) -> tuple[float, float]:
+        manifest = self.output / "checkpoint" / "best" / "best.json"
+        if not manifest.is_file():
+            return -1.0, float("inf")
+        try:
+            payload = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return -1.0, float("inf")
+        accuracy = payload.get("accuracy")
+        cer = payload.get("val_cer")
+        return (
+            float(accuracy) if isinstance(accuracy, (int, float)) else -1.0,
+            float(cer) if isinstance(cer, (int, float)) else float("inf"),
+        )
+
+    def mark_best(self, epoch: int, accuracy: float, cer: float) -> None:
+        if not self._prepared:
+            self.prepare()
+        best = self.output / "checkpoint" / "best"
+        best.mkdir(parents=True, exist_ok=True)
+        self.model.save_pretrained(str(best))
+        payload = {
+            "epoch": epoch,
+            "accuracy": float(accuracy),
+            "val_cer": float(cer) if math.isfinite(cer) else None,
+            "config_sha256": self.config.sha256,
+        }
+        (best / "best.json").write_text(
+            json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+
+    def save_checkpoint(self, epoch: int) -> Path:
+        if not self._prepared:
+            self.prepare()
+        latest = self.output / "checkpoint" / "latest"
+        latest.mkdir(parents=True, exist_ok=True)
+        self.model.save_pretrained(str(latest))
+        self._torch.save(self._optimizer.state_dict(), latest / "optimizer.pt")
+        self._torch.save(self._scheduler.state_dict(), latest / "scheduler.pt")
+        (latest / "latest.json").write_text(
+            json.dumps(
+                {
+                    "epoch": epoch,
+                    "config_sha256": self.config.sha256,
+                    "data_manifest_sha256": self.data.sha256,
+                },
+                indent=2,
+                sort_keys=True,
+            )
+            + "\n",
+            encoding="utf-8",
+        )
+        return latest
+
+    def load_checkpoint(self, epoch: int | None) -> None:
+        if not self._prepared:
+            self.prepare()
+        latest = self.output / "checkpoint" / "latest"
+        if not latest.is_dir():
+            raise QwenTrainingError(
+                f"cannot resume: checkpoint '{latest}' is missing; rerun without resume"
+            )
+        weights_path = latest / "adapter_model.safetensors"
+        if weights_path.is_file():
+            safetensors = _require("safetensors.torch")
+            weights = safetensors.load_file(str(weights_path))
+        else:
+            binary = latest / "adapter_model.bin"
+            if not binary.is_file():
+                raise QwenTrainingError(f"cannot resume: no adapter weights under '{latest}'")
+            weights = self._torch.load(str(binary), map_location=self._resolved_device)
+        self._peft.set_peft_model_state_dict(self.model, weights)
+        optimizer = latest / "optimizer.pt"
+        if optimizer.is_file():
+            self._optimizer.load_state_dict(
+                self._torch.load(str(optimizer), map_location=self._resolved_device)
+            )
+        scheduler = latest / "scheduler.pt"
+        if scheduler.is_file():
+            self._scheduler.load_state_dict(
+                self._torch.load(str(scheduler), map_location=self._resolved_device)
+            )
+
+    def export(self) -> Path:
+        if not self._prepared:
+            self.prepare()
+        best = self.output / "checkpoint" / "best"
+        if not best.is_dir():
+            accuracy, cer = self.best_metrics()
+            self.mark_best(self.epochs, max(accuracy, 0.0), cer)
+        transformers = self._transformers
+        torch = self._torch
+        try:
+            base = transformers.Qwen3VLForConditionalGeneration.from_pretrained(
+                self.base_checkpoint,
+                torch_dtype=torch.bfloat16,
+                attn_implementation="sdpa",
+            )
+            peft_model = self._peft.PeftModel.from_pretrained(base, str(best))
+            merged = peft_model.merge_and_unload()
+        except Exception as exc:
+            raise QwenTrainingError(f"cannot merge and export the best adapter: {exc}") from exc
+        target = self.output / "export"
+        target.mkdir(parents=True, exist_ok=True)
+        merged.save_pretrained(str(target))
+        self._processor.save_pretrained(str(target))
+        return target
+
+    # -- facts -------------------------------------------------------------
+
+    def gpu_hours(self) -> float:
+        if self._resolved_device == "cpu":
+            return 0.0
+        return (time.perf_counter() - self._started) / 3600.0
+
+    def current_lr(self) -> float | None:
+        if self._scheduler is None:
+            return None
+        try:
+            return float(self._scheduler.get_last_lr()[0])
+        except Exception:
+            return None
+
+
+# ---------------------------------------------------------------------------
+# Builder
+# ---------------------------------------------------------------------------
+
+
+def build_qwen_trainer(
+    config: TrainingConfig,
+    data: DataManifest,
+    root: Path,
+    output: Path,
+    device: str,
+    *,
+    vision: str | None = None,
+    epochs: int | None = None,
+    max_steps: int | None = None,
+) -> QwenLoraTrainer:
+    """Build the real ``qwen`` trainer for ``run_training``."""
+    recipe = load_lora_recipe(config, vision)
+    resolved_epochs = int(epochs if epochs is not None else recipe.epochs)
+    runtime = QwenRuntime(
+        config=config,
+        data=data,
+        root=root,
+        output=output,
+        device=device,
+        recipe=recipe,
+        epochs=resolved_epochs,
+        max_steps=max_steps,
+    )
+    return QwenLoraTrainer(
+        runtime=runtime,
+        recipe=recipe,
+        model=None,
+        base_checkpoint=config.base_checkpoint,
+        output=output,
+        epochs=resolved_epochs,
+        patience=recipe.early_stopping_patience,
+    )
+
+
+__all__ = [
+    "DEFAULT_PROMPTS",
+    "DEFAULT_VISION",
+    "VISION_MODES",
+    "LoraRecipe",
+    "QwenLoraTrainer",
+    "QwenRuntime",
+    "QwenTrainingError",
+    "build_batch_lists",
+    "build_qwen_trainer",
+    "canonical_vision",
+    "compute_labels",
+    "load_lora_recipe",
+    "prompt_for_sample",
+]

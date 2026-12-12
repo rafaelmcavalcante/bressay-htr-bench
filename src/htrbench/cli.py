@@ -260,6 +260,15 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Cap the batches walked per epoch (smoke/controlled runs only).",
     )
     train_parser.add_argument(
+        "--vision",
+        choices=("freeze_vit", "lora_llm"),
+        default=None,
+        help=(
+            "Qwen vision ablation (qwen only): 'freeze_vit' freezes the ViT and trains "
+            "LoRA on the LLM (default); 'lora_llm' also trains the ViT fully."
+        ),
+    )
+    train_parser.add_argument(
         "--resume", action="store_true", help="Continue from the last history epoch."
     )
     train_parser.add_argument(
@@ -796,6 +805,7 @@ def _train(args: argparse.Namespace) -> int:
             smoke_steps=args.smoke_steps,
             epochs_override=args.epochs,
             max_steps=args.max_steps,
+            vision=args.vision,
         )
     except TrainingError as exc:
         print(f"htrbench train: {exc}", file=sys.stderr)

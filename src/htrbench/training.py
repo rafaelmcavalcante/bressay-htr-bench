@@ -706,10 +706,16 @@ def run_training(
     smoke_steps: int = 8,
     epochs_override: int | None = None,
     max_steps: int | None = None,
+    vision: str | None = None,
     trainer_factory: TrainerFactory | None = None,
 ) -> TrainingResult:
     """Run the shared training pipeline and write the run artifacts."""
     config = load_training_config(config_path)
+    if vision is not None and config.model != "qwen":
+        raise TrainingError(
+            f"vision override '{vision}' is only valid with the qwen training backend, "
+            f"not '{config.model}'"
+        )
     if epochs_override is not None and epochs_override < 1:
         raise TrainingError("epochs_override must be at least 1")
     if max_steps is not None and max_steps < 1:
@@ -762,6 +768,7 @@ def run_training(
             trainer_factory,
             epochs_override=epochs_override,
             max_steps=max_steps,
+            vision=vision,
         )
         history_path = output / "history.jsonl"
         records: list[dict[str, Any]] = []
@@ -838,6 +845,7 @@ def run_training(
             weights_url,
             resumed_from_epoch,
             epochs=epochs,
+            vision=vision,
         )
         manifest["early_stopped"] = early_stopped
         if epochs_override is not None:
@@ -930,6 +938,7 @@ def _build_trainer(
     *,
     epochs_override: int | None = None,
     max_steps: int | None = None,
+    vision: str | None = None,
 ) -> Trainer:
     if factory is not None:
         return factory(
@@ -955,6 +964,23 @@ def _build_trainer(
                 root,
                 output,
                 device,
+                epochs=epochs_override,
+                max_steps=max_steps,
+            )
+        if config.model == "qwen":
+            from htrbench import qwen_training
+
+            if not data.validation_entries:
+                raise TrainingError(
+                    "real fine-tuning needs the validation split for checkpoint selection"
+                )
+            return qwen_training.build_qwen_trainer(
+                config,
+                data,
+                root,
+                output,
+                device,
+                vision=vision,
                 epochs=epochs_override,
                 max_steps=max_steps,
             )
@@ -1030,6 +1056,7 @@ def _training_manifest(
     resumed_from_epoch: int | None,
     *,
     epochs: int,
+    vision: str | None = None,
 ) -> dict[str, Any]:
     try:
         hardware = detect_hardware(device)
@@ -1076,6 +1103,11 @@ def _training_manifest(
         "config_sha256": config.sha256,
         "data_manifest_sha256": data.sha256,
     }
+    if config.model == "qwen":
+        from htrbench.qwen_training import canonical_vision
+
+        configured_vision = config.training.get("vision")
+        adaptation["vision"] = canonical_vision(vision if vision is not None else configured_vision)
     if weights_url:
         adaptation["weights_url"] = weights_url
     return {

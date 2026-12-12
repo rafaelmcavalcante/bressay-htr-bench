@@ -31,6 +31,7 @@ dev = [
   "types-pyyaml>=6.0",
 ]
 ml = [
+  "peft>=0.22.0",
   "torch>=2.14",
   "torchvision>=0.28.0",
   "transformers>=4.57",
