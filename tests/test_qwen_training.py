@@ -1684,12 +1684,23 @@ class _CallableModel:
         self.forward_calls += 1
         return types.SimpleNamespace(loss=_FakeLoss(0.5))
 
+    def save_pretrained(self, directory) -> None:
+        path = Path(directory)
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "adapter_model.bin").write_bytes(b"adapter")
+
 
 class _SteppingOptimizer:
-    param_groups = [{"lr": 0.0001}]
+    param_groups = [{"lr": 0.0001}, {"lr": 0.0001}]
+
+    def __init__(self) -> None:
+        self.loaded: list[object] = []
 
     def zero_grad(self, set_to_none: bool = True) -> None:
         pass
+
+    def load_state_dict(self, state) -> None:
+        self.loaded.append(state)
 
 
 def training_runtime(tmp_path: Path, *, recipe=None):
