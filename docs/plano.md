@@ -89,13 +89,14 @@ para 9–11 GPU-h após a medição do controlada).
 
 A medição do 8B controlada foi **3,28 GPU-h** para 19.561 linhas × 2 épocas. O
 melhor-esforço tem ~3× os passos, então a estimativa é 9–11 GPU-h e o run pode
-precisar de retomada. O split `training` tem apenas **2.735 parágrafos** (contra
-19.565 linhas e 270.302 palavras); a mistura de 60k precisa declarar as
-proporções e a política de oversampling no config.
+precisar de retomada. O split `training` tem apenas **2.735 parágrafos** (2.733
+após a limpeza de labels; contra 19.565 linhas e 270.302 palavras); a mistura
+de 60k precisa declarar as proporções e a política de oversampling no config.
 
 O config [`configs/treino/qwen_8b_melhor_esforco.yaml`](../configs/treino/qwen_8b_melhor_esforco.yaml)
 fixa a mistura melhor-esforço em 60.000 linhas (35.439 palavras, 19.561 linhas e
-5.000 parágrafos a partir de 2.735 únicos, repetição explícita `max_repeat: 2`),
+5.000 parágrafos a partir de 2.735 no índice (2.733 após a limpeza), repetição
+explícita `max_repeat: 2`),
 com validação de 256/256/128 e seleção do checkpoint por CER macro (peso igual
 por nível).
 

@@ -48,8 +48,8 @@ significado neste projeto.
 - **Trilha melhor-esforço** — cada família com o máximo de dados que sua
   arquitetura aceita. É a base da conclusão de custo-benefício. No Qwen 8B, o
   slug é `melhor-esforco` e a config `qwen_8b_melhor_esforco.yaml` treina 60.000
-  linhas (35.439 palavras, 19.561 linhas, 5.000 parágrafos a partir de 2.735
-  únicos).
+  linhas (35.439 palavras, 19.561 linhas, 5.000 parágrafos a partir de 2.735 no
+  índice, 2.733 após a limpeza).
 - **CER macro (`cer_macro`)** — média do CER por nível com peso igual
   (palavras, linhas, parágrafos). É a métrica de seleção do checkpoint na
   trilha melhor-esforço; empate é desempatado pela acurácia macro.

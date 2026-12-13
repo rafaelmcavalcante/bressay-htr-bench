@@ -108,10 +108,11 @@ LoRA do controlada (mesmo config exceto `save_steps` e `checkpoint_repo`):
 |---|---:|---:|---:|
 | palavras | 35.439 | 35.439 | 1× |
 | linhas | 19.561 | 19.561 | 1× |
-| parágrafos | 5.000 | 2.735 | 1,83× |
+| parágrafos | 5.000 | 2.733 | 1,83× |
 
-- `max_repeat: 2`: os 2.265 parágrafos repetidos entram como cópias explícitas
-  (`copy: 2`) no manifesto, não como reamostragem por época;
+- `max_repeat: 2`: os 2.267 parágrafos repetidos entram como cópias explícitas
+  (`copy: 2`) no manifesto, não como reamostragem por época. O índice tem 2.735
+  parágrafos; a limpeza de labels remove 2 e deixa 2.733 únicos;
 - validação de **256 palavras + 256 linhas + 128 parágrafos**, gerada com os caps
   `MAX_NEW_TOKENS` de 16/72/504 por nível;
 - seleção do checkpoint por **CER macro** (`cer_macro`, média com peso igual por

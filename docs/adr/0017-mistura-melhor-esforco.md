@@ -12,9 +12,9 @@ granularidade de parágrafo, que é justamente onde o VLM tem vantagem, e fazia
 uma melhora em um nível mascarar uma piora em outro.
 
 O split `training` do BRESSAY limpa tem 35.439 palavras, 19.561 linhas e apenas
-2.735 parágrafos. Uma mistura de **60.000** linhas não fecha sem repetir
-parágrafos; repetir em silêncio tornaria a comparação com o controlada
-irreproduzível.
+2.735 parágrafos (2.733 após a remoção de labels vazios). Uma mistura de
+**60.000** linhas não fecha sem repetir parágrafos; repetir em silêncio tornaria
+a comparação com o controlada irreproduzível.
 
 ## Decisão
 
@@ -25,7 +25,7 @@ irreproduzível.
   |---|---:|---:|---:|---:|
   | palavras | 35.439 | 59,1% | 35.439 | 1× |
   | linhas | 19.561 | 32,6% | 19.561 | 1× |
-  | parágrafos | 5.000 | 8,3% | 2.735 | 1,83× |
+  | parágrafos | 5.000 | 8,3% | 2.733 | 1,83× |
   | **total** | **60.000** | **100%** | | |
 
   O sampler faz **um sorteio** com seed 42 (seed por nível = seed + índice do
@@ -34,7 +34,7 @@ irreproduzível.
 - **Cópias explícitas, nunca rebalanceamento.** Se um nível tem menos amostras
   únicas que o pedido, o sampler repete até `max_repeat` cópias, gravadas na
   linha do manifesto (campo `copy`). Se ainda faltar, falha nomeando nível,
-  pedido e únicos. Os 2.735 parágrafos geram 2.265 cópias explícitas
+  pedido e únicos. Os 2.733 parágrafos limpos geram 2.267 cópias explícitas
   (`copy=2`), o que dá o fator efetivo de 1,83×.
 - **Exclusão por página.** O sampler exclui páginas de qualquer split diferente
   de `training` e as páginas/ids de `--eval-samples`, não só `sample_id`.
