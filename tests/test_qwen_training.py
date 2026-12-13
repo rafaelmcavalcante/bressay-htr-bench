@@ -679,8 +679,11 @@ class _FakeScheduler:
         self.last_epoch = 0
         self.loaded: list[object] = []
         self.stepped: list[tuple[object, ...]] = []
+        self._get_lr_called_within_step = False
+        self.lr_calls_with_flag: list[bool] = []
 
     def get_lr(self):
+        self.lr_calls_with_flag.append(self._get_lr_called_within_step)
         return [0.125, 0.25]
 
     def get_last_lr(self):
@@ -796,6 +799,8 @@ class TestLoadCheckpointResume:
         assert runtime._optimizer.param_groups[0]["lr"] == pytest.approx(0.125)
         assert runtime._optimizer.param_groups[1]["lr"] == pytest.approx(0.25)
         assert runtime.current_lr() == pytest.approx(0.125)
+        assert runtime._scheduler.lr_calls_with_flag == [True]
+        assert runtime._scheduler._get_lr_called_within_step is False
         assert runtime._torch.loaded == ["adapter_model.bin", "optimizer.pt"]
 
     @pytest.mark.parametrize(
@@ -841,9 +846,21 @@ class TestLoadCheckpointResume:
         latest.write_text(json.dumps(payload), encoding="utf-8")
 
         with pytest.raises(QwenTrainingError, match="epoch"):
-            runtime.load_checkpoint(1)
+            runtime.load_checkpoint(None)
 
         assert runtime._peft.loaded == []
+        assert runtime._torch.loaded == []
+
+    def test_best_epoch_reads_the_best_manifest(self, tmp_path: Path) -> None:
+        runtime = self._runtime(tmp_path)
+        best = runtime.output / "checkpoint" / "best"
+        best.mkdir(parents=True)
+        (best / "best.json").write_text(json.dumps({"epoch": 3}), encoding="utf-8")
+
+        assert runtime.best_epoch() == 3
+
+        (best / "best.json").write_text("not json", encoding="utf-8")
+        assert runtime.best_epoch() is None
 
 
 class _SeedVisual:
@@ -920,7 +937,7 @@ class _SeedPeft:
 
 
 class TestPrepareSeeding:
-    def test_seeds_torch_and_cuda_before_loading_the_model(
+    def test_seeds_torch_and_cuda_with_the_configured_seed(
         self, tmp_path: Path, monkeypatch
     ) -> None:
         from htrbench import qwen_training
@@ -951,7 +968,7 @@ class TestPrepareSeeding:
             sha256="config-sha",
             model="qwen",
             base_checkpoint=QWEN_BASE_CHECKPOINT,
-            data={"seed": 42},
+            data={"seed": 7},
             training={"method": "lora", "epochs": 2, "learning_rate": 0.0001},
             export={},
             raw={},
@@ -978,14 +995,14 @@ class TestPrepareSeeding:
 
         runtime.prepare()
 
-        assert torch.seeds == [42]
-        assert torch.cuda_seeds == [42]
+        assert torch.seeds == [7]
+        assert torch.cuda_seeds == [7]
         assert visual.flags == [False]
         assert runtime._prepared is True
 
 
 class TestBestEpochFallback:
-    def test_describe_uses_best_json_epoch_when_resumed_without_improvement(self) -> None:
+    def test_describe_uses_the_runtime_best_epoch_when_resumed_without_improvement(self) -> None:
         from htrbench.qwen_training import QwenLoraTrainer
 
         runtime = FakeQwenRuntime({})
