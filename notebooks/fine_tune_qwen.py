@@ -1,9 +1,15 @@
-"""Thin molab entry point for the Qwen 4B LoRA fine-tuning (#15).
+"""Thin molab entry point for the Qwen3-VL 4B LoRA fine-tuning (#15).
 
-The notebook clones the repository, prepares ``.venv`` with the ``ml`` group,
-downloads the dataset/weights and starts ``htrbench train`` in the background.
-It never trains or computes metrics inline; the collected ``manifest.json`` and
-``history.jsonl`` are the source of the numbers.
+The notebook is the only file molab syncs. It clones the repository, prepares
+``.venv`` with the ``ml`` group, downloads the dataset/weights and starts
+``htrbench train`` in the background. It never trains or computes metrics
+inline: the collected ``manifest.json`` and ``history.jsonl`` are the source of
+the numbers.
+
+It is parameterized by ``model`` (``qwen-4b``), ``track`` (``controlada``) and
+``vision`` (``freeze_vit``/``lora_llm``), so the two vision-ablation runs come
+from the same file. The run id defaults to
+``ft-qwen-4b-controlada-<vision>`` and can be overridden with text.
 """
 
 import marimo
@@ -22,14 +28,17 @@ def imports():
 @app.cell
 def intro(mo):
     mo.md("""
-    # fine-tuning do Qwen 4B (#15)
+    # fine-tuning do Qwen3-VL 4B com LoRA (#15)
 
     Este notebook **não treina** nem calcula métricas: ele clona o repositório,
     baixa dataset/pesos e chama `htrbench train` em segundo plano. O run grava
     `manifest.json`, `history.jsonl`, `run.log`, `run.exit` e o checkpoint
-    `save_pretrained` em `results/<run_id>/`.
+    exportado (`save_pretrained`, já com `merge_and_unload`) em
+    `results/<run_id>/`.
 
-    Anexe a GPU RTX Pro 6000, abra **Pair with an agent**, guarde o token em
+    Selecione **modelo**, **trilha** e **visão** (`freeze_vit` ou `lora_llm`); o
+    mesmo arquivo cobre as duas pernas da ablação. Anexe a GPU RTX Pro 6000,
+    abra **Pair with an agent**, guarde o token em
     `~/.config/htrbench/molab-token` (modo 600) e use **Retomar** após uma
     sessão de 12 h.
     """)
@@ -38,15 +47,50 @@ def intro(mo):
 
 @app.cell
 def parameters(mo):
+    model = mo.ui.dropdown(options=("qwen-4b",), value="qwen-4b", label="Modelo")
+    track = mo.ui.dropdown(options=("controlada",), value="controlada", label="Trilha")
+    vision = mo.ui.dropdown(
+        options=("freeze_vit", "lora_llm"), value="freeze_vit", label="Ablação de visão"
+    )
     branch = mo.ui.text(value="main", label="Branch")
-    config = mo.ui.text(value="configs/treino/qwen.yaml", label="Config versionada")
-    run_id = mo.ui.text(value="ft-qwen", label="Run id")
+    config = mo.ui.text(value="configs/treino/qwen_4b_lora.yaml", label="Config versionada")
+    run_id_override = mo.ui.text(value="", label="Run id (vazio = automático)")
     resume = mo.ui.switch(value=False, label="Retomar do último checkpoint")
     force = mo.ui.switch(value=False, label="Refazer o run")
     fetch_data = mo.ui.switch(value=True, label="Baixar dataset se estiver ausente")
     download_weights = mo.ui.switch(value=True, label="Baixar pesos Qwen3-VL-4B no setup")
-    mo.vstack([branch, config, run_id, resume, force, fetch_data, download_weights])
-    return branch, config, download_weights, fetch_data, force, resume, run_id
+    mo.vstack(
+        [
+            model,
+            track,
+            vision,
+            config,
+            run_id_override,
+            resume,
+            force,
+            fetch_data,
+            download_weights,
+        ]
+    )
+    return (
+        branch,
+        config,
+        download_weights,
+        fetch_data,
+        force,
+        model,
+        resume,
+        run_id_override,
+        track,
+        vision,
+    )
+
+
+@app.cell
+def identifiers(model, run_id_override, track, vision):
+    run_id = run_id_override.value.strip() or f"ft-{model.value}-{track.value}-{vision.value}"
+    weights_url = f"https://huggingface.co/ramorca/qwen3-vl-4b-bressay-{vision.value}"
+    return run_id, weights_url
 
 
 @app.cell
@@ -129,6 +173,7 @@ def setup_environment(
     ROOT,
     Path,
     branch,
+    config,
     download_weights,
     fetch_data,
     json,
@@ -179,6 +224,7 @@ def setup_environment(
 
     timings = {
         "branch": branch.value,
+        "config": config.value,
         "clone_seconds": round(clone_seconds, 2),
         "deps_seconds": round(deps_seconds, 2),
         "dataset_seconds": round(dataset_seconds, 2),
@@ -217,12 +263,14 @@ def launch_training(
     subprocess,
     threading,
     time,
+    vision,
+    weights_url,
 ):
     mo.stop(not launch.value, mo.md("Clique em **2. Treinar** depois do setup."))
     _python = REPO_DIR / ".venv/bin/python"
     mo.stop(not _python.is_file(), mo.md("Rode o **1. Preparar ambiente** primeiro."))
 
-    _target = REPO_DIR / "results" / run_id.value
+    _target = REPO_DIR / "results" / run_id
     _target.mkdir(parents=True, exist_ok=True)
     pid_path = _target / "run.pid"
     _exit_path = _target / "run.exit"
@@ -252,7 +300,11 @@ def launch_training(
         "--device",
         "gpu",
         "--run-id",
-        run_id.value,
+        run_id,
+        "--vision",
+        vision.value,
+        "--weights-url",
+        weights_url,
     ]
     if resume.value:
         _command.append("--resume")
@@ -293,7 +345,7 @@ def refresh_button(mo):
 @app.cell
 def status(REPO_DIR, json, mo, os, process_alive, refresh, run_id, time):
     refresh  # noqa: B018
-    _target = REPO_DIR / "results" / run_id.value
+    _target = REPO_DIR / "results" / run_id
     _exit_path = _target / "run.exit"
     manifest_path = _target / "manifest.json"
     history_path = _target / "history.jsonl"
@@ -363,7 +415,7 @@ def collect_help(REPO_DIR, mo, run_id):
     ```bash
     uv run htrbench collect --url "$MOLAB_URL" \\
       --notebook "$(cat ~/.config/htrbench/molab-notebook)" \\
-      --token-file ~/.config/htrbench/molab-token --run-id {run_id.value}
+      --token-file ~/.config/htrbench/molab-token --run-id {run_id}
     ```
 
     O coletor aceita `manifest.json`, `history.jsonl`, `run.log`, `run.exit` e

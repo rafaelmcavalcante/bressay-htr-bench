@@ -1,7 +1,7 @@
 # Receita de fine-tuning — PaddleOCR e TrOCR
 
 Status: aprovada em 2026-12-07. Cobre o recognizer do PaddleOCR (#13) e o TrOCR
-(#14). A receita LoRA do Qwen continua no [`plano.md`](plano.md), seção 5.
+(#14). A receita LoRA do Qwen fica em [`treino-qwen.md`](treino-qwen.md) (#15).
 
 Este documento é a referência operacional; os valores consumidos pelo harness
 ficam em `configs/treino/paddle_rec.yaml` e `configs/treino/trocr.yaml`. Quando
