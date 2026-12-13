@@ -678,6 +678,9 @@ class _FakeOptimizer:
         self.param_groups = [{"lr": 1.0}, {"lr": 2.0}]
         self.loaded: list[object] = []
 
+    def state_dict(self):
+        return {"step": 1}
+
     def load_state_dict(self, state):
         self.loaded.append(state)
 
@@ -1589,22 +1592,51 @@ class TestWriteCheckpoint:
 
         assert uploads == [], "the 4B recipe has no checkpoint_repo, so nothing is uploaded"
 
-    def test_save_checkpoint_records_the_completed_epoch(self, tmp_path: Path) -> None:
+    def test_save_checkpoint_records_the_completed_epoch(self, tmp_path: Path, monkeypatch) -> None:
+        from htrbench import qwen_training
+
         uploads: list[tuple[Path, str]] = []
-        runtime = checkpoint_runtime(
+        runtime = training_runtime(
             tmp_path,
-            recipe=make_recipe(checkpoint_repo=QWEN_8B_CHECKPOINT_REPO),
+            recipe=make_recipe(
+                gradient_accumulation_steps=1, checkpoint_repo=QWEN_8B_CHECKPOINT_REPO
+            ),
             uploader=lambda directory, repo: uploads.append((directory, repo)),
         )
+        monkeypatch.setattr(qwen_training, "build_batch_lists", lambda *a, **k: ({"ids": 1}, [1]))
 
+        runtime.train_epoch(1)
         written = runtime.save_checkpoint(1)
 
         assert written == runtime.output / "checkpoint" / "latest"
         payload = json.loads((written / "latest.json").read_text(encoding="utf-8"))
         assert payload["epoch"] == 1
         assert payload["epoch_complete"] is True
-        assert payload["batch_in_epoch"] == 80, "a completed epoch processed every sample"
-        assert [repo for _, repo in uploads] == [QWEN_8B_CHECKPOINT_REPO]
+        assert payload["batch_in_epoch"] == 8, "a completed epoch processed every sample"
+        assert payload["global_step"] == 8, "grad_accum 1 over 8 samples -> 8 optimizer steps"
+        assert uploads and uploads[-1][1] == QWEN_8B_CHECKPOINT_REPO, (
+            "train_epoch writes its own epoch-end checkpoint, so the last upload is the one "
+            "save_checkpoint made for the configured repo"
+        )
+
+    def test_a_truncated_epoch_records_a_coherent_partial_checkpoint(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        from htrbench import qwen_training
+
+        runtime = training_runtime(tmp_path, recipe=make_recipe(gradient_accumulation_steps=1))
+        runtime.max_steps = 2
+        monkeypatch.setattr(qwen_training, "build_batch_lists", lambda *a, **k: ({"ids": 1}, [1]))
+
+        runtime.train_epoch(1)
+        written = runtime.save_checkpoint(1)
+
+        runtime.load_checkpoint(1)
+
+        payload = json.loads((written / "latest.json").read_text(encoding="utf-8"))
+        assert payload["epoch_complete"] is False, "max_steps truncated the epoch"
+        assert payload["batch_in_epoch"] == 2, "only the consumed samples may be recorded"
+        assert payload["global_step"] == 2
 
 
 class TestResumeState:
@@ -1669,6 +1701,9 @@ class _FakeLoss:
     def __float__(self) -> float:
         return self.value
 
+    def __truediv__(self, value: float):
+        return _FakeLoss(self.value / value)
+
     def backward(self) -> None:
         pass
 
@@ -1699,13 +1734,16 @@ class _SteppingOptimizer:
     def zero_grad(self, set_to_none: bool = True) -> None:
         pass
 
+    def state_dict(self) -> dict[str, int]:
+        return {"step": 1}
+
     def load_state_dict(self, state) -> None:
         self.loaded.append(state)
 
 
-def training_runtime(tmp_path: Path, *, recipe=None):
+def training_runtime(tmp_path: Path, *, recipe=None, uploader=None):
     """A QwenRuntime wired for train_epoch without torch (fakes everywhere)."""
-    runtime = checkpoint_runtime(tmp_path, recipe=recipe, entries_count=8)
+    runtime = checkpoint_runtime(tmp_path, recipe=recipe, entries_count=8, uploader=uploader)
     runtime.model = _CallableModel()
     runtime._optimizer = _SteppingOptimizer()
     steps: list[int] = []
