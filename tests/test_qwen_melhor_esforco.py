@@ -158,9 +158,9 @@ class TestMacroSelection:
                 "paragraphs": {"loss": 0.2, "pairs": [("abcd", "abxx")]},
             },
             2: {
-                "words": {"loss": 0.1, "pairs": [("abcde", "abcde")]},  # words improve...
-                "lines": {"loss": 0.3, "pairs": [("abcd", "axxd")]},  # ...lines worsen
-                "paragraphs": {"loss": 0.3, "pairs": [("abcd", "xxxx")]},  # ...paragraphs sink
+                "words": {"loss": 0.1, "pairs": [("abcde", "abcde")]},
+                "lines": {"loss": 0.3, "pairs": [("abcd", "axxd")]},
+                "paragraphs": {"loss": 0.3, "pairs": [("abcd", "xxxx")]},
             },
         }
         runtime = _LevelRuntime(epochs)
@@ -189,11 +189,6 @@ class TestMacroSelection:
     def test_macro_cer_tie_is_broken_by_macro_accuracy(self, tmp_path: Path) -> None:
         from htrbench.qwen_training import QwenLoraTrainer
 
-        # Per-level CER means are identical across the two epochs (macro CER
-        # tie), but epoch 2 makes lines/paragraphs exact while the words keep
-        # the same mean CER with fewer exact pairs. The flat accuracy ties at
-        # 0.6 and the flat CER gets WORSE, so today's flat accuracy/CER
-        # selection keeps epoch 1; only the macro tie-break may crown epoch 2.
         words_1 = [("abcdefgh", "abcdefgh")] * 6 + [("abcdefgh", "xxxxefgh")] * 2
         words_2 = [("abcdefgh", "abcdefgh")] * 4 + [("abcdefgh", "xxxxxxgh")] * 4
         epochs = {

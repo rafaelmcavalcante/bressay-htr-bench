@@ -140,8 +140,6 @@ class TestQwenMelhorEsforcoNotebook:
         assert "configs/treino/qwen_8b_melhor_esforco.yaml" in text, (
             "the (model, track) mapping must point qwen-8b/melhor-esforco at the new config"
         )
-        # The existing 4b/8b config paths are already asserted by
-        # TestTrainingNotebooks and TestQwen8BFineTuneNotebook.
 
     def test_hf_token_setup_publicar_export_and_no_inline_execution(self) -> None:
         text = NOTEBOOKS["qwen"].read_text(encoding="utf-8")
@@ -151,8 +149,6 @@ class TestQwenMelhorEsforcoNotebook:
         assert "3. Publicar export" in text
         assert "hf upload" in text, "publishing must run hf upload on results/<run_id>/export"
         assert "--repo-type model" in text
-        # Inline training/metrics remain forbidden: already covered for all
-        # notebooks by TestTrainingNotebooks.test_notebooks_do_not_train_or_score_inline.
 
 
 class TestMelhorEsforcoDocs:

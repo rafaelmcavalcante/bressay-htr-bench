@@ -77,6 +77,4 @@ class TestMetricsLevelParagraph:
         assert result.returncode == 0, result.stderr
         manifest = read_manifest(output)
         assert manifest["level"] == "paragraphs"
-        # Under the paragraph rule: primary EM 1, compare EM 0 -> estimate -1.
-        # A compare path that ignores --level would flip the sign to +1.
         assert manifest["paired"]["estimate"] == pytest.approx(-1.0)

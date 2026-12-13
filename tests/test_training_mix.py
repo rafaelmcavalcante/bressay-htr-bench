@@ -131,6 +131,7 @@ def write_mixed_config(tmp_path: Path, **overrides: object) -> Path:
             "validation_split": "validation",
             "validation": {"words": 1, "lines": 1, "paragraphs": 1},
             "label_cleanup": "bressay_artifacts",
+            "max_text_length": 2048,
         },
         "training": {
             "optimizer": "AdamW",
@@ -408,8 +409,6 @@ class TestPageExclusion:
         good_pages = [f"good-{i:03d}" for i in range(12)]
         for page in good_pages:
             entries.append(make_entry("training", "lines", page, f"{page}-L01", f"texto {page}"))
-        # One training entry per contested page; the same page reappears in
-        # validation/test (different sample id) or in the eval-samples file.
         contested = {
             "shared-val": make_entry(
                 "training", "lines", "shared-val", "bad-val-01", "texto shared-val"
@@ -502,7 +501,9 @@ class TestMaxTextLength:
 
         entries: list[dict] = [
             make_entry("training", "words", "train-w-000", "words-000-01", "palavra"),
+            make_entry("training", "words", "train-w-001", "words-001-01", "outra"),
             make_entry("training", "lines", "train-l-000", "lines-000-01", "linha única"),
+            make_entry("training", "lines", "train-l-001", "lines-001-01", "outra linha"),
             make_entry(
                 "training",
                 "paragraphs",
