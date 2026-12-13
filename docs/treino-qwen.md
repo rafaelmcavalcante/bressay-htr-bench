@@ -24,7 +24,7 @@ e a documentação de LoRA do [PEFT](https://huggingface.co/docs/peft)
 | lr | 1e-4 | ms-swift | LR de LoRA recomendado; com posto 16 não precisa do LR de full fine-tuning |
 | scheduler | cosine | ms-swift | Padrão do ms-swift para fine-tuning curto |
 | warmup | 5% (0.05) | ms-swift | Evita um primeiro passo grande sobre um adaptador recém-inicializado |
-| épocas | 2 | orçamento de 12 h | 19.561 linhas, batch 1 e grad accum 8; early stopping com paciência 1 |
+| épocas | 2 | orçamento de 12 h | 19.561 linhas, batch 1 e grad accum 8; early stopping com paciência 1 por acurácia de validação (desempate por CER) |
 | freeze_vit | true (`freeze_vit`); false em `lora_llm` | ms-swift + CONTEXT | `freeze_vit` é o default do ms-swift; `lora_llm` treina o ViT por completo (`vit_lr` separado) |
 | resolução | default (min 1.024 / max 16.777.216 px) | README Qwen3-VL | Área nativa preservada, a mesma da inferência zero-shot; limites do processador |
 | batch | 1 com grad accum 8 (efetivo 8) | orçamento da GPU | Cabe na GPU com gradient checkpointing; mantém o passo efetivo do ms-swift |
@@ -72,9 +72,35 @@ Dois runs controlados, um por modo de visão, na GPU RTX Pro 6000 do molab
 - `manifest.json`, `history.jsonl`, `run.log` e `run.exit` são coletados com
   `htrbench collect` e versionados em `results/<run_id>/`;
 - cada época é salva em `checkpoint/latest` e enviada para um repo privado do
-  HF. A sessão pode ser dividida: o run é retomado com `--resume`, o scheduler é
-  reconstruído para o orçamento total (2 épocas) e avançado até os passos já
-  concluídos. Os dois runs usam o mesmo esquema de retomada.
+  HF. A sessão pode ser dividida: o run é retomado com `--resume`. No run do 4B,
+  a época 1 rodou com o cosseno de 1 época; ao retomar para a época 2, o
+  scheduler foi reconstruído para o orçamento total de 2 épocas e avançado até
+  os passos concluídos, sem restaurar o `scheduler.pt` antigo. Os dois runs usam
+  o mesmo esquema de retomada.
+
+### Sessões longas e retomada (8B)
+
+O protocolo acima retoma por época, o que basta para o 4B (cada época levou
+~1,6–1,9 h). No 8B (#16/#17) o orçamento é maior e a sessão de 12 h pode
+terminar no meio de uma época; por isso o checkpoint passa a ser a cada
+`save_steps` (200 passos no #16), não só no fim da época.
+
+O contrato de retomada para o 8B:
+
+- `checkpoint/latest` guarda o adapter, `optimizer.pt` e `latest.json` com
+  `epoch`, `global_step`, `batch_in_epoch`, `config_sha256` e
+  `data_manifest_sha256`;
+- o checkpoint é enviado ao repo privado do HF logo após ser gravado, porque a
+  VM pode cair antes do fim da época;
+- `--resume` valida os hashes de config e dados, retoma o iterator no
+  `batch_in_epoch` e avança o scheduler para `global_step`; o scheduler é
+  reconstruído para o orçamento total, como no 4B;
+- o teste de retomada do #16 falha se o estado errado for reutilizado;
+- a avaliação e a publicação rodam em sessão separada, a partir do export no
+  HF, para não competir com o treino.
+
+Esse mecanismo intra-época ainda não está implementado no backend do 4B, que
+salva por época; ele é escopo do #16.
 
 Smoke real (1 época, poucos passos) antes dos runs de 12 h:
 
