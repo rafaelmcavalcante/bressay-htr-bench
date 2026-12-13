@@ -32,7 +32,8 @@ e a documentação de LoRA do [PEFT](https://huggingface.co/docs/peft)
 Detalhes que não estão na tabela e também vêm do config:
 
 - `lora_dropout: 0.05`, `weight_decay: 0.0`, `max_gradient_norm: 1.0`;
-- `precision: bf16`, `gradient_checkpointing: true`, `use_cache: false`;
+- `precision: bf16`, `gradient_checkpointing: true`; o runtime desliga
+  `use_cache` no treino e o reativa na validação (não é uma chave do config);
 - `vit_learning_rate: 1e-6` no modo `lora_llm` (o ViT é treinado por completo,
   não com LoRA);
 - `prompts: [faithful, simple, strict]` no treino, com `eval_prompt: faithful`;
@@ -75,8 +76,9 @@ Dois runs controlados, um por modo de visão, na GPU RTX Pro 6000 do molab
   HF. A sessão pode ser dividida: o run é retomado com `--resume`. No run do 4B,
   a época 1 rodou com o cosseno de 1 época; ao retomar para a época 2, o
   scheduler foi reconstruído para o orçamento total de 2 épocas e avançado até
-  os passos concluídos, sem restaurar o `scheduler.pt` antigo. Os dois runs usam
-  o mesmo esquema de retomada.
+  os passos concluídos, sem restaurar o `scheduler.pt` antigo; o
+  `scheduler.pt` não é mais gravado, e o passo concluído é a fonte da verdade.
+  Os dois runs usam o mesmo esquema de retomada.
 
 ### Sessões longas e retomada (8B)
 
