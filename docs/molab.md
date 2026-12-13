@@ -208,7 +208,30 @@ O `manifest.json` de cada run do Paddle registra `device`, `engine` e
   `run.log` do run antigo ficam no sandbox.
 - **A branch clonada é a `main`.** O default do notebook é `branch=main`. Para
   testar o código de um PR, troque o campo **Branch** na célula de parâmetros
-  antes do setup, sem editar o arquivo.
+  antes do setup, sem editar o arquivo. Em `fine_tune_qwen.py` o campo
+  `branch` existia, mas não estava no `mo.vstack`; se ele não aparecer, o setup
+  clona `main` silenciosamente. Confira o clone e, se preciso, corrija pelo
+  kernel (ver abaixo).
+
+## Lições do treino 8B (#16)
+
+- **Preflight do clone.** Antes de treinar, confirme
+  `git -C /tmp/bressay-htr-bench rev-parse --abbrev-ref HEAD` (tem que ser a
+  branch do run) e a existência de `configs/treino/<config>.yaml`. Se o setup
+  clonou `main`, rode
+  `git fetch origin <branch> && git reset --hard FETCH_HEAD` pelo
+  `marimo pair execute` e só então inicie o treino.
+- **`HF_TOKEN`.** O notebook não lê `/marimo/.env`. Carregue o token no
+  ambiente do kernel antes do treino (sem imprimir o valor) ou use o painel
+  **Secrets**; o processo de treino herda o `HF_TOKEN` e envia os checkpoints
+  ao repo privado.
+- **Publicação.** O treino grava `results/<run_id>/export/`, mas não faz
+  upload. Publique com
+  `hf upload <repo> results/<run_id>/export . --repo-type model` e confira o
+  `README.md` (model card) no repo público.
+- **Setup longo.** `uv sync --group ml --locked` pode passar do timeout do
+  `pair execute`; rode em segundo plano (`Popen` + log) e acompanhe o log em
+  vez de repetir o comando.
 
 ## O que não persiste
 

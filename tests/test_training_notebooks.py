@@ -77,6 +77,19 @@ class TestQwenFineTuneNotebook:
         assert "--vision" in text
 
 
+class TestQwen8BFineTuneNotebook:
+    def test_dropdown_offers_qwen_8b_with_config_download_and_weights(self) -> None:
+        text = NOTEBOOKS["qwen"].read_text(encoding="utf-8")
+
+        assert "qwen-8b" in text, "the model dropdown must offer qwen-8b"
+        assert "configs/treino/qwen_4b_lora.yaml" in text
+        assert "configs/treino/qwen_8b_lora.yaml" in text, (
+            "the config path must be derived from the selected model"
+        )
+        assert "Qwen/Qwen3-VL-8B-Instruct" in text, "setup must download the 8B checkpoint"
+        assert "qwen3-vl-8b-bressay-" in text, "the 8B weights URL uses track and vision"
+
+
 def test_adr_0015_records_the_per_tool_training_notebooks() -> None:
     text = (REPO_ROOT / "docs" / "adr" / "0015-molab-pair.md").read_text(encoding="utf-8")
 

@@ -225,3 +225,14 @@ O notebook é validado no marimo com `make notebook-check`; o alvo faz parte de
   recortes de linha, o detector não é usado (ADR 0003).
 - A ablação de pré-processamento é tratada na issue de benchmark com
   pré-processamento (#41) e consome estes checkpoints ajustados no #18.
+
+## Extensão do #17 (melhor-esforço)
+
+O contrato atual de `history.jsonl` é por época e agregado. O treino do #17 usa
+60 mil amostras mistas (palavras, linhas e parágrafos) e precisa de perda de
+treino/validação por nível. A extensão deve manter os campos atuais e
+acrescentar `train_loss_by_level`/`val_loss_by_level` (e a contagem/proporção
+por nível no manifest). A seleção do checkpoint e o early stopping passam a usar
+uma métrica por nível (ex.: CER macro), definida no ticket do #17 antes da
+implementação; o sampler misto também precisa garantir que nenhum `sample_id`
+de `validation`/`test` entre no treino.

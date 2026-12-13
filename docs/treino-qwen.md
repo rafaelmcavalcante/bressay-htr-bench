@@ -80,29 +80,115 @@ Dois runs controlados, um por modo de visão, na GPU RTX Pro 6000 do molab
   `scheduler.pt` não é mais gravado, e o passo concluído é a fonte da verdade.
   Os dois runs usam o mesmo esquema de retomada.
 
+### Configuração do 8B (#16)
+
+O run do 8B reusa a receita do 4B e troca só o checkpoint base:
+[`configs/treino/qwen_8b_lora.yaml`](../configs/treino/qwen_8b_lora.yaml)
+define `base_checkpoint: Qwen/Qwen3-VL-8B-Instruct`, a mesma receita LoRA do 4B
+(r=16/alpha=32, `freeze_vit`, 2 épocas, 19.561 linhas, validação de 256, prompt
+`faithful`) e dois campos novos:
+
+- `save_steps: 200`: grava `checkpoint/latest` a cada 200 passos de otimizador,
+  inclusive no meio de uma época;
+- `checkpoint_repo: ramorca/qwen3-vl-8b-bressay-controlada-checkpoints`: repo
+  **privado** do HF, criado pelo upload se ainda não existir. O processo precisa
+  de um `HF_TOKEN` com permissão de escrita no painel **Secrets** do molab.
+
+O run id é `ft-qwen-8b-controlada-freeze_vit`, na mesma trilha controlada dos
+demais. O `qwen_4b_lora.yaml` não muda: `save_steps` e `checkpoint_repo` são
+opcionais e ausentes no 4B.
+
 ### Sessões longas e retomada (8B)
 
-O protocolo acima retoma por época, o que basta para o 4B (cada época levou
-~1,6–1,9 h). No 8B (#16/#17) o orçamento é maior e a sessão de 12 h pode
-terminar no meio de uma época; por isso o checkpoint passa a ser a cada
-`save_steps` (200 passos no #16), não só no fim da época.
+No 8B o orçamento é maior e a sessão de 12 h pode terminar no meio da época. O
+`checkpoint/latest/latest.json` registra `epoch`, `global_step`,
+`batch_in_epoch`, `epoch_complete`, os hashes de config e dados e a GPU-h
+acumulada (`gpu_hours_cumulative`).
 
 O contrato de retomada para o 8B:
 
-- `checkpoint/latest` guarda o adapter, `optimizer.pt` e `latest.json` com
-  `epoch`, `global_step`, `batch_in_epoch`, `config_sha256` e
-  `data_manifest_sha256`;
-- o checkpoint é enviado ao repo privado do HF logo após ser gravado, porque a
-  VM pode cair antes do fim da época;
-- `--resume` valida os hashes de config e dados, retoma o iterator no
-  `batch_in_epoch` e avança o scheduler para `global_step`; o scheduler é
-  reconstruído para o orçamento total, como no 4B;
-- o teste de retomada do #16 falha se o estado errado for reutilizado;
-- a avaliação e a publicação rodam em sessão separada, a partir do export no
-  HF, para não competir com o treino.
+- o checkpoint (adapter, `optimizer.pt` e `latest.json`) é enviado ao repo
+  privado do HF logo após ser gravado, porque a VM pode cair antes do fim da
+  época;
+- `--resume` valida os hashes de config e dados e retoma no meio da época: o
+  iterator continua exatamente em `batch_in_epoch`, sem recomeçar a época, e o
+  scheduler é reconstruído para o orçamento total e avançado até `global_step`,
+  sem restaurar o `scheduler.pt` antigo;
+- ao terminar a época retomada, o `history.jsonl` ganha a linha dela; o
+  manifest registra `resumed_from_epoch`, `resumed_from_step` e
+  `resumed_from_batch`;
+- o teste de retomada do #16 falha se o estado errado (o começo da época) for
+  reutilizado.
 
-Esse mecanismo intra-época ainda não está implementado no backend do 4B, que
-salva por época; ele é escopo do #16.
+### Avaliação nas 1.000 linhas
+
+A avaliação do 8B roda em sessão separada, a partir do export publicado, para
+não competir com o treino:
+
+```bash
+uv run htrbench benchmark --model qwen \
+  --checkpoint ramorca/qwen3-vl-8b-bressay-controlada-freeze_vit \
+  --sample-file results/zero-shot/samples.jsonl --level lines \
+  --output results/ft-qwen-8b-controlada-freeze_vit-eval-lines --device gpu
+```
+
+O `--checkpoint` aceita o repo do Hugging Face com o export publicado (ou o
+caminho local do `export/`). O resultado reporta EM, EM@80%, CER e WER nas
+mesmas 1.000 linhas do zero-shot, além do custo (GPU-h e US$/1.000 páginas).
+
+### Publicação
+
+O export grava um `README.md` (o model card) declarando os dados (BRESSAY, sha256
+e contagem), a receita LoRA (r/alpha/dropout, módulos, lr, scheduler, épocas),
+a visão, a resolução e o prompt de avaliação `faithful`. Os pesos vão para o HF
+(`ramorca/qwen3-vl-8b-bressay-controlada-freeze_vit`, tarball do `export/`
+também no Drive se o HF falhar) e a URL é registrada em `weights.url` no
+manifest.
+
+### Resultados do 8B (#16)
+
+Run `ft-qwen-8b-controlada-freeze_vit`, 19.561 linhas, 2 épocas, seed 42,
+checkpoint a cada 200 passos. O melhor checkpoint foi a época 2:
+
+| época | train_loss | val_loss | val_ACC | val_CER |
+|---|---|---|---|---|
+| 1 | 0,9179 | 0,6174 | 11,33% | 0,2277 |
+| 2 | **0,6205** | **0,6002** | **13,28%** | **0,2127** |
+
+O treino consumiu **3,28 GPU-h**. A avaliação nas mesmas 1.000 linhas do
+zero-shot (999 avaliadas, 1 referência vazia descartada), com o prompt
+`faithful` e decoding fixo, deu:
+
+| run | CER 1.000 linhas (IC95) | EM | EM@80 | WER | GPU-h treino | US$/1.000 páginas |
+|---|---|---|---|---|---|---|
+| Qwen 8B `freeze_vit` | **0,2143** (0,1870–0,2419) | **13,91%** | **71,17%** | **0,3581** | 3,28 | **136,60** |
+| Qwen 4B `freeze_vit` | 0,2390 (0,2138–0,2652) | 8,91% | 65,37% | 0,4085 | 3,20 | 138,50 |
+
+O 8B reduz o CER em ~10,3% relativo e sobe o EM em ~5 pontos percentuais em
+relação ao 4B, com custo por página praticamente igual. Latência média de
+0,507 s/linha (p95 0,700 s), throughput de 1,97 linha/s e 108,9 J/linha.
+
+O `US$/1.000 páginas` é preço de GPU-hora (`configs/custo.yaml`), não de
+energia: o 8B gastou ~31% mais energia por linha (108,9 vs 83,1 J) e puxou mais
+potência (189,7 vs 142,9 W), mas teve latência praticamente igual (0,507 vs
+0,512 s/linha); por isso o dólar empata. A energia é um eixo separado e mostra
+o custo real do 8B.
+
+A comparação acima usa a mesma GPU de referência (RTX Pro 6000, 96 GB) para os
+dois modelos. Para implantação, o eixo relevante é a **menor GPU que roda cada
+modelo**: no benchmark, o pico de VRAM na avaliação foi de **9,9 GB** no 4B e
+**18,7 GB** no 8B — classes de 12–16 GB e 24 GB. O custo em uma GPU menor não
+foi medido; só o pico de VRAM está no manifest. Ver a emenda do ADR 0007.
+
+Pesos: <https://huggingface.co/ramorca/qwen3-vl-8b-bressay-controlada-freeze_vit>
+(README com dados, receita e prompt). Checkpoints privados:
+`ramorca/qwen3-vl-8b-bressay-controlada-checkpoints` (`global_step` final 4892).
+Artefatos: `results/ft-qwen-8b-controlada-freeze_vit/`,
+`results/ft-qwen-8b-controlada-freeze_vit-eval-lines/` e
+`results/ft-qwen-8b-controlada-freeze_vit-eval-metrics/`.
+
+Esse mecanismo intra-época foi implementado para o 8B no #16; o run do 4B
+permanece salvo por época.
 
 Smoke real (1 época, poucos passos) antes dos runs de 12 h:
 
@@ -110,6 +196,15 @@ Smoke real (1 época, poucos passos) antes dos runs de 12 h:
 uv run htrbench train --config configs/treino/qwen_4b_lora.yaml \
   --index data/bressay-index.jsonl --root data/bressay \
   --output results/ft-qwen-4b-smoke --device gpu --epochs 1 --max-steps 4 \
+  --vision freeze_vit
+```
+
+No 8B, o mesmo smoke usa o config e o run id do 8B:
+
+```bash
+uv run htrbench train --config configs/treino/qwen_8b_lora.yaml \
+  --index data/bressay-index.jsonl --root data/bressay \
+  --output results/ft-qwen-8b-smoke --device gpu --epochs 1 --max-steps 4 \
   --vision freeze_vit
 ```
 
