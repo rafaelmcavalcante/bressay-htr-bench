@@ -812,6 +812,10 @@ def run_training(
             records = []
             history_path.unlink(missing_ok=True)
 
+        offset_setter = getattr(trainer, "set_gpu_offset", None)
+        if callable(offset_setter):
+            offset_setter(gpu_offset)
+
         epochs = int(epochs_override or config.training["epochs"])
         learning_rate = float(config.training["learning_rate"])
         early_stopped = False

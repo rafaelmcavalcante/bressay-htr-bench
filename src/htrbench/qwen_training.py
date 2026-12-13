@@ -872,6 +872,8 @@ class QwenRuntime:
         self._prepared = False
         self._checkpoint_uploader = checkpoint_uploader or upload_checkpoint
         self._global_step = 0
+        self._batch_in_epoch: int | None = None
+        self._epoch_complete = True
         self._gpu_offset = 0.0
         self._resume_state: dict[str, Any] | None = None
 
@@ -1084,11 +1086,7 @@ class QwenRuntime:
             outputs = self.model(**self._to_tensors(batch, labels), use_cache=False)
             loss = outputs.loss
             losses.append(float(loss.detach()))
-            scale = getattr(loss, "__truediv__", None)
-            scaled_loss = (
-                scale(self.recipe.gradient_accumulation_steps) if callable(scale) else loss
-            )
-            scaled_loss.backward()
+            (loss / self.recipe.gradient_accumulation_steps).backward()
             pending += 1
             consumed += 1
             if pending >= self.recipe.gradient_accumulation_steps:
@@ -1117,11 +1115,12 @@ class QwenRuntime:
                     )
         if not losses:
             raise QwenTrainingError("the training split produced no batches")
+        epoch_complete = consumed >= len(entries)
         self.write_checkpoint(
             epoch,
             global_step=self._global_step,
             batch_in_epoch=consumed,
-            epoch_complete=True,
+            epoch_complete=epoch_complete,
         )
         return sum(losses) / len(losses)
 
@@ -1252,17 +1251,16 @@ class QwenRuntime:
             self.prepare()
         latest = self.output / "checkpoint" / "latest"
         latest.mkdir(parents=True, exist_ok=True)
-        save_pretrained = getattr(self.model, "save_pretrained", None)
-        if callable(save_pretrained):
-            save_pretrained(str(latest))
-        state_dict_getter = getattr(self._optimizer, "state_dict", None)
-        optimizer_state = state_dict_getter() if callable(state_dict_getter) else None
-        self._torch.save(optimizer_state, latest / "optimizer.pt")
+        self._global_step = int(global_step)
+        self._batch_in_epoch = int(batch_in_epoch)
+        self._epoch_complete = bool(epoch_complete)
+        self.model.save_pretrained(str(latest))
+        self._torch.save(self._optimizer.state_dict(), latest / "optimizer.pt")
         payload = {
             "epoch": int(epoch),
-            "global_step": int(global_step),
-            "batch_in_epoch": int(batch_in_epoch),
-            "epoch_complete": bool(epoch_complete),
+            "global_step": self._global_step,
+            "batch_in_epoch": self._batch_in_epoch,
+            "epoch_complete": self._epoch_complete,
             "config_sha256": self.config.sha256,
             "data_manifest_sha256": self.data.sha256,
             "gpu_hours_cumulative": self._gpu_offset + self.gpu_hours(),
@@ -1276,37 +1274,47 @@ class QwenRuntime:
         return latest
 
     def save_checkpoint(self, epoch: int) -> Path:
+        batch_in_epoch = (
+            self._batch_in_epoch if self._batch_in_epoch is not None else len(self.data.entries)
+        )
         return self.write_checkpoint(
             epoch,
             global_step=self._global_step,
-            batch_in_epoch=len(self.data.entries),
-            epoch_complete=True,
+            batch_in_epoch=batch_in_epoch,
+            epoch_complete=self._epoch_complete,
         )
 
+    def set_gpu_offset(self, hours: float) -> None:
+        """Seed the cumulative GPU-hours base after a resume."""
+        self._gpu_offset = float(hours)
+
     def resume_state(self) -> dict[str, Any] | None:
-        """Read ``latest.json`` without loading the adapter or optimizer weights."""
+        """Read and validate ``latest.json`` without loading the adapter weights."""
         metadata_path = self.output / "checkpoint" / "latest" / "latest.json"
         if not metadata_path.is_file():
             return None
         try:
             payload = json.loads(metadata_path.read_text(encoding="utf-8"))
-        except (OSError, json.JSONDecodeError):
-            return None
+        except (OSError, json.JSONDecodeError) as exc:
+            raise QwenTrainingError(
+                f"cannot resume: invalid checkpoint metadata '{metadata_path}': {exc}"
+            ) from exc
         if not isinstance(payload, dict):
-            return None
-        epoch = payload.get("epoch")
-        if not isinstance(epoch, int) or isinstance(epoch, bool):
-            return None
-        global_step = payload.get("global_step")
-        batch_in_epoch = payload.get("batch_in_epoch")
+            raise QwenTrainingError(
+                f"cannot resume: checkpoint metadata '{metadata_path}' is not an object"
+            )
+        samples = len(self.data.entries)
+        epoch, batch_in_epoch, global_step = resume_position(
+            payload,
+            samples=samples,
+            gradient_accumulation_steps=self.recipe.gradient_accumulation_steps,
+        )
         gpu_hours = payload.get("gpu_hours_cumulative")
         return {
             "epoch": epoch,
-            "global_step": int(global_step) if isinstance(global_step, int) else 0,
-            "batch_in_epoch": (
-                int(batch_in_epoch) if isinstance(batch_in_epoch, int) else len(self.data.entries)
-            ),
-            "epoch_complete": bool(payload.get("epoch_complete", True)),
+            "global_step": global_step,
+            "batch_in_epoch": batch_in_epoch,
+            "epoch_complete": bool(payload.get("epoch_complete", batch_in_epoch >= samples)),
             "gpu_hours_cumulative": (
                 float(gpu_hours)
                 if isinstance(gpu_hours, (int, float)) and not isinstance(gpu_hours, bool)
@@ -1380,14 +1388,24 @@ class QwenRuntime:
                 self._torch.load(str(optimizer), map_location=self._resolved_device)
             )
         self._global_step = global_step
+        self._batch_in_epoch = batch_in_epoch
+        self._epoch_complete = bool(
+            metadata.get("epoch_complete", batch_in_epoch >= len(self.data.entries))
+        )
         gpu_hours = metadata.get("gpu_hours_cumulative")
-        self._gpu_offset = float(gpu_hours) if isinstance(gpu_hours, (int, float)) else 0.0
+        self._gpu_offset = (
+            float(gpu_hours)
+            if isinstance(gpu_hours, (int, float)) and not isinstance(gpu_hours, bool)
+            else 0.0
+        )
         self._resume_state = {
             "epoch": checkpoint_epoch,
             "global_step": global_step,
             "batch_in_epoch": batch_in_epoch,
-            "epoch_complete": bool(metadata.get("epoch_complete", True)),
-            "gpu_hours_cumulative": self._gpu_offset,
+            "epoch_complete": self._epoch_complete,
+            "gpu_hours_cumulative": (
+                self._gpu_offset if isinstance(gpu_hours, (int, float)) else None
+            ),
         }
         # The LR schedule depends on the total epoch budget. A run split
         # across sessions can resume with a larger budget (e.g. 1 -> 2
