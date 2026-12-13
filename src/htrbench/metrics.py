@@ -99,10 +99,14 @@ def normalize_text(text: str) -> str:
     return " ".join(clean_artifacts(text).split()).lower()
 
 
+def dehyphenate_paragraph(text: str) -> str:
+    """Join words split by a hyphen at a line break, the BRESSAY paragraph rule."""
+    return re.sub(r"(\w)-[ \t]*\r?\n[ \t]*", r"\1", text)
+
+
 def normalize_paragraph_text(text: str) -> str:
     """Apply the annotation cleanup plus BRESSAY paragraph dehyphenation."""
-    dehyphenated = re.sub(r"(\w)-[ \t]*\r?\n[ \t]*", r"\1", text)
-    return normalize_text(dehyphenated)
+    return normalize_text(dehyphenate_paragraph(text))
 
 
 def score(reference: str, prediction: str, *, paragraph: bool = False) -> SampleMetrics:
@@ -521,6 +525,7 @@ __all__ = [
     "SampleMetrics",
     "clean_artifacts",
     "cluster_bootstrap_ci",
+    "dehyphenate_paragraph",
     "naive_bootstrap_ci",
     "normalize_paragraph_text",
     "normalize_text",

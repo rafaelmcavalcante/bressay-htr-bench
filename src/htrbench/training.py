@@ -24,7 +24,6 @@ from __future__ import annotations
 import hashlib
 import json
 import random
-import re
 import shutil
 import time
 from collections import deque
@@ -41,7 +40,7 @@ import yaml
 from htrbench import paddle, preprocess, trocr
 from htrbench.cost import CostError, detect_hardware
 from htrbench.dataset import _write_text_atomic
-from htrbench.metrics import clean_artifacts, score
+from htrbench.metrics import clean_artifacts, dehyphenate_paragraph, score
 from htrbench.provenance import current_commit
 
 TRAIN_SPLIT = "training"
@@ -50,8 +49,6 @@ TRAIN_LEVELS = ("words", "lines", "paragraphs")
 DEFAULT_SAMPLES = 30_000
 DEFAULT_SEED = 42
 DEFAULT_VALIDATION_SAMPLES = 256
-
-_PARAGRAPH_HYPHEN = re.compile(r"(\w)-[ \t]*\r?\n[ \t]*")
 
 EPOCH_FIELDS = (
     "epoch",
@@ -170,7 +167,7 @@ def clean_label(text: str, *, paragraph: bool = False) -> str:
     the BRESSAY paragraph convention; word and line labels never dehyphenate.
     """
     if paragraph:
-        text = _PARAGRAPH_HYPHEN.sub(r"\1", text)
+        text = dehyphenate_paragraph(text)
     return " ".join(clean_artifacts(text).split())
 
 
@@ -297,7 +294,6 @@ def prepare_training_data(
     root: str | Path | None = None,
     validation_samples: int | None = None,
     validation_split: str = "validation",
-    max_text_length: int | None = None,
 ) -> DataManifest:
     """Draw deterministic training (and validation) samples from the index.
 
@@ -342,7 +338,6 @@ def prepare_training_data(
             excluded_pages=excluded_pages,
             root=root,
             validation_split=validation_split,
-            max_text_length=max_text_length,
         )
 
     resolved_level = level or TRAIN_LEVEL
@@ -448,7 +443,6 @@ def _prepare_mixed_data(
     excluded_pages: set[str],
     root: str | Path | None,
     validation_split: str,
-    max_text_length: int | None,
 ) -> DataManifest:
     requested_mix = _validate_mix(mix, "mix")
     if samples != sum(requested_mix.values()):
@@ -463,9 +457,6 @@ def _prepare_mixed_data(
                 "'validation_mix' must have exactly the same levels as 'mix': "
                 f"expected {sorted(requested_mix)}, got {sorted(requested_validation)}"
             )
-
-    if max_text_length is not None:
-        _check_candidate_labels(entries, split, set(requested_mix), max_text_length)
 
     rows: list[dict[str, Any]] = []
     levels_block: dict[str, Any] = {}
@@ -641,25 +632,6 @@ def _validate_mix(mix: Mapping[str, int], name: str) -> dict[str, int]:
             raise TrainingError(f"'{name}.{level}' must be a non-negative integer")
         validated[str(level)] = int(count)
     return validated
-
-
-def _check_candidate_labels(
-    entries: Sequence[dict[str, Any]],
-    split: str,
-    levels: set[str],
-    limit: int,
-) -> None:
-    for entry in entries:
-        if entry.get("split") != split or entry.get("level") not in levels:
-            continue
-        level = str(entry.get("level", ""))
-        label = clean_label(str(entry.get("text", "")), paragraph=level == "paragraphs")
-        if len(label) > limit:
-            raise TrainingError(
-                f"training label '{entry.get('sample_id')}' at level '{level}' has "
-                f"{len(label)} characters, above max_text_length {limit}; "
-                "the harness refuses to truncate labels"
-            )
 
 
 def _pages_of_other_splits(entries: Sequence[dict[str, Any]], split: str) -> set[str]:
@@ -1061,11 +1033,7 @@ def run_training(
             root=root,
         )
         root_path = Path(root) if root is not None else Path(data.root or "data/bressay")
-        observed = max(
-            [data.max_label_length]
-            + [len(str(row.get("label", ""))) for row in data.validation_entries]
-        )
-        limit = _label_limit(config, observed)
+        limit = _label_limit(config, data.max_label_length)
         if data.max_label_length > limit:
             raise TrainingError(
                 f"labels up to {data.max_label_length} characters exceed the configured "
@@ -1252,12 +1220,6 @@ def _resolve_data(
     mix = data.get("mix")
     if isinstance(mix, dict):
         validation_mix = data.get("validation")
-        explicit_limit = data.get("max_text_length", data.get("max_target_length"))
-        max_text_length = (
-            explicit_limit
-            if isinstance(explicit_limit, int) and not isinstance(explicit_limit, bool)
-            else None
-        )
         return prepare_training_data(
             index_path,
             output / "data",
@@ -1274,7 +1236,6 @@ def _resolve_data(
             eval_samples=eval_samples,
             root=root,
             validation_split=str(data.get("validation_split", "validation")),
-            max_text_length=max_text_length,
         )
     return prepare_training_data(
         index_path,

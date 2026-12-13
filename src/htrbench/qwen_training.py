@@ -698,8 +698,8 @@ class QwenLoraTrainer:
         else:
             self._best_accuracy = -1.0
             self._best_cer = float("inf")
-        self._best_cer_macro = float("inf")
-        self._best_accuracy_macro = -1.0
+        self._best_cer_macro = self._best_cer if math.isfinite(self._best_cer) else float("inf")
+        self._best_accuracy_macro = self._best_accuracy if self._best_accuracy >= 0.0 else -1.0
         self._best_epoch: int | None = None
         self._stale_epochs = 0
         self._stop = False
