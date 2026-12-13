@@ -1151,9 +1151,7 @@ class TestQwen8BConfig:
 
         checkpoint_keys = {"save_steps", "checkpoint_repo"}
         training_8b = {
-            key: value
-            for key, value in config_8b.training.items()
-            if key not in checkpoint_keys
+            key: value for key, value in config_8b.training.items() if key not in checkpoint_keys
         }
         assert training_8b == config_4b.training
         assert config_8b.data == config_4b.data
@@ -1181,9 +1179,7 @@ class TestQwen8BConfig:
 
 class TestCheckpointRecipeFields:
     def test_lora_recipe_exposes_the_optional_checkpoint_fields(self) -> None:
-        recipe = make_recipe(
-            save_steps=QWEN_8B_SAVE_STEPS, checkpoint_repo=QWEN_8B_CHECKPOINT_REPO
-        )
+        recipe = make_recipe(save_steps=QWEN_8B_SAVE_STEPS, checkpoint_repo=QWEN_8B_CHECKPOINT_REPO)
 
         assert recipe.save_steps == QWEN_8B_SAVE_STEPS
         assert recipe.checkpoint_repo == QWEN_8B_CHECKPOINT_REPO
@@ -1212,9 +1208,7 @@ class TestCheckpointRecipeFields:
         config = load_versioned_qwen_config()
 
         with pytest.raises(QwenTrainingError, match="checkpoint_repo"):
-            load_lora_recipe(
-                replace(config, training={**config.training, "checkpoint_repo": bad})
-            )
+            load_lora_recipe(replace(config, training={**config.training, "checkpoint_repo": bad}))
 
     def test_accepts_a_valid_save_steps_and_repo(self) -> None:
         from dataclasses import replace
@@ -1756,9 +1750,7 @@ class TestTrainEpochResume:
             return original(epoch, **kwargs)
 
         runtime.write_checkpoint = recorder  # type: ignore[method-assign]
-        monkeypatch.setattr(
-            qwen_training, "build_batch_lists", lambda *a, **k: ({"ids": 1}, [1])
-        )
+        monkeypatch.setattr(qwen_training, "build_batch_lists", lambda *a, **k: ({"ids": 1}, [1]))
 
         runtime.train_epoch(1)
 
@@ -1770,9 +1762,7 @@ class TestTrainEpochResume:
             )
 
         payload = json.loads(
-            (runtime.output / "checkpoint" / "latest" / "latest.json").read_text(
-                encoding="utf-8"
-            )
+            (runtime.output / "checkpoint" / "latest" / "latest.json").read_text(encoding="utf-8")
         )
         assert payload["epoch_complete"] is True
         assert payload["global_step"] == 8
