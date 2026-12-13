@@ -625,6 +625,7 @@ class TestRunTrainingQwenWiring:
         assert seen == {"vision": "lora_llm", "epochs": None, "max_steps": None}
         manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
         assert manifest["adaptation"]["vision"] == "lora_llm"
+        assert manifest["hyperparameters"]["vision"] == "lora_llm"
         assert result.weights == output / "export"
 
 
@@ -650,6 +651,180 @@ class TestResumeStepCount:
             resume_step_count(1, 19561, 0)
         with pytest.raises(QwenTrainingError):
             resume_step_count(1, 19561, -8)
+
+
+class _FakePeft:
+    def __init__(self) -> None:
+        self.loaded: list[object] = []
+
+    def set_peft_model_state_dict(self, model, weights):
+        self.loaded.append(weights)
+
+
+class _FakeOptimizer:
+    def __init__(self) -> None:
+        self.param_groups = [{"lr": 1.0}]
+        self.loaded: list[object] = []
+
+    def load_state_dict(self, state):
+        self.loaded.append(state)
+
+
+class _FakeScheduler:
+    def __init__(self) -> None:
+        self.last_epoch = 0
+        self.loaded: list[object] = []
+        self.stepped: list[tuple[object, ...]] = []
+
+    def get_lr(self):
+        return [0.125]
+
+    def get_last_lr(self):
+        return [0.125]
+
+    def step(self, *args):
+        self.stepped.append(args)
+
+    def load_state_dict(self, state):
+        self.loaded.append(state)
+
+
+class _FakeTorch:
+    def __init__(self, payloads: dict[str, object]) -> None:
+        self.payloads = payloads
+        self.loaded: list[str] = []
+
+    def load(self, path, map_location=None):
+        name = Path(path).name
+        self.loaded.append(name)
+        return self.payloads[name]
+
+
+class TestLoadCheckpointResume:
+    def _runtime(
+        self,
+        tmp_path: Path,
+        *,
+        config_sha256: str = "config-sha",
+        data_sha256: str = "data-sha",
+    ):
+        from htrbench.qwen_training import QwenRuntime
+        from htrbench.training import DataManifest, TrainingConfig
+
+        entries = tuple(
+            {"sample_id": f"s{index}", "label": f"line {index}", "image": f"{index}.png"}
+            for index in range(80)
+        )
+        data = DataManifest(
+            samples_path=tmp_path / "samples.jsonl",
+            manifest_path=None,
+            entries=entries,
+            sha256=data_sha256,
+            seed=42,
+            split="training",
+            level="lines",
+            count=len(entries),
+            max_label_length=10,
+            root=None,
+            label_cleanup={},
+            validation_entries=(entries[0],),
+            validation_count=1,
+        )
+        config = TrainingConfig(
+            path=tmp_path / "config.yaml",
+            sha256=config_sha256,
+            model="qwen",
+            base_checkpoint=QWEN_BASE_CHECKPOINT,
+            data={"seed": 42},
+            training={"method": "lora", "epochs": 2, "learning_rate": 0.0001},
+            export={},
+            raw={},
+        )
+        runtime = QwenRuntime(
+            config=config,
+            data=data,
+            root=tmp_path,
+            output=tmp_path / "run",
+            device="cpu",
+            recipe=make_recipe(epochs=2),
+            epochs=2,
+        )
+        runtime._prepared = True
+        runtime.model = object()
+        runtime._resolved_device = "cpu"
+        runtime._peft = _FakePeft()
+        runtime._optimizer = _FakeOptimizer()
+        runtime._scheduler = _FakeScheduler()
+        runtime._torch = _FakeTorch(
+            {
+                "adapter_model.bin": {"adapter": 1},
+                "optimizer.pt": {"optimizer": 1},
+                "scheduler.pt": {"scheduler": 1},
+            }
+        )
+        latest = runtime.output / "checkpoint" / "latest"
+        latest.mkdir(parents=True)
+        (latest / "adapter_model.bin").write_bytes(b"adapter")
+        (latest / "optimizer.pt").write_bytes(b"optimizer")
+        (latest / "scheduler.pt").write_bytes(b"scheduler")
+        (latest / "latest.json").write_text(
+            json.dumps(
+                {
+                    "epoch": 1,
+                    "config_sha256": config_sha256,
+                    "data_manifest_sha256": data_sha256,
+                }
+            ),
+            encoding="utf-8",
+        )
+        return runtime
+
+    def test_advances_the_rebuilt_scheduler_and_ignores_scheduler_pt(self, tmp_path: Path) -> None:
+        runtime = self._runtime(tmp_path)
+
+        runtime.load_checkpoint(1)
+
+        assert runtime._peft.loaded == [{"adapter": 1}]
+        assert runtime._optimizer.loaded == [{"optimizer": 1}]
+        assert runtime._scheduler.loaded == []
+        assert runtime._scheduler.stepped == []
+        assert runtime._scheduler.last_epoch == 10
+        assert runtime._optimizer.param_groups[0]["lr"] == pytest.approx(0.125)
+        assert runtime.current_lr() == pytest.approx(0.125)
+        assert runtime._torch.loaded == ["adapter_model.bin", "optimizer.pt"]
+
+    @pytest.mark.parametrize(
+        ("key", "value", "match"),
+        [
+            ("config_sha256", "other-config", "config"),
+            ("data_manifest_sha256", "other-data", "data manifest"),
+        ],
+    )
+    def test_rejects_a_checkpoint_from_another_config_or_data(
+        self, tmp_path: Path, key: str, value: str, match: str
+    ) -> None:
+        from htrbench.qwen_training import QwenTrainingError
+
+        runtime = self._runtime(tmp_path)
+        latest = runtime.output / "checkpoint" / "latest" / "latest.json"
+        payload = json.loads(latest.read_text(encoding="utf-8"))
+        payload[key] = value
+        latest.write_text(json.dumps(payload), encoding="utf-8")
+
+        with pytest.raises(QwenTrainingError, match=match):
+            runtime.load_checkpoint(1)
+
+        assert runtime._peft.loaded == []
+
+    def test_rejects_a_metadata_epoch_that_disagrees_with_history(self, tmp_path: Path) -> None:
+        from htrbench.qwen_training import QwenTrainingError
+
+        runtime = self._runtime(tmp_path)
+
+        with pytest.raises(QwenTrainingError, match="epoch"):
+            runtime.load_checkpoint(2)
+
+        assert runtime._peft.loaded == []
 
 
 class TestTrainCliVision:

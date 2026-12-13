@@ -538,6 +538,12 @@ class QwenLoraTrainer:
         else:
             accuracy, cer = -1.0, float("inf")
 
+        best_epoch = self._best_epoch
+        if best_epoch is None:
+            epoch_getter = getattr(self.runtime, "best_epoch", None)
+            if callable(epoch_getter):
+                best_epoch = epoch_getter()
+
         return {
             "kind": "qwen3-vl-lora",
             "base_checkpoint": self.base_checkpoint,
@@ -563,7 +569,7 @@ class QwenLoraTrainer:
                 "fraction": fraction,
             },
             "best": {
-                "epoch": self._best_epoch,
+                "epoch": best_epoch,
                 "val_cer": cer if math.isfinite(cer) else None,
                 "val_accuracy": accuracy if math.isfinite(accuracy) and accuracy >= 0 else None,
             },
@@ -681,6 +687,9 @@ class QwenRuntime:
         self._transformers = transformers
         self._peft = peft
         self._resolved_device = _resolve_device(torch, self.device)
+        torch.manual_seed(self.seed)
+        if self._resolved_device == "cuda":
+            torch.cuda.manual_seed_all(self.seed)
         dtype = torch.bfloat16 if self._resolved_device != "cpu" else torch.float32
 
         try:
@@ -965,6 +974,17 @@ class QwenRuntime:
             float(cer) if isinstance(cer, (int, float)) else float("inf"),
         )
 
+    def best_epoch(self) -> int | None:
+        manifest = self.output / "checkpoint" / "best" / "best.json"
+        if not manifest.is_file():
+            return None
+        try:
+            payload = json.loads(manifest.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        epoch = payload.get("epoch")
+        return int(epoch) if isinstance(epoch, int) else None
+
     def mark_best(self, epoch: int, accuracy: float, cer: float) -> None:
         if not self._prepared:
             self.prepare()
@@ -988,7 +1008,6 @@ class QwenRuntime:
         latest.mkdir(parents=True, exist_ok=True)
         self.model.save_pretrained(str(latest))
         self._torch.save(self._optimizer.state_dict(), latest / "optimizer.pt")
-        self._torch.save(self._scheduler.state_dict(), latest / "scheduler.pt")
         (latest / "latest.json").write_text(
             json.dumps(
                 {
@@ -1012,6 +1031,40 @@ class QwenRuntime:
             raise QwenTrainingError(
                 f"cannot resume: checkpoint '{latest}' is missing; rerun without resume"
             )
+        metadata_path = latest / "latest.json"
+        if not metadata_path.is_file():
+            raise QwenTrainingError(
+                f"cannot resume: checkpoint metadata '{metadata_path}' is missing"
+            )
+        try:
+            metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise QwenTrainingError(
+                f"cannot resume: invalid checkpoint metadata '{metadata_path}': {exc}"
+            ) from exc
+        if not isinstance(metadata, dict):
+            raise QwenTrainingError(
+                f"cannot resume: checkpoint metadata '{metadata_path}' is not an object"
+            )
+        for key, expected, label in (
+            ("config_sha256", self.config.sha256, "config"),
+            ("data_manifest_sha256", self.data.sha256, "data manifest"),
+        ):
+            recorded = metadata.get(key)
+            if recorded != expected:
+                raise QwenTrainingError(
+                    f"cannot resume: checkpoint {label} hash {recorded!r} does not match "
+                    f"the current hash {expected!r}; rerun without --resume or use --force"
+                )
+        try:
+            checkpoint_epoch = int(metadata.get("epoch", 0))
+        except (TypeError, ValueError) as exc:
+            raise QwenTrainingError(f"cannot resume: invalid epoch in '{metadata_path}'") from exc
+        if epoch is not None and checkpoint_epoch != int(epoch):
+            raise QwenTrainingError(
+                f"cannot resume: checkpoint epoch {checkpoint_epoch} does not match "
+                f"history epoch {int(epoch)}"
+            )
         weights_path = latest / "adapter_model.safetensors"
         if weights_path.is_file():
             safetensors = _require("safetensors.torch")
@@ -1032,15 +1085,23 @@ class QwenRuntime:
         # epochs); restoring the old scheduler state would keep the LR at the
         # end of the previous cosine and train the next epoch at ~0. Rebuild
         # it for the current budget and advance it to the completed steps.
-        completed_epochs = int(epoch or 0)
         completed_steps = resume_step_count(
-            completed_epochs,
+            checkpoint_epoch,
             len(self.data.entries),
             self.recipe.gradient_accumulation_steps,
             self.max_steps,
         )
         if completed_steps:
-            self._scheduler.step(completed_steps)
+            if hasattr(self._scheduler, "last_epoch") and hasattr(self._scheduler, "get_lr"):
+                self._scheduler.last_epoch = completed_steps
+                for group, lr in zip(
+                    self._optimizer.param_groups, self._scheduler.get_lr(), strict=True
+                ):
+                    group["lr"] = float(lr)
+                if self._optimizer.param_groups:
+                    self._last_lr = float(self._optimizer.param_groups[0]["lr"])
+            else:
+                self._scheduler.step(completed_steps)
 
     def export(self) -> Path:
         if not self._prepared:

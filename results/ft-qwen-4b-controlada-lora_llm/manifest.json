@@ -995,7 +995,7 @@
     ],
     "resolution": "default",
     "scheduler": "cosine",
-    "vision": "freeze_vit",
+    "vision": "lora_llm",
     "vit_learning_rate": 1e-06,
     "warmup_ratio": 0.05,
     "weight_decay": 0.0

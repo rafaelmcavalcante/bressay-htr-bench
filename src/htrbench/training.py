@@ -1103,11 +1103,13 @@ def _training_manifest(
         "config_sha256": config.sha256,
         "data_manifest_sha256": data.sha256,
     }
+    hyperparameters = dict(config.training)
     if config.model == "qwen":
         from htrbench.qwen_training import canonical_vision
 
         configured_vision = config.training.get("vision")
         adaptation["vision"] = canonical_vision(vision if vision is not None else configured_vision)
+        hyperparameters["vision"] = adaptation["vision"]
     if weights_url:
         adaptation["weights_url"] = weights_url
     return {
@@ -1126,7 +1128,7 @@ def _training_manifest(
         "duration_seconds": sum(float(record["epoch_seconds"]) for record in records),
         "config": {"path": str(config.path), "sha256": config.sha256},
         "config_sha256": config.sha256,
-        "hyperparameters": dict(config.training),
+        "hyperparameters": hyperparameters,
         "data": data_block,
         "data_manifest_sha256": data.sha256,
         "training": {
