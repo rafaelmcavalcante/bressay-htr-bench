@@ -1614,9 +1614,8 @@ class TestWriteCheckpoint:
         assert payload["epoch_complete"] is True
         assert payload["batch_in_epoch"] == 8, "a completed epoch processed every sample"
         assert payload["global_step"] == 8, "grad_accum 1 over 8 samples -> 8 optimizer steps"
-        assert uploads and uploads[-1][1] == QWEN_8B_CHECKPOINT_REPO, (
-            "train_epoch writes its own epoch-end checkpoint, so the last upload is the one "
-            "save_checkpoint made for the configured repo"
+        assert [repo for _, repo in uploads] == [QWEN_8B_CHECKPOINT_REPO], (
+            "the epoch-end write is local; the harness uploads it once through save_checkpoint"
         )
 
     def test_a_truncated_epoch_records_a_coherent_partial_checkpoint(
@@ -1804,11 +1803,16 @@ class TestTrainEpochResume:
         runtime.train_epoch(1)
 
         mid_epoch = [write for write in writes if write["epoch_complete"] is False]
-        assert [write["global_step"] for write in mid_epoch] == [2, 4, 6, 8]
+        assert [write["global_step"] for write in mid_epoch] == [2, 4, 6], (
+            "the last step is the epoch-end write, never a partial checkpoint"
+        )
         for write in mid_epoch:
             assert write["batch_in_epoch"] == write["global_step"], (
                 "grad_accum is 1, so every optimizer step consumes exactly one sample"
             )
+        assert not any(
+            write["batch_in_epoch"] == 8 and write["epoch_complete"] is False for write in writes
+        ), "a full epoch must never be recorded as partial"
 
         payload = json.loads(
             (runtime.output / "checkpoint" / "latest" / "latest.json").read_text(encoding="utf-8")
@@ -1816,6 +1820,10 @@ class TestTrainEpochResume:
         assert payload["epoch_complete"] is True
         assert payload["global_step"] == 8
         assert payload["batch_in_epoch"] == 8
+        assert writes[-1]["epoch_complete"] is True
+        assert writes[-1]["upload"] is False, (
+            "the harness uploads the epoch-end checkpoint after validation"
+        )
 
 
 class TestDescribeCheckpoint:

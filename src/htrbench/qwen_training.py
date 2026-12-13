@@ -342,7 +342,11 @@ def _resume_integer(metadata: Mapping[str, Any], key: str) -> int:
 
 
 def resume_position(
-    metadata: Mapping[str, Any], *, samples: int, gradient_accumulation_steps: int
+    metadata: Mapping[str, Any],
+    *,
+    samples: int,
+    gradient_accumulation_steps: int,
+    max_steps: int | None = None,
 ) -> tuple[int, int, int]:
     """Validate ``latest.json`` and return ``(epoch, batch_in_epoch, global_step)``.
 
@@ -359,7 +363,7 @@ def resume_position(
         return (
             epoch,
             samples,
-            resume_step_count(epoch, samples, gradient_accumulation_steps),
+            resume_step_count(epoch, samples, gradient_accumulation_steps, max_steps),
         )
     if not has_step:
         raise QwenTrainingError("checkpoint metadata is missing 'global_step'")
@@ -423,7 +427,7 @@ def upload_checkpoint(
         except Exception as exc:
             last_error = exc
             if attempt < attempts:
-                sleep(min(2 ** (attempt - 1), 30))
+                sleep(min(30 * 2 ** (attempt - 1), 300))
     raise QwenTrainingError(
         f"cannot upload checkpoint '{directory}' to '{repo_id}' after {attempts} "
         f"attempts: {last_error}"
@@ -1057,7 +1061,6 @@ class QwenRuntime:
         ):
             start_batch = int(self._resume_state.get("batch_in_epoch", 0))
         order = epoch_indices(len(entries), self.seed, epoch, start_batch=start_batch)
-        save_steps = self.recipe.save_steps
         self.model.train()
         losses: list[float] = []
         pending = 0
@@ -1094,25 +1097,13 @@ class QwenRuntime:
                 pending = 0
                 steps += 1
                 self._global_step += 1
-                if save_steps and self._global_step % save_steps == 0:
-                    self.write_checkpoint(
-                        epoch,
-                        global_step=self._global_step,
-                        batch_in_epoch=consumed,
-                        epoch_complete=False,
-                    )
+                self._write_periodic_checkpoint(epoch, consumed, len(entries))
         if pending:
             if self.max_steps is None or steps < self.max_steps:
                 self._step()
                 steps += 1
                 self._global_step += 1
-                if save_steps and self._global_step % save_steps == 0:
-                    self.write_checkpoint(
-                        epoch,
-                        global_step=self._global_step,
-                        batch_in_epoch=consumed,
-                        epoch_complete=False,
-                    )
+                self._write_periodic_checkpoint(epoch, consumed, len(entries))
         if not losses:
             raise QwenTrainingError("the training split produced no batches")
         epoch_complete = consumed >= len(entries)
@@ -1121,8 +1112,23 @@ class QwenRuntime:
             global_step=self._global_step,
             batch_in_epoch=consumed,
             epoch_complete=epoch_complete,
+            upload=False,
         )
         return sum(losses) / len(losses)
+
+    def _write_periodic_checkpoint(self, epoch: int, consumed: int, samples: int) -> None:
+        """Save mid-epoch checkpoints only: the epoch-end write owns the final state."""
+        save_steps = self.recipe.save_steps
+        if not save_steps or self._global_step % save_steps != 0:
+            return
+        if consumed >= samples:
+            return
+        self.write_checkpoint(
+            epoch,
+            global_step=self._global_step,
+            batch_in_epoch=consumed,
+            epoch_complete=False,
+        )
 
     def validate(self, epoch: int) -> tuple[float, list[tuple[str, str]]]:
         if not self._prepared:
@@ -1308,6 +1314,7 @@ class QwenRuntime:
             payload,
             samples=samples,
             gradient_accumulation_steps=self.recipe.gradient_accumulation_steps,
+            max_steps=self.max_steps,
         )
         gpu_hours = payload.get("gpu_hours_cumulative")
         return {
@@ -1364,6 +1371,7 @@ class QwenRuntime:
                 metadata,
                 samples=len(self.data.entries),
                 gradient_accumulation_steps=self.recipe.gradient_accumulation_steps,
+                max_steps=self.max_steps,
             )
         except QwenTrainingError as exc:
             raise QwenTrainingError(f"cannot resume: {exc}") from exc
