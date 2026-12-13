@@ -1,0 +1,82 @@
+\section{Introdução}
+
+O Reconhecimento Óptico de Caracteres (OCR) converte informação textual
+presente em imagens para uma representação digital. A tecnologia é usada na
+digitalização de documentos, no processamento de formulários, na automação de
+processos administrativos e na análise de acervos em diferentes setores. Uma
+aplicação particularmente difícil é o reconhecimento de textos manuscritos,
+conhecido como \textit{Handwritten Text Recognition} (HTR). Diferentemente de
+documentos impressos, a escrita manuscrita apresenta grande variabilidade entre
+indivíduos e entre ocorrências da escrita de uma mesma pessoa. Estilo, tamanho e
+inclinação dos caracteres, espaçamento entre palavras e irregularidades no
+traçado tornam o reconhecimento automático mais difícil
+\cite{garrido2026survey}.
+
+O reconhecimento pode ser realizado em dois cenários. No reconhecimento
+\textit{online}, informações do processo de escrita, como trajetória e ordem dos
+traços, estão disponíveis durante a produção do texto. No reconhecimento
+\textit{offline}, apenas uma representação estática, geralmente uma imagem, está
+disponível. Este trabalho se concentra no cenário offline, no qual a ausência das
+informações temporais torna a tarefa mais desafiadora
+\cite[p.~28--30]{diveintoorc,garrido2026survey}. O problema é ampliado em
+português brasileiro, que combina acentuação, cedilha, hifenização e uma
+variedade de estilos cursivos, além de, no caso das redações escolares, folhas
+pautadas e marcas de correção que interferem na imagem.
+
+Nas últimas décadas, três famílias de abordagens se consolidaram para o HTR
+offline. A primeira é o pipeline clássico em dois estágios, no qual um detector
+localiza as regiões de texto e um recognizer transcreve cada recorte. O
+PaddleOCR, por meio da família PP-OCR, é um representante atual desse modelo,
+com forte preocupação de eficiência e implantação
+\cite{paddleocr,diveintoorc}. A segunda é o modelo encoder--decoder de linha,
+que transcreve diretamente um recorte de linha com uma arquitetura Transformer;
+o TrOCR é o representante mais difundido e foi pré-treinado principalmente em
+manuscritos em inglês \cite{li2023trocr}. A terceira é o modelo de visão e
+linguagem (VLM) de propósito geral, que recebe uma imagem e uma instrução em
+linguagem natural e pode transcrever palavras, linhas, parágrafos ou páginas com
+um único modelo; o Qwen3-VL é um representante recente dessa família
+\cite{qwen3vl}.
+
+Essas famílias não diferem apenas em acurácia. Elas consomem granularidades
+distintas, exigem volumes de treino distintos e têm custos de inferência e de
+adaptação muito diferentes. Um pipeline clássico é barato por recorte, mas
+propaga erros do detector; um modelo de linha é especializado e leve, mas
+depende de uma etapa de segmentação para textos longos; um VLM de propósito
+geral lida com múltiplas granularidades, mas tem latência, memória e custo de
+treino maiores. A escolha, portanto, não é apenas ``qual modelo acerta mais'',
+mas ``qual modelo entrega mais acurácia por unidade de custo'' no cenário de
+implantação.
+
+A versão anterior deste trabalho comparou as três famílias em 500 amostras,
+sem intervalos de confiança e adaptando apenas o modelo que já havia vencido.
+Esse desenho favorece o vencedor e impede concluir se a adaptação ao domínio
+muda o ranking ou apenas aumenta a distância. Além disso, a comparação ignorava
+o custo de treino, de energia e de implantação. Este trabalho corrige esses
+problemas com um protocolo controlado: as mesmas imagens de avaliação para todos
+os modelos, amostragem por página, intervalos de confiança por
+\textit{cluster bootstrap}, comparações pareadas e um protocolo explícito de
+custo. A adaptação ao domínio é aplicada ao recognizer do Paddle e ao Qwen; o
+TrOCR permanece como referência \textit{zero-shot}, uma limitação de orçamento
+declarada na discussão de ameaças à validade.
+
+As contribuições deste trabalho são:
+
+\begin{itemize}
+  \item uma comparação controlada de três famílias e quatro checkpoints
+  (PaddleOCR, TrOCR, Qwen3-VL 4B e 8B) com as mesmas imagens de avaliação e a
+  mesma supervisão de linha para os modelos adaptados;
+  \item a estimativa do efeito da adaptação ao domínio por família, com
+  intervalos de confiança e testes pareados;
+  \item uma curva de trade-off entre acurácia e custo por 1.000 páginas,
+  incluindo tempo, energia, GPU-horas de treino e custo amortizado;
+  \item a medição do efeito do pré-processamento e da resolução de entrada como
+  fatores experimentais, separando o ganho de arquitetura do ganho de imagem.
+\end{itemize}
+
+O restante do artigo está organizado da seguinte forma. A
+Seção~\ref{sec:relacionados} revisa trabalhos relacionados. A
+Seção~\ref{sec:metodologia} descreve o conjunto de dados, os modelos, o
+protocolo experimental, as métricas e o protocolo de custo. Em seguida são
+apresentados os resultados, as ameaças à validade e a conclusão.
+% TODO(#21): restaurar as referências a sec:resultados, sec:ameacas e
+% sec:conclusao quando essas seções entrarem no PDF (terça).

@@ -1,0 +1,313 @@
+\section{Metodologia}
+\label{sec:metodologia}
+
+\subsection{Conjunto de dados e amostragem}
+
+Foi utilizado o BRESSAY (\textit{Brazilian Essays Dataset for Handwritten Text
+Recognition}) \cite{neto2024bressay}, composto por redações manuscritas em
+português brasileiro, com um escritor por página e amostras organizadas em
+quatro níveis de granularidade: palavra, linha, parágrafo e página. O conjunto
+possui anotações de rasuras, sobrescritas e trechos ilegíveis, que precisam ser
+tratadas antes da avaliação para não serem confundidas com erro de
+reconhecimento.
+
+A divisão é feita por página, de modo que todas as amostras de uma página
+pertencem ao mesmo escritor e ao mesmo split. Essa precaução evita vazamento
+entre treino, validação e teste. A Tabela~\ref{tab:bressay} apresenta a divisão
+de páginas. O split de treino possui 19.565 recortes de linha (19.561 após a
+limpeza de rótulos), 270.302 palavras e 2.735 parágrafos (2.733 após a remoção
+de rótulos vazios). O split de teste possui 82.026 palavras, 5.916 linhas e 834
+parágrafos.
+
+\begin{table}[ht]
+\centering
+\caption{Divisão de páginas do BRESSAY.}
+\label{tab:bressay}
+\begin{tabular}{lrrr}
+\toprule
+ & Treino & Validação & Teste \\
+\midrule
+Páginas & 647 & 154 & 199 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A avaliação principal utiliza 1.000 palavras, 1.000 linhas e 400 parágrafos,
+sorteados por página, de forma estratificada, com \texttt{seed=42}. Após a
+limpeza, referências que ficam vazias são descartadas da métrica principal e
+contabilizadas à parte: restam 995 palavras, 999 linhas e 400 parágrafos. A
+subamostra de ablação, usada para pré-processamento e resolução, tem 333
+palavras, 333 linhas e 134 parágrafos. O experimento de custo end-to-end usa as
+199 páginas de teste, e o apêndice avalia o \textit{test set} completo para os
+modelos baratos (PaddleOCR e TrOCR). A Tabela~\ref{tab:amostras} resume os
+conjuntos.
+
+\begin{table}[ht]
+\centering
+\caption{Amostras de avaliação por uso.}
+\label{tab:amostras}
+\begin{tabular}{lrrrr}
+\toprule
+Uso & Palavras & Linhas & Parágrafos & Páginas \\
+\midrule
+Avaliação principal & 1.000 & 1.000 & 400 & -- \\
+Ablação & 333 & 333 & 134 & -- \\
+Custo end-to-end & -- & -- & -- & 199 \\
+Apêndice & 82.026 & 5.916 & 834 & 199 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+A amostragem por página é deliberada. Recortes de uma mesma página compartilham
+escritor, caneta, papel e condições de captura; tratá-los como observações
+independentes subestimaria a incerteza. Por isso, o intervalo de confiança é
+calculado por \textit{cluster bootstrap} na página
+(Seção~\ref{sec:estatistica}). Nenhuma página ou amostra da avaliação participa
+do treino, e a trilha de melhor-esforço exclui explicitamente as páginas de
+avaliação.
+
+\subsection{Modelos e granularidade}
+\label{sec:modelos}
+
+Foram avaliados quatro checkpoints, organizados em três famílias
+(Tabela~\ref{tab:modelos}).
+
+\begin{table*}[t]
+\centering
+\caption{Modelos avaliados, granularidade nativa e adaptação.}
+\label{tab:modelos}
+\small
+\begin{tabular}{llll}
+\toprule
+Família & Checkpoint & Entrada nativa & Adaptação \\
+\midrule
+Pipeline & \texttt{PP-OCRv6\_medium\_rec} &
+palavra/linha; parágrafo/página via pipeline & recognizer \\
+Encoder--decoder & \texttt{trocr-large-handwritten} &
+palavra/linha; parágrafo via pipeline & não adaptado \\
+VLM & \texttt{Qwen3-VL-4B-Instruct} & palavra/linha/parágrafo & LoRA \\
+VLM & \texttt{Qwen3-VL-8B-Instruct} & palavra/linha/parágrafo & LoRA \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+O PaddleOCR foi usado com o recognizer \texttt{PP-OCRv6\_medium\_rec} e o
+\textit{engine} \texttt{transformers}. Nos níveis de palavra e linha, apenas o
+recognizer é chamado, sem detector. Em parágrafo e página, o pipeline completo
+(detector + recognizer) é usado, com ordenação de leitura. O detector permanece
+\textit{zero-shot}: o BRESSAY não fornece polígonos de texto, e anotar 647
+páginas de treino seria inviável no prazo. O recognizer usa entrada de
+$3\times48\times320$ pixels; linhas com 120 caracteres ou mais são uma limitação
+conhecida dessa configuração e não são usadas para sustentar afirmações de
+acurácia.
+
+O TrOCR foi usado na versão \texttt{microsoft/trocr-large-handwritten}, com
+encoder ViT e decoder autorregressivo. O modelo é avaliado isoladamente em
+palavras e linhas. Em parágrafos, é usado como pipeline: o detector do
+PaddleOCR localiza as linhas, a ordem de leitura é reconstruída e cada linha é
+transcrita pelo TrOCR. O TrOCR não recebe parágrafo ou página como entrada
+isolada, porque não foi treinado para essa granularidade. A geração é gulosa
+(\textit{greedy}, \texttt{num\_beams=1}) com limite de comprimento no
+percentil 99 dos tokens das linhas de treino; o valor padrão de 20 tokens do
+arquivo de configuração do modelo não é usado, pois truncaria linhas longas.
+
+O Qwen3-VL foi usado nas versões de 4 e 8 bilhões de parâmetros
+(\texttt{Qwen3-VL-4B-Instruct} e \texttt{Qwen3-VL-8B-Instruct}). O modelo recebe
+a imagem e uma instrução em linguagem natural e é avaliado isoladamente nos três
+níveis. A resolução padrão preserva a área nativa da imagem, com piso de 1.024
+pixels e teto de 16.777.216 pixels. O prompt principal é:
+
+\begin{quote}
+Transcreva fielmente o texto manuscrito nesta imagem. É uma redação em
+português brasileiro (pode ser uma palavra, uma linha ou um parágrafo). Retorne
+apenas o texto transcrito, sem explicações.
+\end{quote}
+
+Células em que um modelo não foi treinado ou não foi projetado para a
+granularidade são registradas como N/A, nunca preenchidas por \textit{proxy}
+(Tabela~\ref{tab:granularidade}).
+
+\begin{table}[ht]
+\centering
+\caption{Granularidade avaliada por modelo.}
+\label{tab:granularidade}
+\small
+\begin{tabular}{lccc}
+\toprule
+Modelo & Palavra/linha & Parágrafo & Página \\
+\midrule
+PaddleOCR & recognizer isolado & pipeline & pipeline \\
+TrOCR & isolado & pipeline & pipeline \\
+Qwen 4B/8B & isolado & isolado & N/A \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Protocolo experimental}
+
+O protocolo tem duas trilhas explícitas. A \textbf{trilha controlada} adapta o
+recognizer do Paddle e o Qwen 4B/8B com os mesmos 19.561 recortes de linha do
+split de treino e avalia os modelos adaptados nas mesmas 1.000 linhas. É ela que sustenta
+afirmações do tipo ``um modelo é melhor que outro'', porque mantém iguais a
+supervisão e as imagens de avaliação. O TrOCR é avaliado apenas
+\textit{zero-shot}; a ausência de adaptação é uma limitação de orçamento,
+declarada na discussão de ameaças à validade, e não uma escolha metodológica.
+
+A \textbf{trilha de melhor-esforço} dá a cada família o máximo de dados que sua
+arquitetura aceita. Nesta rodada, ela é executada apenas para o Qwen 8B, com uma
+mistura fixa de 60.000 linhas: 35.439 palavras, 19.561 linhas e 5.000 parágrafos
+a partir de 2.733 parágrafos únicos, com repetição explícita máxima de duas
+cópias. A seleção do checkpoint usa o CER macro, a média do CER por nível com
+peso igual, e empate é desempatado pela acurácia macro. A trilha de
+melhor-esforço não é diretamente comparável à controlada em linha; ela serve
+para estimar o teto de acurácia e o custo de cada família em uso real.
+
+O resultado principal usa a mesma imagem de entrada para todos os modelos, sem
+pré-processamento. Duas ablações secundárias variam a imagem: (i)
+pré-processamento em três variantes fixas --- \textbf{sem}, \textbf{básico}
+(escala de cinza, CLAHE e \textit{deskew} por Hough) e \textbf{completo} (básico,
+remoção de pauta e binarização Sauvola) \cite{zuiderveld1994clahe,otsu1979threshold,canny1986edge,duda1972hough,sauvola2000adaptive,gold2022ruled,kozielski2014multilingual};
+(ii) resolução de entrada em três níveis (0,25$\times$, 1$\times$ e 4$\times$ da
+área nativa), apenas na inferência dos checkpoints Qwen 4B e 8B adaptados. Nenhum
+parâmetro de pré-processamento é ajustado no conjunto de teste.
+
+\subsection{Adaptação ao domínio}
+\label{sec:adaptacao}
+
+O recognizer do Paddle foi ajustado com Adam, taxa de aprendizado
+$1\times10^{-4}$ com \textit{cosine decay}, \textit{warmup} de uma época, até 30
+épocas com \textit{early stopping} de paciência 5, \textit{batch} 64,
+regularização L2 de $3\times10^{-5}$ e entrada $48\times320$. O limite de
+comprimento de texto foi fixado em 175 caracteres, acima do máximo observado
+nos recortes de treino, para não descartar linhas longas. A seleção usa a
+acurácia de validação, com o CER como desempate. O treino consumiu 0,09 GPU-h.
+
+O Qwen foi adaptado com LoRA \cite{hu2021lora} nas projeções lineares do modelo
+de linguagem: posto $r=16$, $\alpha=32$, dropout 0,05, taxa de aprendizado
+$1\times10^{-4}$ com \textit{cosine decay} e \textit{warmup} de 5\%, duas épocas,
+\textit{batch} 1 com acumulação de gradiente 8, precisão bf16 e
+\textit{gradient checkpointing}. A torre de visão permanece congelada. Os tokens
+do prompt recebem rótulo $-100$, de modo que a perda supervisiona apenas a
+transcrição. A validação usa 256 linhas e seleciona o checkpoint pela acurácia,
+com o CER como desempate. O Qwen 4B consumiu 3,20 GPU-h e o 8B, 3,28 GPU-h na
+trilha controlada; a trilha de melhor-esforço do 8B tem estimativa central de
+10,2 GPU-h. A Tabela~\ref{tab:adaptacao} resume as receitas.
+
+\begin{table}[ht]
+\centering
+\caption{Receitas de adaptação ao domínio.}
+\label{tab:adaptacao}
+\footnotesize
+\begin{tabular}{lll}
+\toprule
+ & Paddle & Qwen (LoRA) \\
+\midrule
+Dados & 19.561 linhas & 19.561 linhas \\
+Otimizador & Adam & AdamW \\
+LR & $1\times10^{-4}$, cosine & $1\times10^{-4}$, cosine \\
+Warmup & 1 época & 5\% \\
+Épocas & 30 (paciência 5) & 2 (paciência 1) \\
+Batch & 64 & 1 $\times$ acum. 8 \\
+Precisão & -- & bf16 \\
+Entrada & $48\times320$ & resolução nativa \\
+Seleção & acurácia/CER & acurácia/CER \\
+GPU-h & 0,09 & 3,20 / 3,28 \\
+\bottomrule
+\end{tabular}
+
+\vspace{2pt}
+\begin{minipage}{0.95\columnwidth}
+\scriptsize Qwen: 19.561 linhas na trilha controlada e 60.000 mistas no
+melhor-esforço do 8B. GPU-h: 4B / 8B.
+\end{minipage}
+\end{table}
+
+\subsection{Métricas de acurácia}
+\label{sec:metricas}
+
+A acurácia é medida em nível de amostra e de caractere/palavra. Seja $N$ o
+número de amostras avaliadas, $r_i$ a referência normalizada e $\hat r_i$ a
+predição normalizada da amostra $i$.
+
+\begin{itemize}
+  \item \textbf{EM} (\textit{exact match}): proporção de amostras com
+  $\hat r_i = r_i$. Substitui o rótulo ``Word Accuracy'' da versão anterior,
+  que era ambíguo com a métrica $1-\mathrm{WER}$ \cite{garrido2026survey}.
+  \item \textbf{EM@80\%}: proporção de amostras com similaridade de Levenshtein
+  maior ou igual a 0,80.
+  \item \textbf{CER}: $(S+D+I)/N_r$, em que $S$, $D$ e $I$ são substituições,
+  deleções e inserções de caracteres e $N_r$ é o número de caracteres da
+  referência.
+  \item \textbf{WER}: a mesma definição em nível de palavra, com $N_r$ igual ao
+  número de palavras da referência. O WER pode ultrapassar 100\% quando há
+  muitas inserções.
+  \item \textbf{Similaridade}: $(\lvert r_i\rvert + \lvert\hat r_i\rvert -
+  d_2(r_i,\hat r_i)) / (\lvert r_i\rvert + \lvert\hat r_i\rvert)$, em que
+  $d_2$ é a distância de edição com substituição custando 2; é a razão
+  implementada pelo \texttt{python-Levenshtein} \cite{levenshtein}.
+  \item \textbf{Distância de Levenshtein}: média de $d(r_i,\hat r_i)$ por
+  amostra, útil para comparar erros absolutos entre níveis.
+\end{itemize}
+
+A normalização remove marcações de anotação do BRESSAY (\texttt{\#\#...\#\#},
+\texttt{\$\$...\$\$}, \texttt{--...--} e \texttt{@@?@@}), converte para
+minúsculas e colapsa espaços em branco. Em parágrafos, aplica-se também a
+des-hifenização de hífen seguido de quebra de linha. A limpeza é feita linha a
+linha, para que uma marcação sem fechamento não engula o texto seguinte.
+Referências que ficam vazias após a limpeza são excluídas da métrica principal e
+contabilizadas em separado. Amostras com trecho ilegível permanecem no conjunto
+principal (\texttt{stratum=all}); o estrato \texttt{no\_illegible} remove
+apenas essas amostras e é reportado como sensibilidade.
+
+\subsection{Protocolo de custo}
+\label{sec:custo}
+
+O custo é medido em quatro camadas. A primeira é a inferência: latência p50 e
+p95 por imagem, \textit{throughput} (imagens por segundo), energia em joules por
+imagem --- integrando a potência amostrada por \texttt{nvidia-smi} durante a
+inferência ---, e pico de VRAM e RAM. A segunda é o treino: GPU-horas por modelo,
+lidas do \textit{manifest} de cada execução. A terceira é o custo por 1.000
+páginas, obtido a partir do custo por recorte e da contagem de recortes por
+página em cada nível: 412,2 palavras, 29,7 linhas e 4,19 parágrafos por página
+no split de teste. A quarta é o ciclo completo: treino amortizado em $N$ páginas
+somado à inferência.
+
+O preço de referência é de US\$ 2,19 por GPU-hora, correspondente à mediana de
+preços \textit{on-demand} de 14 provedores para a NVIDIA RTX PRO 6000 Blackwell
+de 96 GB, consultada em 6 de dezembro de 2026. O molab usado nos experimentos é
+gratuito; o preço de mercado é adotado para que os números possam ser
+comparados com uma implantação comercial e é declarado como referência, não como
+custo efetivamente pago. Todos os modelos são medidos na mesma classe de GPU,
+o que mantém a comparação controlada. Para o PaddleOCR, CPU e GPU são reportados
+separadamente como eixo de custo.
+
+\subsection{Estatística e incerteza}
+\label{sec:estatistica}
+
+Os intervalos de confiança de 95\% são calculados por \textit{cluster
+bootstrap} na página \cite{efron1993bootstrap}, com 2.000 reamostragens e
+\texttt{seed=42}. Em cada reamostragem, páginas inteiras são sorteadas com
+reposição, preservando a correlação entre recortes da mesma página. O intervalo
+é obtido por percentis. Comparações entre dois modelos usam \textit{bootstrap}
+pareado: a diferença é calculada por amostra, reamostrada por página, e o
+intervalo é reportado com o valor-p. Uma diferença é considerada não
+distinguível de zero quando o intervalo pareado contém zero. Nenhuma afirmação
+comparativa é feita apenas com base na diferença de médias.
+
+\subsection{Mudanças em relação à versão anterior}
+\label{sec:mudancas}
+
+O protocolo difere da versão anterior em pontos que mudam os números e precisam
+ser explícitos. A amostra passou de 500 para 2.400 recortes, com sorteio por
+página e intervalo de confiança. O rótulo ``Word Accuracy'' foi substituído por
+EM e EM@80\%, com a definição de amostra inteira. No PaddleOCR, o detector deixou
+de ser aplicado a recortes de palavra e linha: o recognizer é chamado
+diretamente, e o pipeline completo fica restrito a parágrafo e página. No
+TrOCR, o parágrafo deixou de ser entrada isolada e passou a ser pipeline de
+detecção e segmentação; a geração foi corrigida para não truncar em 20 tokens.
+A adaptação, que antes cobria apenas o Qwen, passou a cobrir o recognizer do
+Paddle e o Qwen 4B/8B; o TrOCR permanece \textit{zero-shot}. Por fim, a
+normalização segue a convenção do BRESSAY, referências vazias são descartadas e
+o estrato de ilegíveis é reportado. Essas mudanças tornam os números desta
+versão não diretamente comparáveis aos da versão anterior sem uma nota de
+protocolo.

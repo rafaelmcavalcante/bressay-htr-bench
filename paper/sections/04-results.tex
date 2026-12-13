@@ -1,0 +1,41 @@
+\section{Resultados}
+\label{sec:resultados}
+
+% Estrutura planejada (preencher em ordem; cada bloco só entra no PDF quando
+% tiver número com IC e, para comparações, bootstrap pareado):
+%
+% \subsection{Avaliação zero-shot}
+% Fonte: results/zero-shot-v2/summary.csv e runs zs-v2-*.
+% Tabela: EM, EM@80%, CER e WER por modelo e nível (palavra, linha, parágrafo),
+% com IC 95%. Comparações pareadas do manifest (36 contrastes).
+% Pontos a discutir: Qwen 8B > 4B > Paddle > TrOCR; queda com o aumento do
+% nível; Paddle em linha longa; diferença entre EM e EM@80%.
+%
+% \subsection{Adaptação ao domínio}
+% Fonte: results/ft-paddle-compare/summary.csv,
+% results/ft-qwen-4b-controlada-freeze_vit-eval-metrics/manifest.json,
+% results/ft-qwen-8b-controlada-freeze_vit-eval-metrics/manifest.json,
+% results/ft-qwen-4b-ablation/summary.md e, se fechar, #17.
+% Tabela: zero-shot vs adaptado por modelo em linhas, com delta e IC pareado.
+% Rodar antes: htrbench metrics --compare <zero-shot> <adaptado> para Paddle e
+% Qwen 4B/8B.
+% Pontos: Qwen 8B lidera; 4B próximo; Paddle FT não recupera a linha longa e
+% tem o pior resultado; TrOCR sem FT é limitação declarada.
+%
+% \subsection{Pré-processamento}
+% Fonte: #18/#41 (3 variantes x 4 modelos adaptados, 800 amostras).
+% Status: pendente; não entra na versão de terça.
+%
+% \subsection{Resolução de entrada}
+% Fonte: #18/#9 (3 níveis x Qwen 4B/8B adaptados, 800 amostras).
+% Status: pendente; não entra na versão de terça.
+%
+% \subsection{Custo e trade-off}
+% Fonte: results/ft-qwen-4b-ablation/summary.md (US$/1.000 páginas, J/imagem,
+% p50), manifests de avaliação e configs/custo.yaml.
+% Status: parcial. Na terça, reportar custo por recorte/latência/energia do que
+% existe e declarar que o custo end-to-end por página depende do #19.
+%
+% \subsection{Página inteira e apêndice}
+% Fonte: #19.
+% Status: pendente; não entra na versão de terça.

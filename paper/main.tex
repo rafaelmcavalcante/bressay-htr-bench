@@ -1,0 +1,58 @@
+\documentclass[conference]{IEEEtran}
+
+\input{preamble}
+
+\title{Avaliação de abordagens de OCR para reconhecimento de textos
+manuscritos em português: acurácia, adaptação ao domínio e custo-benefício}
+
+\author{
+  \IEEEauthorblockN{Rafael Morais}
+  \IEEEauthorblockA{
+    Universidade Federal de Campina Grande \\
+    Campina Grande, Brasil \\
+    rafael.cavalcante@ccc.ufcg.edu.br
+  }
+}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+  Este trabalho avalia o custo-benefício de três famílias de abordagens para o
+  reconhecimento offline de textos manuscritos em português brasileiro: um
+  pipeline clássico de detecção e reconhecimento (PaddleOCR), um modelo
+  encoder--decoder especializado em linhas (TrOCR) e modelos de visão e
+  linguagem de propósito geral (Qwen3-VL 4B e 8B). A avaliação usa o BRESSAY sob
+  um protocolo controlado, com 2.400 amostras estratificadas por página,
+  intervalos de confiança por \textit{cluster bootstrap} e comparações pareadas.
+  As famílias são avaliadas sem adaptação e, na trilha controlada, o recognizer
+  do Paddle e o Qwen são adaptados ao domínio com a mesma supervisão de linha; o
+  TrOCR é avaliado apenas \textit{zero-shot}. Além da acurácia (EM, EM@80\%,
+  CER e WER), o trabalho mede latência, energia e custo por 1.000 páginas,
+  incluindo o custo de treino amortizado. O artigo contribui com uma comparação
+  controlada entre famílias, com o efeito da adaptação ao domínio e com uma
+  curva de trade-off entre acurácia e custo, além de medir o efeito do
+  pré-processamento e da resolução de entrada.
+  % TODO(#21): inserir os números-síntese de 4.1, 4.2 e 4.5 após o fechamento
+  % dos resultados; o abstract atual descreve o protocolo, não resultados.
+\end{abstract}
+
+\begin{IEEEkeywords}
+  Reconhecimento de texto manuscrito, OCR, modelos de visão e linguagem,
+  adaptação ao domínio, custo-benefício.
+\end{IEEEkeywords}
+
+\input{sections/01-introduction}
+\input{sections/02-related-work}
+\input{sections/03-methodology}
+% As seções abaixo entram no PDF quando os blocos correspondentes fecharem.
+% A versão de terça deve omitir o que ainda não tem resultado (ver STATUS.md).
+% \input{sections/04-results}
+% \input{sections/05-threats}
+% \input{sections/06-conclusion}
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
