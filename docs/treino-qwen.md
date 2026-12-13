@@ -168,6 +168,18 @@ O 8B reduz o CER em ~10,3% relativo e sobe o EM em ~5 pontos percentuais em
 relação ao 4B, com custo por página praticamente igual. Latência média de
 0,507 s/linha (p95 0,700 s), throughput de 1,97 linha/s e 108,9 J/linha.
 
+O `US$/1.000 páginas` é preço de GPU-hora (`configs/custo.yaml`), não de
+energia: o 8B gastou ~31% mais energia por linha (108,9 vs 83,1 J) e puxou mais
+potência (189,7 vs 142,9 W), mas teve latência praticamente igual (0,507 vs
+0,512 s/linha); por isso o dólar empata. A energia é um eixo separado e mostra
+o custo real do 8B.
+
+A comparação acima usa a mesma GPU de referência (RTX Pro 6000, 96 GB) para os
+dois modelos. Para implantação, o eixo relevante é a **menor GPU que roda cada
+modelo**: no benchmark, o pico de VRAM na avaliação foi de **9,9 GB** no 4B e
+**18,7 GB** no 8B — classes de 12–16 GB e 24 GB. O custo em uma GPU menor não
+foi medido; só o pico de VRAM está no manifest. Ver a emenda do ADR 0007.
+
 Pesos: <https://huggingface.co/ramorca/qwen3-vl-8b-bressay-controlada-freeze_vit>
 (README com dados, receita e prompt). Checkpoints privados:
 `ramorca/qwen3-vl-8b-bressay-controlada-checkpoints` (`global_step` final 4892).

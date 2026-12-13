@@ -77,14 +77,21 @@ A receita de fine-tuning do Paddle-rec e do TrOCR, com valores e fontes, está e
 | TrOCR FT | 30 k linhas | 2.400 | 2–3 |
 | Qwen 4B FT (controlada) | 30 k linhas | 2.400 | 1–2 |
 | Qwen 4B FT + LoRA na visão | 30 k linhas | 800 | 1–2 |
-| Qwen 8B FT (controlada) | 30 k linhas | 2.400 | 3–4 |
-| Qwen 8B FT (melhor-esforço) | 60 k misto | 2.400 | 6–8 |
+| Qwen 8B FT (controlada) | 30 k linhas | 2.400 | 3–4 (medido 3,28) |
+| Qwen 8B FT (melhor-esforço) | 60 k misto | 2.400 | 9–11 |
 | Pré-processamento (3 × 4 motores adaptados) | — | 800 | 2–3 |
 | Resolução (3 níveis × 2 modelos) | — | 800 | 2–3 |
 | Página inteira (Paddle det+rec) | — | 199 | 0,5 |
 | Apêndice test set completo (Paddle-rec, TrOCR) | — | 88.776 | 1–2 |
 
-Orçamento total estimado: 22–30 h de GPU.
+Orçamento total estimado: 25–33 h de GPU (o melhor-esforço do 8B subiu de 6–8
+para 9–11 GPU-h após a medição do controlada).
+
+A medição do 8B controlada foi **3,28 GPU-h** para 19.561 linhas × 2 épocas. O
+melhor-esforço tem ~3× os passos, então a estimativa é 9–11 GPU-h e o run pode
+precisar de retomada. O split `training` tem apenas **2.735 parágrafos** (contra
+19.565 linhas e 270.302 palavras); a mistura de 60k precisa declarar as
+proporções e a política de oversampling no config.
 
 Receita de treino (LoRA, alinhada à documentação oficial do ms-swift/Qwen):
 `r=16`, `alpha=32`, `all-linear`, `lr=1e-4`, cosine, warmup 5%, 2 épocas com
