@@ -48,12 +48,12 @@ irreproduzível.
   melhor); empate é desempatado pela maior `accuracy_macro`. `history.jsonl`,
   `best.json` e o manifest registram `val_by_level`, `selection` e
   `selection_metric`.
-- **Custo por nível no `crops_per_page`.** A conversão de custo por recorte para
-  custo por 1.000 páginas passa a usar a contagem do nível avaliado: **412.2**
-  palavras, **29.7** linhas e **4.19** parágrafos por página no test set. A
-  convenção legada de **446** recortes por página é mantida apenas na coluna de
-  linha, com nota, porque 446 é o total de recortes por página (todos os
-  níveis), não a contagem de linhas.
+- **Custo por nível no `crops_per_page`.** A avaliação de cada nível roda com
+  `--crops-per-page` explícito: **412.2** palavras, **29.7** linhas e **4.19**
+  parágrafos por página no test set. `configs/custo.yaml` mantém **446** como
+  default legado; a tabela principal usa a contagem do nível e a coluna legada
+  446 aparece só para a linha, com nota, porque 446 é o total de recortes por
+  página (todos os níveis), não a contagem de linhas.
 - **Sessão de 12 h com retomada.** O run melhor-esforço pode passar de uma
   sessão do molab. O checkpoint (`checkpoint/latest`, `optimizer.pt` e
   `latest.json`) é enviado ao repo privado a cada `save_steps`, e o run é
