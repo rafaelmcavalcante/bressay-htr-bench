@@ -145,6 +145,36 @@ a visão, a resolução e o prompt de avaliação `faithful`. Os pesos vão para
 também no Drive se o HF falhar) e a URL é registrada em `weights.url` no
 manifest.
 
+### Resultados do 8B (#16)
+
+Run `ft-qwen-8b-controlada-freeze_vit`, 19.561 linhas, 2 épocas, seed 42,
+checkpoint a cada 200 passos. O melhor checkpoint foi a época 2:
+
+| época | train_loss | val_loss | val_ACC | val_CER |
+|---|---|---|---|---|
+| 1 | 0,9179 | 0,6174 | 11,33% | 0,2277 |
+| 2 | **0,6205** | **0,6002** | **13,28%** | **0,2127** |
+
+O treino consumiu **3,28 GPU-h**. A avaliação nas mesmas 1.000 linhas do
+zero-shot (999 avaliadas, 1 referência vazia descartada), com o prompt
+`faithful` e decoding fixo, deu:
+
+| run | CER 1.000 linhas (IC95) | EM | EM@80 | WER | GPU-h treino | US$/1.000 páginas |
+|---|---|---|---|---|---|---|
+| Qwen 8B `freeze_vit` | **0,2143** (0,1870–0,2419) | **13,91%** | **71,17%** | **0,3581** | 3,28 | **136,60** |
+| Qwen 4B `freeze_vit` | 0,2390 (0,2138–0,2652) | 8,91% | 65,37% | 0,4085 | 3,20 | 138,50 |
+
+O 8B reduz o CER em ~10,3% relativo e sobe o EM em ~5 pontos percentuais em
+relação ao 4B, com custo por página praticamente igual. Latência média de
+0,507 s/linha (p95 0,700 s), throughput de 1,97 linha/s e 108,9 J/linha.
+
+Pesos: <https://huggingface.co/ramorca/qwen3-vl-8b-bressay-controlada-freeze_vit>
+(README com dados, receita e prompt). Checkpoints privados:
+`ramorca/qwen3-vl-8b-bressay-controlada-checkpoints` (`global_step` final 4892).
+Artefatos: `results/ft-qwen-8b-controlada-freeze_vit/`,
+`results/ft-qwen-8b-controlada-freeze_vit-eval-lines/` e
+`results/ft-qwen-8b-controlada-freeze_vit-eval-metrics/`.
+
 Esse mecanismo intra-época foi implementado para o 8B no #16; o run do 4B
 permanece salvo por época.
 
