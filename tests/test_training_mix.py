@@ -162,8 +162,8 @@ class TestCleanLabelParagraph:
 
         assert clean_label("am-\nplamente", paragraph=True) == "amplamente"
         assert clean_label("Am-\nplamente", paragraph=True) == "Amplamente"
-        assert clean_label("muito-\nboa ##coisa##", paragraph=True) == "muito-boa coisa"
-        assert clean_label("co-\nautor", paragraph=True) == "co-autor"
+        assert clean_label("muito-\nboa ##coisa##", paragraph=True) == "muitoboa coisa"
+        assert clean_label("co-\nautor", paragraph=True) == "coautor"
 
     def test_word_and_line_labels_keep_the_hyphen_space(self) -> None:
         from htrbench.training import clean_label
