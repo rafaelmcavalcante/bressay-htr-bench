@@ -1,4 +1,4 @@
-"""Thin molab entry point for the Qwen3-VL 4B LoRA fine-tuning (#15).
+"""Thin molab entry point for the Qwen3-VL LoRA fine-tuning (#15/#16).
 
 The notebook is the only file molab syncs. It clones the repository, prepares
 ``.venv`` with the ``ml`` group, downloads the dataset/weights and starts
@@ -6,10 +6,11 @@ The notebook is the only file molab syncs. It clones the repository, prepares
 inline: the collected ``manifest.json`` and ``history.jsonl`` are the source of
 the numbers.
 
-It is parameterized by ``model`` (``qwen-4b``), ``track`` (``controlada``) and
-``vision`` (``freeze_vit``/``lora_llm``), so the two vision-ablation runs come
-from the same file. The run id defaults to
-``ft-qwen-4b-controlada-<vision>`` and can be overridden with text.
+It is parameterized by ``model`` (``qwen-4b``/``qwen-8b``), ``track``
+(``controlada``) and ``vision`` (``freeze_vit``/``lora_llm``), so the 4B, the
+8B and the two vision-ablation runs come from the same file. The config path
+and the weights URL are derived from the selected model. The run id defaults to
+``ft-<model>-<track>-<vision>`` and can be overridden with text.
 """
 
 import marimo
@@ -28,7 +29,7 @@ def imports():
 @app.cell
 def intro(mo):
     mo.md("""
-    # fine-tuning do Qwen3-VL 4B com LoRA (#15)
+    # fine-tuning do Qwen3-VL com LoRA (#15/#16)
 
     Este notebook **não treina** nem calcula métricas: ele clona o repositório,
     baixa dataset/pesos e chama `htrbench train` em segundo plano. O run grava
@@ -36,35 +37,35 @@ def intro(mo):
     exportado (`save_pretrained`, já com `merge_and_unload`) em
     `results/<run_id>/`.
 
-    Selecione **modelo**, **trilha** e **visão** (`freeze_vit` ou `lora_llm`); o
-    mesmo arquivo cobre as duas pernas da ablação. Anexe a GPU RTX Pro 6000,
-    abra **Pair with an agent**, guarde o token em
-    `~/.config/htrbench/molab-token` (modo 600) e use **Retomar** após uma
-    sessão de 12 h.
+    Selecione **modelo** (`qwen-4b` ou `qwen-8b`), **trilha** e **visão**
+    (`freeze_vit` ou `lora_llm`); o mesmo arquivo cobre os dois modelos e as
+    duas pernas da ablação. O caminho do config e a URL dos pesos saem do
+    modelo (ex.: `ft-qwen-4b-controlada-freeze_vit` e
+    `ft-qwen-8b-controlada-freeze_vit`). Anexe a GPU RTX Pro 6000, abra **Pair
+    with an agent**, guarde o token em `~/.config/htrbench/molab-token` (modo
+    600) e use **Retomar** após uma sessão de 12 h.
     """)
     return
 
 
 @app.cell
 def parameters(mo):
-    model = mo.ui.dropdown(options=("qwen-4b",), value="qwen-4b", label="Modelo")
+    model = mo.ui.dropdown(options=("qwen-4b", "qwen-8b"), value="qwen-4b", label="Modelo")
     track = mo.ui.dropdown(options=("controlada",), value="controlada", label="Trilha")
     vision = mo.ui.dropdown(
         options=("freeze_vit", "lora_llm"), value="freeze_vit", label="Ablação de visão"
     )
     branch = mo.ui.text(value="main", label="Branch")
-    config = mo.ui.text(value="configs/treino/qwen_4b_lora.yaml", label="Config versionada")
     run_id_override = mo.ui.text(value="", label="Run id (vazio = automático)")
     resume = mo.ui.switch(value=False, label="Retomar do último checkpoint")
     force = mo.ui.switch(value=False, label="Refazer o run")
     fetch_data = mo.ui.switch(value=True, label="Baixar dataset se estiver ausente")
-    download_weights = mo.ui.switch(value=True, label="Baixar pesos Qwen3-VL-4B no setup")
+    download_weights = mo.ui.switch(value=True, label="Baixar pesos Qwen3-VL no setup")
     mo.vstack(
         [
             model,
             track,
             vision,
-            config,
             run_id_override,
             resume,
             force,
@@ -74,7 +75,6 @@ def parameters(mo):
     )
     return (
         branch,
-        config,
         download_weights,
         fetch_data,
         force,
@@ -88,9 +88,22 @@ def parameters(mo):
 
 @app.cell
 def identifiers(model, run_id_override, track, vision):
+    config_path = {
+        "qwen-4b": "configs/treino/qwen_4b_lora.yaml",
+        "qwen-8b": "configs/treino/qwen_8b_lora.yaml",
+    }[model.value]
+    base_checkpoint = {
+        "qwen-4b": "Qwen/Qwen3-VL-4B-Instruct",
+        "qwen-8b": "Qwen/Qwen3-VL-8B-Instruct",
+    }[model.value]
     run_id = run_id_override.value.strip() or f"ft-{model.value}-{track.value}-{vision.value}"
-    weights_url = f"https://huggingface.co/ramorca/qwen3-vl-4b-bressay-{vision.value}"
-    return run_id, weights_url
+    if model.value == "qwen-8b":
+        weights_url = (
+            f"https://huggingface.co/ramorca/qwen3-vl-8b-bressay-{track.value}-{vision.value}"
+        )
+    else:
+        weights_url = f"https://huggingface.co/ramorca/qwen3-vl-4b-bressay-{vision.value}"
+    return base_checkpoint, config_path, run_id, weights_url
 
 
 @app.cell
@@ -172,8 +185,9 @@ def setup_environment(
     REPO_URL,
     ROOT,
     Path,
+    base_checkpoint,
     branch,
-    config,
+    config_path,
     download_weights,
     fetch_data,
     json,
@@ -219,12 +233,12 @@ def setup_environment(
             hf = REPO_DIR / ".venv/bin/huggingface-cli"
         mo.stop(not hf.is_file(), mo.md("CLI do Hugging Face ausente no venv."))
         weights_started = time.perf_counter()
-        run([str(hf), "download", "Qwen/Qwen3-VL-4B-Instruct"], REPO_DIR, token)
+        run([str(hf), "download", base_checkpoint], REPO_DIR, token)
         weights_seconds = time.perf_counter() - weights_started
 
     timings = {
         "branch": branch.value,
-        "config": config.value,
+        "config": config_path,
         "clone_seconds": round(clone_seconds, 2),
         "deps_seconds": round(deps_seconds, 2),
         "dataset_seconds": round(dataset_seconds, 2),
@@ -253,7 +267,7 @@ def launch_training(
     INDEX,
     REPO_DIR,
     ROOT,
-    config,
+    config_path,
     force,
     launch,
     mo,
@@ -290,7 +304,7 @@ def launch_training(
         "htrbench",
         "train",
         "--config",
-        config.value,
+        config_path,
         "--index",
         str(INDEX),
         "--root",

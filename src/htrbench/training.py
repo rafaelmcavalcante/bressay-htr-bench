@@ -774,17 +774,38 @@ def run_training(
         records: list[dict[str, Any]] = []
         start_epoch = 1
         resumed_from_epoch: int | None = None
+        resumed_from_step: int | None = None
+        resumed_from_batch: int | None = None
         gpu_offset = 0.0
-        if resume and history_path.is_file():
+        state: dict[str, Any] | None = None
+        resume_state_getter = getattr(trainer, "resume_state", None)
+        if resume and callable(resume_state_getter):
+            state = resume_state_getter()
+        if resume and state is not None:
+            if history_path.is_file():
+                records = _read_jsonl(history_path)
+            checkpoint_epoch = int(state["epoch"])
+            raw_gpu = state.get("gpu_hours_cumulative")
+            if raw_gpu is not None:
+                gpu_offset = _gpu_offset(raw_gpu)
+            elif records:
+                gpu_offset = _gpu_offset(records[-1].get("gpu_hours_cumulative", 0.0))
+            if bool(state.get("epoch_complete", True)):
+                resumed_from_epoch = checkpoint_epoch
+                start_epoch = checkpoint_epoch + 1
+            else:
+                resumed_from_epoch = checkpoint_epoch - 1
+                start_epoch = checkpoint_epoch
+                resumed_from_step = int(state["global_step"])
+                resumed_from_batch = int(state["batch_in_epoch"])
+            trainer.load_checkpoint(checkpoint_epoch)
+            log.write(f"resume from checkpoint epoch {checkpoint_epoch}")
+        elif resume and history_path.is_file():
             records = _read_jsonl(history_path)
             if records:
                 resumed_from_epoch = int(records[-1]["epoch"])
                 start_epoch = resumed_from_epoch + 1
-                raw_offset = records[-1].get("gpu_hours_cumulative", 0.0)
-                try:
-                    gpu_offset = float(raw_offset)
-                except (TypeError, ValueError) as exc:
-                    raise TrainingError("history 'gpu_hours_cumulative' must be numeric") from exc
+                gpu_offset = _gpu_offset(records[-1].get("gpu_hours_cumulative", 0.0))
                 trainer.load_checkpoint(resumed_from_epoch)
                 log.write(f"resume from epoch {resumed_from_epoch}")
         else:
@@ -846,6 +867,8 @@ def run_training(
             resumed_from_epoch,
             epochs=epochs,
             vision=vision,
+            resumed_from_step=resumed_from_step,
+            resumed_from_batch=resumed_from_batch,
         )
         manifest["early_stopped"] = early_stopped
         if epochs_override is not None:
@@ -1014,6 +1037,13 @@ def _build_trainer(
     )
 
 
+def _gpu_offset(value: Any) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError) as exc:
+        raise TrainingError("gpu_hours_cumulative must be numeric") from exc
+
+
 def _score_predictions(predictions: Sequence[tuple[str, str]]) -> tuple[float, float]:
     if not predictions:
         return 0.0, 0.0
@@ -1057,6 +1087,8 @@ def _training_manifest(
     *,
     epochs: int,
     vision: str | None = None,
+    resumed_from_step: int | None = None,
+    resumed_from_batch: int | None = None,
 ) -> dict[str, Any]:
     try:
         hardware = detect_hardware(device)
@@ -1112,7 +1144,15 @@ def _training_manifest(
         hyperparameters["vision"] = adaptation["vision"]
     if weights_url:
         adaptation["weights_url"] = weights_url
-    return {
+    training_block: dict[str, Any] = {
+        "epochs": int(epochs),
+        "completed_epochs": len(records),
+        **final,
+    }
+    save_steps = config.training.get("save_steps")
+    if save_steps is not None:
+        training_block["save_steps"] = save_steps
+    manifest: dict[str, Any] = {
         "command": "train",
         "experiment": "adapted",
         "model": config.model,
@@ -1131,11 +1171,7 @@ def _training_manifest(
         "hyperparameters": hyperparameters,
         "data": data_block,
         "data_manifest_sha256": data.sha256,
-        "training": {
-            "epochs": int(epochs),
-            "completed_epochs": len(records),
-            **final,
-        },
+        "training": training_block,
         "final": final,
         "history": history,
         "resumed_from_epoch": resumed_from_epoch,
@@ -1148,6 +1184,11 @@ def _training_manifest(
             "data_manifest": data_block["manifest"],
         },
     }
+    if resumed_from_step is not None:
+        manifest["resumed_from_step"] = resumed_from_step
+    if resumed_from_batch is not None:
+        manifest["resumed_from_batch"] = resumed_from_batch
+    return manifest
 
 
 def _weights_record(

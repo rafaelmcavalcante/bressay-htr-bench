@@ -27,7 +27,7 @@ import json
 import math
 import random
 import time
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
@@ -80,6 +80,8 @@ class LoraRecipe:
     early_stopping_patience: int | None
     gradient_checkpointing: bool
     max_new_tokens: int
+    save_steps: int | None = None
+    checkpoint_repo: str | None = None
 
 
 # ---------------------------------------------------------------------------
@@ -231,6 +233,26 @@ def load_lora_recipe(config: TrainingConfig, vision: str | None = None) -> LoraR
     if precision != "bf16":
         raise QwenTrainingError(f"unsupported precision '{precision}'; the qwen runtime uses bf16")
 
+    save_steps_raw = training.get("save_steps")
+    if save_steps_raw is None:
+        save_steps: int | None = None
+    else:
+        if (
+            not isinstance(save_steps_raw, int)
+            or isinstance(save_steps_raw, bool)
+            or save_steps_raw < 1
+        ):
+            raise QwenTrainingError("training config 'save_steps' must be an integer >= 1")
+        save_steps = save_steps_raw
+
+    checkpoint_repo_raw = training.get("checkpoint_repo")
+    if checkpoint_repo_raw is None:
+        checkpoint_repo: str | None = None
+    else:
+        if not isinstance(checkpoint_repo_raw, str) or not checkpoint_repo_raw.strip():
+            raise QwenTrainingError("training config 'checkpoint_repo' must be a non-empty string")
+        checkpoint_repo = checkpoint_repo_raw
+
     return LoraRecipe(
         r=_integer(training, "lora_r", minimum=1),
         alpha=_integer(training, "lora_alpha", minimum=1),
@@ -257,6 +279,8 @@ def load_lora_recipe(config: TrainingConfig, vision: str | None = None) -> LoraR
         early_stopping_patience=patience,
         gradient_checkpointing=_boolean(training, "gradient_checkpointing"),
         max_new_tokens=_integer(training, "max_new_tokens", minimum=1),
+        save_steps=save_steps,
+        checkpoint_repo=checkpoint_repo,
     )
 
 
@@ -290,6 +314,169 @@ def resume_step_count(
     if max_steps is not None:
         steps_per_epoch = min(steps_per_epoch, max_steps)
     return completed_epochs * steps_per_epoch
+
+
+def epoch_indices(count: int, seed: int, epoch: int, *, start_batch: int = 0) -> list[int]:
+    """Deterministic sample order of one epoch, skipping the consumed prefix.
+
+    The result is exactly ``shuffled[start_batch:]`` where ``shuffled`` is
+    ``range(count)`` shuffled with ``random.Random(seed + epoch)``. This is the
+    seam that proves a mid-epoch resume does not replay the start of the epoch.
+    """
+    if count < 0:
+        raise QwenTrainingError("epoch sample count must not be negative")
+    if start_batch < 0:
+        raise QwenTrainingError("start_batch must not be negative")
+    shuffled = list(range(count))
+    random.Random(seed + epoch).shuffle(shuffled)
+    return shuffled[start_batch:]
+
+
+def _resume_integer(metadata: Mapping[str, Any], key: str) -> int:
+    if key not in metadata:
+        raise QwenTrainingError(f"checkpoint metadata is missing '{key}'")
+    value = metadata[key]
+    if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+        raise QwenTrainingError(f"checkpoint metadata '{key}' must be an integer >= 0")
+    return value
+
+
+def resume_position(
+    metadata: Mapping[str, Any], *, samples: int, gradient_accumulation_steps: int
+) -> tuple[int, int, int]:
+    """Validate ``latest.json`` and return ``(epoch, batch_in_epoch, global_step)``.
+
+    Legacy metadata that only carries ``epoch`` is accepted: it means a
+    completed epoch, so ``batch_in_epoch`` is ``samples`` and ``global_step``
+    falls back to :func:`resume_step_count`.
+    """
+    if gradient_accumulation_steps < 1:
+        raise QwenTrainingError("gradient_accumulation_steps must be at least 1")
+    epoch = _resume_integer(metadata, "epoch")
+    has_batch = "batch_in_epoch" in metadata
+    has_step = "global_step" in metadata
+    if not has_batch and not has_step:
+        return (
+            epoch,
+            samples,
+            resume_step_count(epoch, samples, gradient_accumulation_steps),
+        )
+    if not has_step:
+        raise QwenTrainingError("checkpoint metadata is missing 'global_step'")
+    if not has_batch:
+        raise QwenTrainingError("checkpoint metadata is missing 'batch_in_epoch'")
+    batch_in_epoch = _resume_integer(metadata, "batch_in_epoch")
+    global_step = _resume_integer(metadata, "global_step")
+    if batch_in_epoch > samples:
+        raise QwenTrainingError(
+            f"checkpoint metadata 'batch_in_epoch' ({batch_in_epoch}) exceeds "
+            f"the {samples} samples in the epoch"
+        )
+    if batch_in_epoch != samples and batch_in_epoch % gradient_accumulation_steps != 0:
+        raise QwenTrainingError(
+            f"checkpoint metadata 'batch_in_epoch' ({batch_in_epoch}) is not a "
+            f"multiple of the gradient accumulation steps ({gradient_accumulation_steps})"
+        )
+    minimum_steps = batch_in_epoch // gradient_accumulation_steps
+    if global_step < minimum_steps:
+        raise QwenTrainingError(
+            f"checkpoint metadata 'global_step' ({global_step}) is incoherent with "
+            f"'batch_in_epoch' ({batch_in_epoch}): at least {minimum_steps} steps"
+        )
+    return (epoch, batch_in_epoch, global_step)
+
+
+def upload_checkpoint(
+    checkpoint_dir: Path,
+    repo_id: str,
+    *,
+    api: Any | None = None,
+    attempts: int = 3,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
+    """Upload a checkpoint directory to a private HF model repo, retrying failures.
+
+    ``api`` and ``sleep`` exist so the retry and private-repo contract can be
+    tested without a network. ``huggingface_hub`` is imported lazily.
+    """
+    if attempts < 1:
+        raise QwenTrainingError("upload attempts must be at least 1")
+    if api is None:
+        hub = _require("huggingface_hub")
+        api = hub.HfApi()
+    directory = Path(checkpoint_dir)
+    last_error: Exception | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            api.create_repo(repo_id, private=True, exist_ok=True)
+        except Exception:
+            # Creation may fail because the repo already exists or the network
+            # blipped; the upload below is the operation that must succeed.
+            pass
+        try:
+            api.upload_folder(
+                repo_id=repo_id,
+                folder_path=str(directory),
+                repo_type="model",
+            )
+            return
+        except Exception as exc:
+            last_error = exc
+            if attempt < attempts:
+                sleep(min(2 ** (attempt - 1), 30))
+    raise QwenTrainingError(
+        f"cannot upload checkpoint '{directory}' to '{repo_id}' after {attempts} "
+        f"attempts: {last_error}"
+    ) from last_error
+
+
+def model_card(
+    *,
+    recipe: LoraRecipe,
+    base_checkpoint: str,
+    samples: int,
+    validation_samples: int,
+    data_sha256: str,
+    best_epoch: int | None,
+    best_accuracy: float | None,
+    best_cer: float | None,
+) -> str:
+    """Render the export ``README.md``: data, recipe, prompts and best metrics."""
+    eval_prompt = qwen.PROMPTS.get(recipe.eval_prompt, "")
+    lines = [
+        f"# Qwen3-VL LoRA — BRESSAY ({recipe.vision})",
+        "",
+        "## Dados",
+        "",
+        "- Dataset: BRESSAY (recortes de linha do split `training`)",
+        f"- Amostras de treino: {samples} (sha256 `{data_sha256}`)",
+        f"- Validação: {validation_samples} linhas do split `validation`",
+        f"- Checkpoint base: `{base_checkpoint}`",
+        "",
+        "## Receita LoRA",
+        "",
+        f"- LoRA: r={recipe.r}, alpha={recipe.alpha}, dropout={recipe.dropout}",
+        f"- target_modules: {', '.join(recipe.target_modules)}",
+        f"- learning rate: {recipe.learning_rate}",
+        f"- scheduler: {recipe.scheduler} (warmup {recipe.warmup_ratio})",
+        f"- épocas: {recipe.epochs}",
+        f"- visão: {recipe.vision} (freeze_vit={recipe.freeze_vit})",
+        f"- resolução: {recipe.resolution} (min {recipe.min_pixels} / max {recipe.max_pixels} px)",
+        "",
+        "## Prompts",
+        "",
+        f"- treino: {', '.join(recipe.prompts)}",
+        f"- avaliação: {recipe.eval_prompt} — {eval_prompt}",
+    ]
+    if best_epoch is not None or best_accuracy is not None or best_cer is not None:
+        lines += ["", "## Métricas", ""]
+        if best_epoch is not None:
+            lines.append(f"- melhor época: {best_epoch}")
+        if best_accuracy is not None:
+            lines.append(f"- val accuracy: {best_accuracy}")
+        if best_cer is not None:
+            lines.append(f"- val CER: {best_cer}")
+    return "\n".join(lines) + "\n"
 
 
 def compute_labels(prompt_ids: Sequence[int], full_ids: Sequence[int]) -> list[int]:
@@ -503,6 +690,10 @@ class QwenLoraTrainer:
         self.prepare()
         self.runtime.load_checkpoint(epoch)
 
+    def resume_state(self) -> dict[str, Any] | None:
+        getter = getattr(self.runtime, "resume_state", None)
+        return cast("dict[str, Any] | None", getter()) if callable(getter) else None
+
     def export(self) -> Path:
         self.prepare()
         return cast("Path", self.runtime.export())
@@ -581,6 +772,10 @@ class QwenLoraTrainer:
             "precision": self.recipe.precision,
             "batch_size": self.recipe.batch_size,
             "gradient_accumulation_steps": self.recipe.gradient_accumulation_steps,
+            "checkpoint": {
+                "save_steps": self.recipe.save_steps,
+                "repo": self.recipe.checkpoint_repo,
+            },
         }
 
 
@@ -646,6 +841,7 @@ class QwenRuntime:
         recipe: LoraRecipe,
         epochs: int,
         max_steps: int | None = None,
+        checkpoint_uploader: Callable[[Path, str], None] | None = None,
     ) -> None:
         if config.model != "qwen":
             raise QwenTrainingError(f"QwenRuntime cannot train model '{config.model}'")
@@ -674,6 +870,10 @@ class QwenRuntime:
         self._resolved_device: str = "cpu"
         self._started = time.perf_counter()
         self._prepared = False
+        self._checkpoint_uploader = checkpoint_uploader or upload_checkpoint
+        self._global_step = 0
+        self._gpu_offset = 0.0
+        self._resume_state: dict[str, Any] | None = None
 
     # -- setup -------------------------------------------------------------
 
@@ -847,15 +1047,25 @@ class QwenRuntime:
         if not self._prepared:
             self.prepare()
         entries = list(self.data.entries)
-        random.Random(self.seed + epoch).shuffle(entries)
+        start_batch = 0
+        if (
+            self._resume_state is not None
+            and self._resume_state.get("epoch") == epoch
+            and not self._resume_state.get("epoch_complete", True)
+        ):
+            start_batch = int(self._resume_state.get("batch_in_epoch", 0))
+        order = epoch_indices(len(entries), self.seed, epoch, start_batch=start_batch)
+        save_steps = self.recipe.save_steps
         self.model.train()
         losses: list[float] = []
         pending = 0
         steps = 0
+        consumed = start_batch
         self._optimizer.zero_grad(set_to_none=True)
-        for entry in entries:
+        for index in order:
             if self.max_steps is not None and steps >= self.max_steps:
                 break
+            entry = entries[index]
             prompt_id = prompt_for_sample(str(entry.get("sample_id", "")), self.recipe.prompts)
             image = self._prepare_image(entry)
             label = str(entry.get("label", ""))
@@ -874,18 +1084,45 @@ class QwenRuntime:
             outputs = self.model(**self._to_tensors(batch, labels), use_cache=False)
             loss = outputs.loss
             losses.append(float(loss.detach()))
-            (loss / self.recipe.gradient_accumulation_steps).backward()
+            scale = getattr(loss, "__truediv__", None)
+            scaled_loss = (
+                scale(self.recipe.gradient_accumulation_steps) if callable(scale) else loss
+            )
+            scaled_loss.backward()
             pending += 1
+            consumed += 1
             if pending >= self.recipe.gradient_accumulation_steps:
                 self._step()
                 pending = 0
                 steps += 1
+                self._global_step += 1
+                if save_steps and self._global_step % save_steps == 0:
+                    self.write_checkpoint(
+                        epoch,
+                        global_step=self._global_step,
+                        batch_in_epoch=consumed,
+                        epoch_complete=False,
+                    )
         if pending:
             if self.max_steps is None or steps < self.max_steps:
                 self._step()
                 steps += 1
+                self._global_step += 1
+                if save_steps and self._global_step % save_steps == 0:
+                    self.write_checkpoint(
+                        epoch,
+                        global_step=self._global_step,
+                        batch_in_epoch=consumed,
+                        epoch_complete=False,
+                    )
         if not losses:
             raise QwenTrainingError("the training split produced no batches")
+        self.write_checkpoint(
+            epoch,
+            global_step=self._global_step,
+            batch_in_epoch=consumed,
+            epoch_complete=True,
+        )
         return sum(losses) / len(losses)
 
     def validate(self, epoch: int) -> tuple[float, list[tuple[str, str]]]:
@@ -1001,27 +1238,81 @@ class QwenRuntime:
             json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
 
-    def save_checkpoint(self, epoch: int) -> Path:
+    def write_checkpoint(
+        self,
+        epoch: int,
+        *,
+        global_step: int,
+        batch_in_epoch: int,
+        epoch_complete: bool,
+        upload: bool = True,
+    ) -> Path:
+        """Write ``checkpoint/latest`` and upload it after the metadata lands."""
         if not self._prepared:
             self.prepare()
         latest = self.output / "checkpoint" / "latest"
         latest.mkdir(parents=True, exist_ok=True)
-        self.model.save_pretrained(str(latest))
-        self._torch.save(self._optimizer.state_dict(), latest / "optimizer.pt")
+        save_pretrained = getattr(self.model, "save_pretrained", None)
+        if callable(save_pretrained):
+            save_pretrained(str(latest))
+        state_dict_getter = getattr(self._optimizer, "state_dict", None)
+        optimizer_state = state_dict_getter() if callable(state_dict_getter) else None
+        self._torch.save(optimizer_state, latest / "optimizer.pt")
+        payload = {
+            "epoch": int(epoch),
+            "global_step": int(global_step),
+            "batch_in_epoch": int(batch_in_epoch),
+            "epoch_complete": bool(epoch_complete),
+            "config_sha256": self.config.sha256,
+            "data_manifest_sha256": self.data.sha256,
+            "gpu_hours_cumulative": self._gpu_offset + self.gpu_hours(),
+        }
         (latest / "latest.json").write_text(
-            json.dumps(
-                {
-                    "epoch": epoch,
-                    "config_sha256": self.config.sha256,
-                    "data_manifest_sha256": self.data.sha256,
-                },
-                indent=2,
-                sort_keys=True,
-            )
-            + "\n",
+            json.dumps(payload, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
+        if upload and self.recipe.checkpoint_repo:
+            self._checkpoint_uploader(latest, self.recipe.checkpoint_repo)
         return latest
+
+    def save_checkpoint(self, epoch: int) -> Path:
+        return self.write_checkpoint(
+            epoch,
+            global_step=self._global_step,
+            batch_in_epoch=len(self.data.entries),
+            epoch_complete=True,
+        )
+
+    def resume_state(self) -> dict[str, Any] | None:
+        """Read ``latest.json`` without loading the adapter or optimizer weights."""
+        metadata_path = self.output / "checkpoint" / "latest" / "latest.json"
+        if not metadata_path.is_file():
+            return None
+        try:
+            payload = json.loads(metadata_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            return None
+        if not isinstance(payload, dict):
+            return None
+        epoch = payload.get("epoch")
+        if not isinstance(epoch, int) or isinstance(epoch, bool):
+            return None
+        global_step = payload.get("global_step")
+        batch_in_epoch = payload.get("batch_in_epoch")
+        gpu_hours = payload.get("gpu_hours_cumulative")
+        return {
+            "epoch": epoch,
+            "global_step": int(global_step) if isinstance(global_step, int) else 0,
+            "batch_in_epoch": (
+                int(batch_in_epoch) if isinstance(batch_in_epoch, int) else len(self.data.entries)
+            ),
+            "epoch_complete": bool(payload.get("epoch_complete", True)),
+            "gpu_hours_cumulative": (
+                float(gpu_hours)
+                if isinstance(gpu_hours, (int, float)) and not isinstance(gpu_hours, bool)
+                else None
+            ),
+        }
 
     def load_checkpoint(self, epoch: int | None) -> None:
         if not self._prepared:
@@ -1061,9 +1352,13 @@ class QwenRuntime:
                 f"cannot resume: checkpoint metadata '{metadata_path}' is missing 'epoch'"
             )
         try:
-            checkpoint_epoch = int(metadata["epoch"])
-        except (TypeError, ValueError) as exc:
-            raise QwenTrainingError(f"cannot resume: invalid epoch in '{metadata_path}'") from exc
+            checkpoint_epoch, batch_in_epoch, global_step = resume_position(
+                metadata,
+                samples=len(self.data.entries),
+                gradient_accumulation_steps=self.recipe.gradient_accumulation_steps,
+            )
+        except QwenTrainingError as exc:
+            raise QwenTrainingError(f"cannot resume: {exc}") from exc
         if epoch is not None and checkpoint_epoch != int(epoch):
             raise QwenTrainingError(
                 f"cannot resume: checkpoint epoch {checkpoint_epoch} does not match "
@@ -1084,17 +1379,22 @@ class QwenRuntime:
             self._optimizer.load_state_dict(
                 self._torch.load(str(optimizer), map_location=self._resolved_device)
             )
+        self._global_step = global_step
+        gpu_hours = metadata.get("gpu_hours_cumulative")
+        self._gpu_offset = float(gpu_hours) if isinstance(gpu_hours, (int, float)) else 0.0
+        self._resume_state = {
+            "epoch": checkpoint_epoch,
+            "global_step": global_step,
+            "batch_in_epoch": batch_in_epoch,
+            "epoch_complete": bool(metadata.get("epoch_complete", True)),
+            "gpu_hours_cumulative": self._gpu_offset,
+        }
         # The LR schedule depends on the total epoch budget. A run split
         # across sessions can resume with a larger budget (e.g. 1 -> 2
         # epochs); restoring the old scheduler state would keep the LR at the
         # end of the previous cosine and train the next epoch at ~0. Rebuild
-        # it for the current budget and advance it to the completed steps.
-        completed_steps = resume_step_count(
-            checkpoint_epoch,
-            len(self.data.entries),
-            self.recipe.gradient_accumulation_steps,
-            self.max_steps,
-        )
+        # it for the current budget and advance it to the checkpoint step.
+        completed_steps = global_step
         if completed_steps:
             if hasattr(self._scheduler, "last_epoch") and hasattr(self._scheduler, "get_lr"):
                 scheduler = self._scheduler
@@ -1138,6 +1438,20 @@ class QwenRuntime:
         target.mkdir(parents=True, exist_ok=True)
         merged.save_pretrained(str(target))
         self._processor.save_pretrained(str(target))
+        accuracy, cer = self.best_metrics()
+        (target / "README.md").write_text(
+            model_card(
+                recipe=self.recipe,
+                base_checkpoint=self.base_checkpoint,
+                samples=len(self.data.entries),
+                validation_samples=len(self.data.validation_entries),
+                data_sha256=self.data.sha256,
+                best_epoch=self.best_epoch(),
+                best_accuracy=accuracy if accuracy >= 0.0 else None,
+                best_cer=cer if math.isfinite(cer) else None,
+            ),
+            encoding="utf-8",
+        )
         return target
 
     # -- facts -------------------------------------------------------------
@@ -1210,7 +1524,11 @@ __all__ = [
     "build_qwen_trainer",
     "canonical_vision",
     "compute_labels",
+    "epoch_indices",
     "load_lora_recipe",
+    "model_card",
     "prompt_for_sample",
+    "resume_position",
     "resume_step_count",
+    "upload_checkpoint",
 ]
