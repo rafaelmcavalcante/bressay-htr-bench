@@ -1,0 +1,27 @@
+2026-12-12T19:13:59 epoch 1/1 start
+2026-12-12T20:49:29 epoch 1/1 train_loss=0.926738 val_loss=0.681122 val_cer=0.256565
+2026-12-12T20:49:47 export export
+2026-12-12T20:49:57 done
+Loading weights:   0%|          | 0/713 [00:00<?, ?it/s]Loading weights:  49%|████▉     | 349/713 [00:00<00:00, 3488.61it/s]Loading weights: 100%|██████████| 713/713 [00:00<00:00, 6473.94it/s]
+/tmp/bressay-htr-bench/src/htrbench/qwen_training.py:1043: UserWarning: Detected call of `lr_scheduler.step()` before `optimizer.step()`. In PyTorch 1.1.0 and later, you should call them in the opposite order: `optimizer.step()` before `lr_scheduler.step()`.  Failure to do this will result in PyTorch skipping the first value of the learning rate schedule. See more details at https://pytorch.org/docs/stable/optim.html#how-to-adjust-learning-rate
+  self._scheduler.step(completed_steps)
+/tmp/bressay-htr-bench/src/htrbench/qwen_training.py:1043: UserWarning: The epoch parameter in `scheduler.step()` was not necessary and is being deprecated where possible. Please use `scheduler.step()` to step the scheduler. During the deprecation, if epoch is different from None, the closed form is used instead of the new chainable form, where available. Please open an issue if you are unable to replicate your use case: https://github.com/pytorch/pytorch/issues/new/choose.
+  self._scheduler.step(completed_steps)
+2026-12-12T20:56:58 resume from epoch 1
+2026-12-12T20:56:58 epoch 2/2 start
+Fetching 8 files:   0%|          | 0/8 [00:00<?, ?it/s]Fetching 8 files: 100%|██████████| 8/8 [00:00<00:00, 1486.02it/s]
+Fetching 7 files:   0%|          | 0/7 [00:00<?, ?it/s]Fetching 7 files: 100%|██████████| 7/7 [00:00<00:00, 1815.83it/s]
+Fetching 21 files:   0%|          | 0/21 [00:00<?, ?it/s]Fetching 21 files: 100%|██████████| 21/21 [00:00<00:00, 2063.98it/s]
+Fetching 8 files:   0%|          | 0/8 [00:00<?, ?it/s]Fetching 8 files: 100%|██████████| 8/8 [00:00<00:00, 1719.15it/s]
+/tmp/bressay-htr-bench/.venv/lib/python3.13/site-packages/transformers/models/qwen2_vl/image_processing_qwen2_vl.py:129: FutureWarning: Passing `min_pixels` and `max_pixels` to a processor call is deprecated and will be removed in v5.23. Pass in `size={'longest_edge': xxx, 'shortest_edge': xxx} to override the target size.`
+  warnings.warn(
+/tmp/bressay-htr-bench/.venv/lib/python3.13/site-packages/triton/knobs.py:504: UserWarning: TRITON_DEFAULT_FP_FUSION is unset: defaulting to FP fusion ENABLED for backward compatibility in Triton 3.9. The default will change to DISABLED in Triton 3.10; set TRITON_DEFAULT_FP_FUSION=1 to keep fusion enabled or =0 to adopt the new default early and silence this warning.
+  warn_once(FP_FUSION_DEFAULT_WARNING)
+/tmp/bressay-htr-bench/.venv/lib/python3.13/site-packages/transformers/models/qwen2_vl/image_processing_qwen2_vl.py:129: FutureWarning: Passing `min_pixels` and `max_pixels` to a processor call is deprecated and will be removed in v5.23. Pass in `size={'longest_edge': xxx, 'shortest_edge': xxx} to override the target size.`
+  warnings.warn(
+2026-12-12T22:32:39 epoch 2/2 train_loss=0.702294 val_loss=0.653677 val_cer=0.239830
+Loading weights:   0%|          | 0/713 [00:00<?, ?it/s]Loading weights:  46%|████▌     | 328/713 [00:00<00:00, 3275.14it/s]Loading weights: 100%|██████████| 713/713 [00:00<00:00, 6208.66it/s]
+Writing model shards:   0%|          | 0/1 [00:00<?, ?it/s]Writing model shards: 100%|██████████| 1/1 [00:05<00:00,  5.52s/it]Writing model shards: 100%|██████████| 1/1 [00:05<00:00,  5.52s/it]
+2026-12-12T22:32:58 export export
+2026-12-12T22:33:08 done
+htrbench train: 2 epochs, manifest at /tmp/bressay-htr-bench/results/ft-qwen-4b-controlada-freeze_vit/manifest.json, weights at /tmp/bressay-htr-bench/results/ft-qwen-4b-controlada-freeze_vit/export

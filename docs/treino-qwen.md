@@ -1,8 +1,8 @@
 # Receita de fine-tuning — Qwen3-VL 4B com LoRA e ablação de visão
 
-Status: proposta em 2026-12-12 (issue #15). Cobre o backend `qwen` do harness de
-treino (#39): LoRA no LLM do `Qwen/Qwen3-VL-4B-Instruct`, com o ViT congelado
-(`freeze_vit`) ou treinado por completo (`lora_llm`).
+Status: aprovada em 2026-12-13 (issue #15). Cobre o backend `qwen` do harness
+de treino (#39): LoRA no LLM do `Qwen/Qwen3-VL-4B-Instruct`, com o ViT
+congelado (`freeze_vit`) ou treinado por completo (`lora_llm`).
 
 O config versionado [`configs/treino/qwen_4b_lora.yaml`](../configs/treino/qwen_4b_lora.yaml)
 é a fonte da verdade: ele **vence** sobre a prosa deste documento. Se os dois
@@ -70,7 +70,11 @@ Dois runs controlados, um por modo de visão, na GPU RTX Pro 6000 do molab
   `https://huggingface.co/ramorca/qwen3-vl-4b-bressay-lora_llm` (HF; tarball do
   `export/` também no Drive, se o HF falhar);
 - `manifest.json`, `history.jsonl`, `run.log` e `run.exit` são coletados com
-  `htrbench collect` e versionados em `results/<run_id>/`.
+  `htrbench collect` e versionados em `results/<run_id>/`;
+- cada época é salva em `checkpoint/latest` e enviada para um repo privado do
+  HF. A sessão pode ser dividida: o run é retomado com `--resume`, o scheduler é
+  reconstruído para o orçamento total (2 épocas) e avançado até os passos já
+  concluídos. Os dois runs usam o mesmo esquema de retomada.
 
 Smoke real (1 época, poucos passos) antes dos runs de 12 h:
 
@@ -86,13 +90,35 @@ real é `--epochs 1 --max-steps 4`.
 
 ## Decisão da ablação
 
-A decisão entre `freeze_vit` e `lora_llm` usa o CER de validação e o custo em
-GPU-horas dos dois runs, comparados na mesma amostra de avaliação do zero-shot.
-O config vencedor é o que vai para o 8B (o run de 8B reusa a receita — LoRA,
-prompt mask e decoding — mudando apenas `base_checkpoint` para
-`Qwen/Qwen3-VL-8B-Instruct`). O número medido é preenchido aqui depois dos runs:
-o vencedor foi **`<freeze_vit|lora_llm>`** com CER de validação **`<valor>`**
-(IC95 `<intervalo>`), contra **`<valor>`** do outro modo.
+Os dois runs usaram os mesmos 19.561 recortes de linha do split `training`, seed
+42 e 2 épocas. A avaliação final foi nas mesmas 1.000 linhas do zero-shot
+(`results/zero-shot/samples.jsonl`), com o mesmo prompt `faithful` e decoding.
+
+| run | época escolhida (val_acc / val_cer) | CER 1.000 linhas (IC95) | EM | EM@80 | WER | GPU-h treino | US$/1.000 páginas |
+|---|---|---|---|---|---|---|---|
+| `freeze_vit` | 2 (8,98% / 0,2398) | **0,2390** (0,2138–0,2652) | 8,91% | 65,37% | 0,4085 | 3,20 | **138,50** |
+| `lora_llm` | 2 (8,98% / 0,2423) | 0,2441 (0,2179–0,2707) | 8,61% | 64,76% | 0,4102 | 3,88 | 148,04 |
+| zero-shot Qwen 4B | — | 0,516 (0,463–0,571) | 2,1% | 38,2% | — | — | 145,39 |
+
+A seleção do checkpoint usa a acurácia de validação e desempata pelo CER. No
+`lora_llm`, a época 1 teve o menor CER de validação (0,2309), mas a época 2 teve
+acurácia maior (8,98% vs 8,20%) e foi a escolhida.
+
+O `freeze_vit` fica ~0,005 de CER melhor (≈2% relativo) e ~7% mais barato; os
+intervalos de confiança se sobrepõem, então não há evidência de que treinar o
+ViT compense o custo extra. **Decisão: `freeze_vit` segue para o 8B.** O run de
+8B reusa a receita — LoRA, prompt mask e decoding — mudando apenas
+`base_checkpoint` para `Qwen/Qwen3-VL-8B-Instruct`.
+
+Comparado ao zero-shot Qwen 4B nas mesmas 1.000 linhas, o `freeze_vit` reduz o
+CER de 0,516 para 0,239 (≈54% relativo) e sobe o EM@80 de 38,2% para 65,4%.
+
+Artefatos: `results/ft-qwen-4b-controlada-freeze_vit/`,
+`results/ft-qwen-4b-controlada-freeze_vit-eval-lines/` e
+`results/ft-qwen-4b-controlada-freeze_vit-eval-metrics/` (idem para
+`lora_llm`). Pesos:
+<https://huggingface.co/ramorca/qwen3-vl-4b-bressay-freeze_vit> e
+<https://huggingface.co/ramorca/qwen3-vl-4b-bressay-lora_llm>.
 
 ## Referências
 

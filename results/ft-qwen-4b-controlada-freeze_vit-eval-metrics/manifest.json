@@ -1,0 +1,58 @@
+{
+  "bootstrap": "cluster_page",
+  "command": "metrics",
+  "compare": null,
+  "counts": {
+    "discarded_empty_reference": 1,
+    "evaluated": 999,
+    "total": 1000
+  },
+  "metrics": {
+    "cer": {
+      "ci95": [
+        0.2137517146612127,
+        0.26520218718290695
+      ],
+      "estimate": 0.23899963607358457
+    },
+    "em": {
+      "ci95": [
+        0.06720160481444333,
+        0.11300282782782782
+      ],
+      "estimate": 0.0890890890890891
+    },
+    "em80": {
+      "ci95": [
+        0.605633097886619,
+        0.7024902433938094
+      ],
+      "estimate": 0.6536536536536537
+    },
+    "levenshtein": {
+      "ci95": [
+        18.114092306369226,
+        22.990039839438637
+      ],
+      "estimate": 20.55155155155155
+    },
+    "similarity": {
+      "ci95": [
+        0.8038284105086743,
+        0.8409270265463591
+      ],
+      "estimate": 0.8225625996492223
+    },
+    "wer": {
+      "ci95": [
+        0.37393108480237425,
+        0.4431603778937599
+      ],
+      "estimate": 0.4084745952400489
+    }
+  },
+  "paired": null,
+  "predictions": "/home/rafael/Documents/tcc/bressay-htr-bench/results/ft-qwen-4b-controlada-freeze_vit-eval-lines/predictions.parquet",
+  "resamples": 2000,
+  "seed": 42
+}
