@@ -1056,8 +1056,12 @@ class QwenRuntime:
                     f"cannot resume: checkpoint {label} hash {recorded!r} does not match "
                     f"the current hash {expected!r}; rerun without --resume or use --force"
                 )
+        if "epoch" not in metadata:
+            raise QwenTrainingError(
+                f"cannot resume: checkpoint metadata '{metadata_path}' is missing 'epoch'"
+            )
         try:
-            checkpoint_epoch = int(metadata.get("epoch", 0))
+            checkpoint_epoch = int(metadata["epoch"])
         except (TypeError, ValueError) as exc:
             raise QwenTrainingError(f"cannot resume: invalid epoch in '{metadata_path}'") from exc
         if epoch is not None and checkpoint_epoch != int(epoch):
@@ -1093,10 +1097,17 @@ class QwenRuntime:
         )
         if completed_steps:
             if hasattr(self._scheduler, "last_epoch") and hasattr(self._scheduler, "get_lr"):
-                self._scheduler.last_epoch = completed_steps
-                for group, lr in zip(
-                    self._optimizer.param_groups, self._scheduler.get_lr(), strict=True
-                ):
+                scheduler = self._scheduler
+                scheduler.last_epoch = completed_steps
+                previous = getattr(scheduler, "_get_lr_called_within_step", None)
+                if previous is not None:
+                    scheduler._get_lr_called_within_step = True
+                try:
+                    learning_rates = scheduler.get_lr()
+                finally:
+                    if previous is not None:
+                        scheduler._get_lr_called_within_step = previous
+                for group, lr in zip(self._optimizer.param_groups, learning_rates, strict=True):
                     group["lr"] = float(lr)
                 if self._optimizer.param_groups:
                     self._last_lr = float(self._optimizer.param_groups[0]["lr"])

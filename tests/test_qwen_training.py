@@ -24,6 +24,7 @@ training facts exactly like the Paddle runtime protocol.
 
 import dataclasses
 import json
+import types
 from pathlib import Path
 
 import numpy as np
@@ -213,6 +214,9 @@ class FakeQwenRuntime:
             return (-1.0, float("inf"))
         _, accuracy, cer = self.best_marks[-1]
         return accuracy, cer
+
+    def best_epoch(self) -> int | None:
+        return getattr(self, "best_epoch_value", None)
 
     def save_checkpoint(self, epoch: int) -> Path:
         self.saved.append(epoch)
@@ -663,7 +667,7 @@ class _FakePeft:
 
 class _FakeOptimizer:
     def __init__(self) -> None:
-        self.param_groups = [{"lr": 1.0}]
+        self.param_groups = [{"lr": 1.0}, {"lr": 2.0}]
         self.loaded: list[object] = []
 
     def load_state_dict(self, state):
@@ -677,10 +681,10 @@ class _FakeScheduler:
         self.stepped: list[tuple[object, ...]] = []
 
     def get_lr(self):
-        return [0.125]
+        return [0.125, 0.25]
 
     def get_last_lr(self):
-        return [0.125]
+        return [0.125, 0.25]
 
     def step(self, *args):
         self.stepped.append(args)
@@ -790,6 +794,7 @@ class TestLoadCheckpointResume:
         assert runtime._scheduler.stepped == []
         assert runtime._scheduler.last_epoch == 10
         assert runtime._optimizer.param_groups[0]["lr"] == pytest.approx(0.125)
+        assert runtime._optimizer.param_groups[1]["lr"] == pytest.approx(0.25)
         assert runtime.current_lr() == pytest.approx(0.125)
         assert runtime._torch.loaded == ["adapter_model.bin", "optimizer.pt"]
 
@@ -825,6 +830,179 @@ class TestLoadCheckpointResume:
             runtime.load_checkpoint(2)
 
         assert runtime._peft.loaded == []
+
+    def test_rejects_metadata_without_epoch(self, tmp_path: Path) -> None:
+        from htrbench.qwen_training import QwenTrainingError
+
+        runtime = self._runtime(tmp_path)
+        latest = runtime.output / "checkpoint" / "latest" / "latest.json"
+        payload = json.loads(latest.read_text(encoding="utf-8"))
+        payload.pop("epoch")
+        latest.write_text(json.dumps(payload), encoding="utf-8")
+
+        with pytest.raises(QwenTrainingError, match="epoch"):
+            runtime.load_checkpoint(1)
+
+        assert runtime._peft.loaded == []
+
+
+class _SeedVisual:
+    def __init__(self) -> None:
+        self.flags: list[bool] = []
+
+    def requires_grad_(self, flag: bool):
+        self.flags.append(flag)
+
+
+class _SeedParam:
+    requires_grad = True
+
+
+class _SeedModel:
+    def __init__(self) -> None:
+        self.config = types.SimpleNamespace(use_cache=True)
+        self.moved_to: str | None = None
+
+    def named_parameters(self):
+        yield "model.layers.0.q_proj.lora_A", _SeedParam()
+
+    def activation_checkpointing_enable(self) -> None:
+        pass
+
+    def enable_input_require_grads(self) -> None:
+        pass
+
+    def to(self, device: str) -> None:
+        self.moved_to = device
+
+
+class _SeedTorch:
+    def __init__(self) -> None:
+        self.bfloat16 = "bfloat16"
+        self.float32 = "float32"
+        self.seeds: list[int] = []
+        self.cuda_seeds: list[int] = []
+        self.cuda = types.SimpleNamespace(manual_seed_all=self.cuda_seeds.append)
+        self.optim = types.SimpleNamespace(AdamW=self._adamw)
+
+    def manual_seed(self, seed: int) -> None:
+        self.seeds.append(seed)
+
+    @staticmethod
+    def _adamw(groups):
+        return _FakeOptimizer()
+
+
+class _SeedTransformers:
+    class AutoProcessor:
+        @staticmethod
+        def from_pretrained(*args, **kwargs):
+            return object()
+
+    class Qwen3VLForConditionalGeneration:
+        @staticmethod
+        def from_pretrained(*args, **kwargs):
+            return _SeedModel()
+
+    @staticmethod
+    def get_cosine_schedule_with_warmup(optimizer, num_warmup_steps, num_training_steps):
+        return _FakeScheduler()
+
+
+class _SeedPeft:
+    @staticmethod
+    def LoraConfig(**kwargs):
+        return object()
+
+    @staticmethod
+    def get_peft_model(model, lora_config):
+        return model
+
+
+class TestPrepareSeeding:
+    def test_seeds_torch_and_cuda_before_loading_the_model(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        from htrbench import qwen_training
+        from htrbench.qwen_training import QwenRuntime
+        from htrbench.training import DataManifest, TrainingConfig
+
+        entries = tuple(
+            {"sample_id": f"s{index}", "label": f"line {index}", "image": f"{index}.png"}
+            for index in range(8)
+        )
+        data = DataManifest(
+            samples_path=tmp_path / "samples.jsonl",
+            manifest_path=None,
+            entries=entries,
+            sha256="data-sha",
+            seed=42,
+            split="training",
+            level="lines",
+            count=len(entries),
+            max_label_length=10,
+            root=None,
+            label_cleanup={},
+            validation_entries=(entries[0],),
+            validation_count=1,
+        )
+        config = TrainingConfig(
+            path=tmp_path / "config.yaml",
+            sha256="config-sha",
+            model="qwen",
+            base_checkpoint=QWEN_BASE_CHECKPOINT,
+            data={"seed": 42},
+            training={"method": "lora", "epochs": 2, "learning_rate": 0.0001},
+            export={},
+            raw={},
+        )
+        runtime = QwenRuntime(
+            config=config,
+            data=data,
+            root=tmp_path,
+            output=tmp_path / "run",
+            device="cuda",
+            recipe=make_recipe(epochs=2),
+            epochs=2,
+        )
+        torch = _SeedTorch()
+        visual = _SeedVisual()
+        modules = {
+            "torch": torch,
+            "transformers": _SeedTransformers,
+            "peft": _SeedPeft,
+        }
+        monkeypatch.setattr(qwen_training, "_require", lambda name: modules[name])
+        monkeypatch.setattr(qwen_training, "_resolve_device", lambda torch_module, device: "cuda")
+        monkeypatch.setattr(qwen_training, "_visual_tower", lambda model: visual)
+
+        runtime.prepare()
+
+        assert torch.seeds == [42]
+        assert torch.cuda_seeds == [42]
+        assert visual.flags == [False]
+        assert runtime._prepared is True
+
+
+class TestBestEpochFallback:
+    def test_describe_uses_best_json_epoch_when_resumed_without_improvement(self) -> None:
+        from htrbench.qwen_training import QwenLoraTrainer
+
+        runtime = FakeQwenRuntime({})
+        runtime.best_epoch_value = 1
+        trainer = QwenLoraTrainer(
+            runtime=runtime,
+            recipe=make_recipe(epochs=2),
+            model=FakePeftModel(),
+            base_checkpoint=QWEN_BASE_CHECKPOINT,
+            output=Path("run"),
+            epochs=2,
+            patience=1,
+        )
+
+        described = trainer.describe()
+
+        assert described["best"]["epoch"] == 1
 
 
 class TestTrainCliVision:
