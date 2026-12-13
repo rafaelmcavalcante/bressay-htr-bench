@@ -444,18 +444,61 @@ def model_card(
     best_epoch: int | None,
     best_accuracy: float | None,
     best_cer: float | None,
+    mix: dict[str, Any] | None = None,
+    levels: dict[str, Any] | None = None,
 ) -> str:
     """Render the export ``README.md``: data, recipe, prompts and best metrics."""
     eval_prompt = qwen.PROMPTS.get(recipe.eval_prompt, "")
+    if mix is not None:
+        data_lines = [
+            "- Dataset: BRESSAY (palavras, linhas e parágrafos do split `training`)",
+            f"- Amostras de treino: {_pt_int(samples)} ({samples}) (sha256 `{data_sha256}`)",
+            "- Validação: 256 palavras + 256 linhas + 128 parágrafos do split "
+            f"`validation` ({validation_samples} recortes)",
+            f"- Checkpoint base: `{base_checkpoint}`",
+        ]
+    else:
+        data_lines = [
+            "- Dataset: BRESSAY (recortes de linha do split `training`)",
+            f"- Amostras de treino: {samples} (sha256 `{data_sha256}`)",
+            f"- Validação: {validation_samples} linhas do split `validation`",
+            f"- Checkpoint base: `{base_checkpoint}`",
+        ]
     lines = [
         f"# Qwen3-VL LoRA — BRESSAY ({recipe.vision})",
         "",
         "## Dados",
         "",
-        "- Dataset: BRESSAY (recortes de linha do split `training`)",
-        f"- Amostras de treino: {samples} (sha256 `{data_sha256}`)",
-        f"- Validação: {validation_samples} linhas do split `validation`",
-        f"- Checkpoint base: `{base_checkpoint}`",
+        *data_lines,
+    ]
+    if mix is not None:
+        lines += [
+            "",
+            "| nível | amostras | únicos | repetição |",
+            "|---|---:|---:|---:|",
+        ]
+        labels = {"words": "palavras", "lines": "linhas", "paragraphs": "parágrafos"}
+        for level in ("words", "lines", "paragraphs"):
+            if level not in mix:
+                continue
+            block = (levels or {}).get(level, {})
+            unique = block.get("unique", mix[level])
+            repeat = block.get("repeat", 1.0)
+            lines.append(
+                f"| {labels[level]} | {_pt_int(int(mix[level]))} | "
+                f"{_pt_int(int(unique))} | {_pt_ratio(float(repeat))}× |"
+            )
+        paragraph_block = (levels or {}).get("paragraphs", {})
+        if paragraph_block.get("unique"):
+            lines += [
+                "",
+                f"As {_pt_int(int(mix.get('paragraphs', 0)))} linhas de parágrafo "
+                f"saem de **{_pt_int(int(paragraph_block['unique']))}** parágrafos "
+                f"únicos ({_pt_ratio(float(paragraph_block.get('repeat', 1.0)))}× "
+                "efetivo); as cópias são explícitas no manifesto, uma por linha, "
+                "sem reamostragem por época.",
+            ]
+    lines += [
         "",
         "## Receita LoRA",
         "",
@@ -481,6 +524,14 @@ def model_card(
         if best_cer is not None:
             lines.append(f"- val CER: {best_cer}")
     return "\n".join(lines) + "\n"
+
+
+def _pt_int(value: int) -> str:
+    return f"{value:,}".replace(",", ".")
+
+
+def _pt_ratio(value: float) -> str:
+    return f"{value:.2f}".replace(".", ",")
 
 
 def compute_labels(prompt_ids: Sequence[int], full_ids: Sequence[int]) -> list[int]:
@@ -647,10 +698,16 @@ class QwenLoraTrainer:
         else:
             self._best_accuracy = -1.0
             self._best_cer = float("inf")
+        self._best_cer_macro = float("inf")
+        self._best_accuracy_macro = -1.0
         self._best_epoch: int | None = None
         self._stale_epochs = 0
         self._stop = False
         self._prepared = False
+        self.last_train_loss_by_level: dict[str, float] = {}
+        self.last_val_by_level: dict[str, dict[str, Any]] = {}
+        self.last_selection: dict[str, Any] | None = None
+        self.last_selection_metric: str | None = None
 
     def prepare(self) -> None:
         if not self._prepared:
@@ -659,10 +716,24 @@ class QwenLoraTrainer:
 
     def train_epoch(self, epoch: int) -> float:
         self.prepare()
-        return float(self.runtime.train_epoch(epoch))
+        loss = float(self.runtime.train_epoch(epoch))
+        by_level = getattr(self.runtime, "last_train_loss_by_level", None)
+        if isinstance(by_level, dict):
+            self.last_train_loss_by_level = {
+                str(level): float(value) for level, value in by_level.items()
+            }
+        return loss
 
     def validate(self, epoch: int) -> tuple[float, list[tuple[str, str]]]:
         val_loss, predictions = self.runtime.validate(epoch)
+        last_validation = getattr(self.runtime, "last_validation", None)
+        if isinstance(last_validation, dict) and "predictions_by_level" in last_validation:
+            return self._validate_mixed(epoch, float(val_loss), predictions, last_validation)
+        return self._validate_single(epoch, float(val_loss), predictions)
+
+    def _validate_single(
+        self, epoch: int, val_loss: float, predictions: Sequence[tuple[str, str]]
+    ) -> tuple[float, list[tuple[str, str]]]:
         accuracy = _accuracy(predictions)
         cer = _cer(predictions)
         # Accuracy is the nominal metric, but exact match is ~0 on long
@@ -681,7 +752,67 @@ class QwenLoraTrainer:
             self._stale_epochs += 1
             if self.patience is not None and self._stale_epochs >= self.patience:
                 self._stop = True
-        return float(val_loss), predictions
+        return val_loss, list(predictions)
+
+    def _validate_mixed(
+        self,
+        epoch: int,
+        val_loss: float,
+        predictions: Sequence[tuple[str, str]],
+        last_validation: dict[str, Any],
+    ) -> tuple[float, list[tuple[str, str]]]:
+        loss_by_level = last_validation.get("loss_by_level") or {}
+        predictions_by_level = last_validation.get("predictions_by_level") or {}
+        val_by_level: dict[str, dict[str, Any]] = {}
+        for level in predictions_by_level:
+            pairs = predictions_by_level.get(level) or []
+            paragraph = level == "paragraphs"
+            scored = [
+                score(reference, prediction, paragraph=paragraph) for reference, prediction in pairs
+            ]
+            count = len(scored)
+            val_by_level[str(level)] = {
+                "loss": float(loss_by_level.get(level, 0.0)),
+                "cer": (sum(item.cer for item in scored) / count) if count else 0.0,
+                "accuracy": (sum(item.em for item in scored) / count) if count else 0.0,
+                "count": count,
+            }
+
+        if val_by_level:
+            cer_macro = sum(block["cer"] for block in val_by_level.values()) / len(val_by_level)
+            accuracy_macro = sum(block["accuracy"] for block in val_by_level.values()) / len(
+                val_by_level
+            )
+        else:
+            cer_macro = float("inf")
+            accuracy_macro = -1.0
+
+        self.last_val_by_level = val_by_level
+        self.last_selection = {
+            "metric": "cer_macro",
+            "cer_macro": cer_macro,
+            "accuracy_macro": accuracy_macro,
+        }
+        self.last_selection_metric = "cer_macro"
+
+        improved = cer_macro < self._best_cer_macro - 1e-9 or (
+            abs(cer_macro - self._best_cer_macro) <= 1e-9
+            and accuracy_macro > self._best_accuracy_macro + 1e-9
+        )
+        if improved:
+            self._best_cer_macro = cer_macro
+            self._best_accuracy_macro = accuracy_macro
+            self._best_epoch = epoch
+            self._stale_epochs = 0
+            setter = getattr(self.runtime, "set_validation_details", None)
+            if callable(setter):
+                setter(val_by_level, self.last_selection)
+            self.runtime.mark_best(epoch, accuracy_macro, cer_macro)
+        else:
+            self._stale_epochs += 1
+            if self.patience is not None and self._stale_epochs >= self.patience:
+                self._stop = True
+        return val_loss, list(predictions)
 
     def should_stop(self) -> bool:
         return self._stop
@@ -880,6 +1011,10 @@ class QwenRuntime:
         self._epoch_complete = True
         self._gpu_offset = 0.0
         self._resume_state: dict[str, Any] | None = None
+        self.last_train_loss_by_level: dict[str, float] = {}
+        self.last_validation: dict[str, Any] | None = None
+        self._val_by_level: dict[str, Any] | None = None
+        self._selection: dict[str, Any] | None = None
 
     # -- setup -------------------------------------------------------------
 
@@ -1063,6 +1198,7 @@ class QwenRuntime:
         order = epoch_indices(len(entries), self.seed, epoch, start_batch=start_batch)
         self.model.train()
         losses: list[float] = []
+        losses_by_level: dict[str, list[float]] = {}
         pending = 0
         steps = 0
         consumed = start_batch
@@ -1071,6 +1207,7 @@ class QwenRuntime:
             if self.max_steps is not None and steps >= self.max_steps:
                 break
             entry = entries[index]
+            level = str(entry.get("level", self.data.level))
             prompt_id = prompt_for_sample(str(entry.get("sample_id", "")), self.recipe.prompts)
             image = self._prepare_image(entry)
             label = str(entry.get("label", ""))
@@ -1089,6 +1226,7 @@ class QwenRuntime:
             outputs = self.model(**self._to_tensors(batch, labels), use_cache=False)
             loss = outputs.loss
             losses.append(float(loss.detach()))
+            losses_by_level.setdefault(level, []).append(float(loss.detach()))
             (loss / self.recipe.gradient_accumulation_steps).backward()
             pending += 1
             consumed += 1
@@ -1106,6 +1244,9 @@ class QwenRuntime:
                 self._write_periodic_checkpoint(epoch, consumed, len(entries))
         if not losses:
             raise QwenTrainingError("the training split produced no batches")
+        self.last_train_loss_by_level = {
+            level: sum(values) / len(values) for level, values in losses_by_level.items() if values
+        }
         epoch_complete = consumed >= len(entries)
         self.write_checkpoint(
             epoch,
@@ -1136,7 +1277,12 @@ class QwenRuntime:
         torch = self._torch
         self.model.eval()
         prompt = _prompt_text(self.recipe.eval_prompt)
-        losses: list[float] = []
+        grouped: dict[str, list[dict[str, Any]]] = {}
+        for entry in self.data.validation_entries:
+            level = str(entry.get("level", self.data.level))
+            grouped.setdefault(level, []).append(entry)
+        loss_by_level: dict[str, float] = {}
+        predictions_by_level: dict[str, list[tuple[str, str]]] = {}
         predictions: list[tuple[str, str]] = []
         # Greedy generation with a KV cache is much faster over the validation
         # split. Gradient checkpointing forces ``use_cache=False``, so disable
@@ -1154,37 +1300,48 @@ class QwenRuntime:
             config.use_cache = True
         try:
             with torch.no_grad():
-                for entry in self.data.validation_entries:
-                    label = str(entry.get("label", ""))
-                    if not label.strip():
-                        raise QwenTrainingError(
-                            f"validation sample '{entry.get('sample_id')}' has an empty label"
+                for level, level_entries in grouped.items():
+                    max_new_tokens = qwen.MAX_NEW_TOKENS.get(level, self.recipe.max_new_tokens)
+                    level_losses: list[float] = []
+                    level_predictions: list[tuple[str, str]] = []
+                    for entry in level_entries:
+                        label = str(entry.get("label", ""))
+                        if not label.strip():
+                            raise QwenTrainingError(
+                                f"validation sample '{entry.get('sample_id')}' has an empty label"
+                            )
+                        image = self._prepare_image(entry)
+                        batch, labels = build_batch_lists(
+                            self._processor,
+                            image,
+                            prompt,
+                            label,
+                            min_pixels=self.recipe.min_pixels,
+                            max_pixels=self.recipe.max_pixels,
                         )
-                    image = self._prepare_image(entry)
-                    batch, labels = build_batch_lists(
-                        self._processor,
-                        image,
-                        prompt,
-                        label,
-                        min_pixels=self.recipe.min_pixels,
-                        max_pixels=self.recipe.max_pixels,
-                    )
-                    outputs = self.model(**self._to_tensors(batch, labels), use_cache=False)
-                    losses.append(float(outputs.loss.detach()))
+                        outputs = self.model(**self._to_tensors(batch, labels), use_cache=False)
+                        level_losses.append(float(outputs.loss.detach()))
 
-                    prompt_batch = self._build_prompt_batch(image, prompt)
-                    prompt_tensors = self._to_tensors(prompt_batch, None)
-                    with torch.inference_mode():
-                        generated = self.model.generate(
-                            **prompt_tensors,
-                            max_new_tokens=self.recipe.max_new_tokens,
-                            do_sample=False,
-                            use_cache=True,
+                        prompt_batch = self._build_prompt_batch(image, prompt)
+                        prompt_tensors = self._to_tensors(prompt_batch, None)
+                        with torch.inference_mode():
+                            generated = self.model.generate(
+                                **prompt_tensors,
+                                max_new_tokens=max_new_tokens,
+                                do_sample=False,
+                                use_cache=True,
+                            )
+                        prompt_length = int(prompt_tensors["input_ids"].shape[-1])
+                        trimmed = generated[:, prompt_length:]
+                        decoded = self._processor.batch_decode(trimmed, skip_special_tokens=True)
+                        level_predictions.append(
+                            (label, str(decoded[0]).strip() if decoded else "")
                         )
-                    prompt_length = int(prompt_tensors["input_ids"].shape[-1])
-                    trimmed = generated[:, prompt_length:]
-                    decoded = self._processor.batch_decode(trimmed, skip_special_tokens=True)
-                    predictions.append((label, str(decoded[0]).strip() if decoded else ""))
+                    if not level_losses:
+                        raise QwenTrainingError(f"the validation split has no '{level}' samples")
+                    loss_by_level[level] = sum(level_losses) / len(level_losses)
+                    predictions_by_level[level] = level_predictions
+                    predictions.extend(level_predictions)
         finally:
             if checkpointing_disabled:
                 enable = getattr(self.model, "activation_checkpointing_enable", None) or getattr(
@@ -1195,9 +1352,13 @@ class QwenRuntime:
             if config is not None:
                 config.use_cache = False
             self.model.train()
-        if not losses:
+        if not loss_by_level:
             raise QwenTrainingError("the validation split is empty")
-        return sum(losses) / len(losses), predictions
+        self.last_validation = {
+            "loss_by_level": loss_by_level,
+            "predictions_by_level": predictions_by_level,
+        }
+        return sum(loss_by_level.values()) / len(loss_by_level), predictions
 
     # -- checkpoints -------------------------------------------------------
 
@@ -1233,15 +1394,27 @@ class QwenRuntime:
         best = self.output / "checkpoint" / "best"
         best.mkdir(parents=True, exist_ok=True)
         self.model.save_pretrained(str(best))
-        payload = {
+        payload: dict[str, Any] = {
             "epoch": epoch,
             "accuracy": float(accuracy),
             "val_cer": float(cer) if math.isfinite(cer) else None,
             "config_sha256": self.config.sha256,
         }
+        if self._val_by_level is not None:
+            payload["val_by_level"] = self._val_by_level
+        if self._selection is not None:
+            payload["selection"] = self._selection
+            payload["selection_metric"] = self._selection.get("metric")
         (best / "best.json").write_text(
             json.dumps(payload, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
+
+    def set_validation_details(
+        self, val_by_level: dict[str, Any], selection: dict[str, Any]
+    ) -> None:
+        """Store the per-level validation details written by the next ``mark_best``."""
+        self._val_by_level = val_by_level
+        self._selection = selection
 
     def write_checkpoint(
         self,
@@ -1475,6 +1648,8 @@ class QwenRuntime:
                 best_epoch=self.best_epoch(),
                 best_accuracy=accuracy if accuracy >= 0.0 else None,
                 best_cer=cer if math.isfinite(cer) else None,
+                mix=self.data.mix,
+                levels=self.data.levels,
             ),
             encoding="utf-8",
         )

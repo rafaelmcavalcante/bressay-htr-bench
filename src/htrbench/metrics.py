@@ -252,14 +252,19 @@ def run_metrics(
     compare_path: str | Path | None = None,
     seed: int = 42,
     resamples: int = 2000,
+    level: str | None = None,
 ) -> MetricsResult:
     """Score a prediction CSV or parquet and write the manifest.
 
     An optional second predictions file is compared with a paired bootstrap.
+    ``level="paragraphs"`` scores with the BRESSAY paragraph dehyphenation,
+    including in the paired comparison; words, lines and ``None`` keep the
+    plain rule.
     """
     if resamples <= 0:
         raise MetricsError("resamples must be positive")
 
+    paragraph = level == "paragraphs"
     predictions = Path(predictions_path)
     records = _load_predictions(predictions)
     total = len(records)
@@ -271,7 +276,9 @@ def run_metrics(
             f"({discarded} discarded)"
         )
 
-    scored = [score(record.reference, record.prediction) for record in evaluated]
+    scored = [
+        score(record.reference, record.prediction, paragraph=paragraph) for record in evaluated
+    ]
     values_by_metric: dict[str, list[float]] = {
         key: [float(getattr(metrics, key)) for metrics in scored] for key in _METRIC_KEYS
     }
@@ -290,7 +297,13 @@ def run_metrics(
 
     paired: dict[str, Any] | None = None
     if compare_path is not None:
-        paired = _paired_comparison(Path(compare_path), evaluated, seed=seed, resamples=resamples)
+        paired = _paired_comparison(
+            Path(compare_path),
+            evaluated,
+            seed=seed,
+            resamples=resamples,
+            paragraph=paragraph,
+        )
 
     output = Path(output_dir)
     manifest: dict[str, Any] = {
@@ -298,6 +311,7 @@ def run_metrics(
         "seed": seed,
         "resamples": resamples,
         "bootstrap": "cluster_page",
+        "level": level,
         "predictions": str(predictions.resolve()),
         "compare": str(Path(compare_path).resolve()) if compare_path is not None else None,
         "counts": {
@@ -321,10 +335,11 @@ def _paired_comparison(
     *,
     seed: int,
     resamples: int,
+    paragraph: bool = False,
 ) -> dict[str, Any]:
     compare_records = _load_predictions(compare_path)
     compare_em = {
-        record.sample_id: score(record.reference, record.prediction).em
+        record.sample_id: score(record.reference, record.prediction, paragraph=paragraph).em
         for record in compare_records
         if normalize_text(record.reference)
     }
@@ -341,7 +356,8 @@ def _paired_comparison(
         raise MetricsError("prediction files do not match by sample id: " + "; ".join(details))
 
     differences = [
-        compare_em[record.sample_id] - score(record.reference, record.prediction).em
+        compare_em[record.sample_id]
+        - score(record.reference, record.prediction, paragraph=paragraph).em
         for record in evaluated
     ]
 

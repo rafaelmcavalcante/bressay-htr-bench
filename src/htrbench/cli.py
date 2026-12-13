@@ -302,6 +302,12 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Directory where manifest.json is written.",
     )
     metrics_parser.add_argument(
+        "--level",
+        choices=("words", "lines", "paragraphs"),
+        default=None,
+        help="Dataset level; 'paragraphs' applies the BRESSAY dehyphenation rule.",
+    )
+    metrics_parser.add_argument(
         "--seed",
         type=int,
         default=42,
@@ -839,6 +845,7 @@ def _metrics(args: argparse.Namespace) -> int:
             compare_path=args.compare,
             seed=args.seed,
             resamples=args.resamples,
+            level=args.level,
         )
     except MetricsError as exc:
         print(f"htrbench metrics: {exc}", file=sys.stderr)

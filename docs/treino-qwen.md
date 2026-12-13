@@ -98,6 +98,41 @@ O run id é `ft-qwen-8b-controlada-freeze_vit`, na mesma trilha controlada dos
 demais. O `qwen_4b_lora.yaml` não muda: `save_steps` e `checkpoint_repo` são
 opcionais e ausentes no 4B.
 
+### Trilha melhor-esforço (#17)
+
+O config [`configs/treino/qwen_8b_melhor_esforco.yaml`](../configs/treino/qwen_8b_melhor_esforco.yaml)
+declara a mistura de **60.000** linhas do split `training`, com a mesma receita
+LoRA do controlada (mesmo config exceto `save_steps` e `checkpoint_repo`):
+
+| nível | linhas | únicos | repetição |
+|---|---:|---:|---:|
+| palavras | 35.439 | 35.439 | 1× |
+| linhas | 19.561 | 19.561 | 1× |
+| parágrafos | 5.000 | 2.735 | 1,83× |
+
+- `max_repeat: 2`: os 2.265 parágrafos repetidos entram como cópias explícitas
+  (`copy: 2`) no manifesto, não como reamostragem por época;
+- validação de **256 palavras + 256 linhas + 128 parágrafos**, gerada com os caps
+  `MAX_NEW_TOKENS` de 16/72/504 por nível;
+- seleção do checkpoint por **CER macro** (`cer_macro`, média com peso igual por
+  nível, menor é melhor); empate decidido pela `accuracy_macro`. O
+  `history.jsonl`, o `best.json` e o manifest registram `val_by_level`,
+  `selection` e `selection_metric`;
+- `max_text_length: 2048`; labels acima disso são recusados, nunca truncados;
+- `--level paragraphs` no `htrbench metrics` aplica o dehyphenation de
+  parágrafo no conjunto principal e no `--compare`.
+
+O custo por nível usa a contagem de recortes por página do próprio nível no test
+set: **412.2** palavras, **29.7** linhas e **4.19** parágrafos. A convenção
+legada de **446** recortes por página aparece apenas na coluna de linha, com
+nota: 446 é o total de recortes por página, não a contagem de linhas.
+
+O run id é `ft-qwen-8b-melhor-esforco-freeze_vit`, com checkpoint privado em
+`ramorca/qwen3-vl-8b-bressay-melhor-esforco-checkpoints`. O orçamento é de
+~10,2 GPU-h centrais (faixa 9,5–13); a sessão de 12 h do molab pode terminar no
+meio da época e o run é retomado com `--resume` a partir de
+`checkpoint/latest/latest.json`, sem recomeçar a época.
+
 ### Sessões longas e retomada (8B)
 
 No 8B o orçamento é maior e a sessão de 12 h pode terminar no meio da época. O
