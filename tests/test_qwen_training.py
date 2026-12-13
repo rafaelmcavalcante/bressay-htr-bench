@@ -35,10 +35,14 @@ from test_training import build_index, write_training_config
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 QWEN_LORA_CONFIG = REPO_ROOT / "configs" / "treino" / "qwen_4b_lora.yaml"
+QWEN_8B_LORA_CONFIG = REPO_ROOT / "configs" / "treino" / "qwen_8b_lora.yaml"
 DOCS_RECIPE = REPO_ROOT / "docs" / "treino-qwen.md"
 NOTEBOOK = REPO_ROOT / "notebooks" / "fine_tune_qwen.py"
 
 QWEN_BASE_CHECKPOINT = "Qwen/Qwen3-VL-4B-Instruct"
+QWEN_8B_BASE_CHECKPOINT = "Qwen/Qwen3-VL-8B-Instruct"
+QWEN_8B_CHECKPOINT_REPO = "ramorca/qwen3-vl-8b-bressay-controlada-checkpoints"
+QWEN_8B_SAVE_STEPS = 200
 TARGET_MODULES = (
     "q_proj",
     "k_proj",
@@ -75,6 +79,8 @@ RECIPE_FIELDS = {
     "early_stopping_patience",
     "gradient_checkpointing",
     "max_new_tokens",
+    "save_steps",
+    "checkpoint_repo",
 }
 
 # One docs row per hyperparameter, in the `valor | fonte | motivo` format.
@@ -122,6 +128,8 @@ def make_recipe(**overrides: object):
         "early_stopping_patience": 1,
         "gradient_checkpointing": True,
         "max_new_tokens": 72,
+        "save_steps": None,
+        "checkpoint_repo": None,
     }
     values.update(overrides)
     return LoraRecipe(**values)
@@ -1105,3 +1113,771 @@ class TestDocsRecipe:
         assert "decisão" in lowered
         assert "8B" in text
         assert "12 h" in lowered or "12h" in lowered
+
+
+# ---------------------------------------------------------------------------
+# 12. The 8B config (#16): same recipe, save_steps and a private repo
+# ---------------------------------------------------------------------------
+
+
+def load_versioned_qwen_8b_config():
+    from htrbench.training import load_training_config
+
+    assert QWEN_8B_LORA_CONFIG.is_file(), f"missing versioned LoRA config: {QWEN_8B_LORA_CONFIG}"
+    return load_training_config(QWEN_8B_LORA_CONFIG)
+
+
+class TestQwen8BConfig:
+    def test_declares_the_8b_base_save_steps_and_private_repo(self) -> None:
+        from htrbench.qwen_training import load_lora_recipe
+
+        config = load_versioned_qwen_8b_config()
+
+        assert config.model == "qwen"
+        assert config.base_checkpoint == QWEN_8B_BASE_CHECKPOINT
+        assert config.raw["track"] == "controlada"
+        assert config.training["save_steps"] == QWEN_8B_SAVE_STEPS
+        assert config.training["checkpoint_repo"] == QWEN_8B_CHECKPOINT_REPO
+
+        recipe = load_lora_recipe(config)
+        assert recipe.save_steps == QWEN_8B_SAVE_STEPS
+        assert recipe.checkpoint_repo == QWEN_8B_CHECKPOINT_REPO
+
+    def test_keeps_the_4b_recipe_everywhere_else(self) -> None:
+        from htrbench.qwen_training import load_lora_recipe
+
+        config_4b = load_versioned_qwen_config()
+        config_8b = load_versioned_qwen_8b_config()
+
+        checkpoint_keys = {"save_steps", "checkpoint_repo"}
+        training_8b = {
+            key: value
+            for key, value in config_8b.training.items()
+            if key not in checkpoint_keys
+        }
+        assert training_8b == config_4b.training
+        assert config_8b.data == config_4b.data
+        assert config_8b.export == config_4b.export
+
+        recipe_4b = load_lora_recipe(config_4b)
+        recipe_8b = load_lora_recipe(config_8b)
+        for field in dataclasses.fields(type(recipe_4b)):
+            if field.name in checkpoint_keys:
+                continue
+            assert getattr(recipe_8b, field.name) == getattr(recipe_4b, field.name), field.name
+
+    def test_the_4b_config_stays_without_the_checkpoint_fields(self) -> None:
+        from htrbench.qwen_training import load_lora_recipe
+
+        config = load_versioned_qwen_config()
+
+        assert "save_steps" not in config.training
+        assert "checkpoint_repo" not in config.training
+
+        recipe = load_lora_recipe(config)
+        assert recipe.save_steps is None
+        assert recipe.checkpoint_repo is None
+
+
+class TestCheckpointRecipeFields:
+    def test_lora_recipe_exposes_the_optional_checkpoint_fields(self) -> None:
+        recipe = make_recipe(
+            save_steps=QWEN_8B_SAVE_STEPS, checkpoint_repo=QWEN_8B_CHECKPOINT_REPO
+        )
+
+        assert recipe.save_steps == QWEN_8B_SAVE_STEPS
+        assert recipe.checkpoint_repo == QWEN_8B_CHECKPOINT_REPO
+
+        default = make_recipe()
+        assert default.save_steps is None
+        assert default.checkpoint_repo is None
+
+    @pytest.mark.parametrize("bad", [0, -1, "200", True, 2.5])
+    def test_rejects_an_invalid_save_steps(self, bad: object) -> None:
+        from dataclasses import replace
+
+        from htrbench.qwen_training import QwenTrainingError, load_lora_recipe
+
+        config = load_versioned_qwen_config()
+
+        with pytest.raises(QwenTrainingError, match="save_steps"):
+            load_lora_recipe(replace(config, training={**config.training, "save_steps": bad}))
+
+    @pytest.mark.parametrize("bad", ["", "   ", 42])
+    def test_rejects_an_invalid_checkpoint_repo(self, bad: object) -> None:
+        from dataclasses import replace
+
+        from htrbench.qwen_training import QwenTrainingError, load_lora_recipe
+
+        config = load_versioned_qwen_config()
+
+        with pytest.raises(QwenTrainingError, match="checkpoint_repo"):
+            load_lora_recipe(
+                replace(config, training={**config.training, "checkpoint_repo": bad})
+            )
+
+    def test_accepts_a_valid_save_steps_and_repo(self) -> None:
+        from dataclasses import replace
+
+        from htrbench.qwen_training import load_lora_recipe
+
+        config = load_versioned_qwen_config()
+
+        recipe = load_lora_recipe(
+            replace(
+                config,
+                training={
+                    **config.training,
+                    "save_steps": 500,
+                    "checkpoint_repo": "ramorca/some-repo",
+                },
+            )
+        )
+
+        assert recipe.save_steps == 500
+        assert recipe.checkpoint_repo == "ramorca/some-repo"
+
+
+# ---------------------------------------------------------------------------
+# 13. epoch_indices: the resume must not reuse the consumed prefix
+# ---------------------------------------------------------------------------
+
+
+class TestEpochIndices:
+    def test_returns_the_deterministic_shuffle_of_the_epoch(self) -> None:
+        from htrbench.qwen_training import epoch_indices
+
+        count, seed, epoch = 20, 42, 1
+        import random
+
+        shuffled = list(range(count))
+        random.Random(seed + epoch).shuffle(shuffled)
+
+        assert epoch_indices(count, seed, epoch) == shuffled
+        assert epoch_indices(count, seed, epoch) == epoch_indices(count, seed, epoch)
+        assert epoch_indices(count, seed, epoch, start_batch=0) == shuffled
+        assert epoch_indices(count, seed, 2) != shuffled, "each epoch has its own order"
+
+    def test_a_partial_start_batch_skips_exactly_the_consumed_prefix(self) -> None:
+        from htrbench.qwen_training import epoch_indices
+
+        count, seed, epoch, start_batch = 20, 42, 1, 7
+        full = epoch_indices(count, seed, epoch)
+        tail = epoch_indices(count, seed, epoch, start_batch=start_batch)
+
+        assert tail == full[start_batch:], (
+            "the resumed epoch must continue exactly at batch_in_epoch"
+        )
+        assert tail[0] == full[start_batch]
+        assert not set(full[:start_batch]) & set(tail), (
+            "resume must never reuse the already consumed samples"
+        )
+        assert len(tail) == count - start_batch
+
+
+# ---------------------------------------------------------------------------
+# 14. resume_position: validating latest.json
+# ---------------------------------------------------------------------------
+
+
+def make_resume_metadata(**overrides: object) -> dict:
+    values: dict = {
+        "epoch": 1,
+        "global_step": 205,
+        "batch_in_epoch": 16,
+        "epoch_complete": False,
+        "config_sha256": "config-sha",
+        "data_manifest_sha256": "data-sha",
+        "gpu_hours_cumulative": 3.25,
+    }
+    values.update(overrides)
+    return values
+
+
+class TestResumePosition:
+    def test_returns_epoch_batch_and_step_for_complete_metadata(self) -> None:
+        from htrbench.qwen_training import resume_position
+
+        position = resume_position(
+            make_resume_metadata(), samples=19561, gradient_accumulation_steps=8
+        )
+
+        assert position == (1, 16, 205)
+
+    def test_accepts_legacy_metadata_with_only_the_epoch(self) -> None:
+        from htrbench.qwen_training import resume_position, resume_step_count
+
+        position = resume_position({"epoch": 2}, samples=80, gradient_accumulation_steps=8)
+
+        assert position == (2, 80, resume_step_count(2, 80, 8))
+        assert position == (2, 80, 20)
+
+    def test_accepts_the_full_batch_at_the_epoch_end(self) -> None:
+        from htrbench.qwen_training import resume_position
+
+        metadata = make_resume_metadata(epoch=2, batch_in_epoch=80, global_step=10)
+        position = resume_position(metadata, samples=80, gradient_accumulation_steps=8)
+
+        assert position == (2, 80, 10)
+
+    @pytest.mark.parametrize(
+        ("overrides", "field"),
+        [
+            ({"epoch": -1}, "epoch"),
+            ({"epoch": "1"}, "epoch"),
+            ({"global_step": "205"}, "global_step"),
+            ({"global_step": -3}, "global_step"),
+            ({"batch_in_epoch": -16}, "batch_in_epoch"),
+            ({"batch_in_epoch": 81}, "batch_in_epoch"),
+            ({"batch_in_epoch": 17}, "batch_in_epoch"),  # not a multiple of 8, not samples
+            ({"global_step": 1}, "global_step"),  # < batch_in_epoch // grad_accum
+        ],
+    )
+    def test_rejects_an_incoherent_position_naming_the_field(
+        self, overrides: dict, field: str
+    ) -> None:
+        from htrbench.qwen_training import QwenTrainingError, resume_position
+
+        metadata = make_resume_metadata(**overrides)
+        if "global_step" not in metadata:
+            metadata.pop("global_step", None)
+
+        with pytest.raises(QwenTrainingError) as excinfo:
+            resume_position(metadata, samples=80, gradient_accumulation_steps=8)
+
+        assert field in str(excinfo.value)
+
+    def test_rejects_metadata_without_global_step(self) -> None:
+        from htrbench.qwen_training import QwenTrainingError, resume_position
+
+        metadata = make_resume_metadata()
+        metadata.pop("global_step")
+
+        with pytest.raises(QwenTrainingError, match="global_step"):
+            resume_position(metadata, samples=80, gradient_accumulation_steps=8)
+
+    def test_rejects_metadata_without_batch_in_epoch(self) -> None:
+        from htrbench.qwen_training import QwenTrainingError, resume_position
+
+        metadata = make_resume_metadata()
+        metadata.pop("batch_in_epoch")
+
+        with pytest.raises(QwenTrainingError, match="batch_in_epoch"):
+            resume_position(metadata, samples=80, gradient_accumulation_steps=8)
+
+
+# ---------------------------------------------------------------------------
+# 15. upload_checkpoint: private HF repo, retries, no network in tests
+# ---------------------------------------------------------------------------
+
+
+class _FakeHfApi:
+    def __init__(self, *, failures: int = 0) -> None:
+        self.failures = failures
+        self.create_repo_calls: list[dict] = []
+        self.upload_calls: list[dict] = []
+
+    def create_repo(self, repo_id, **kwargs):
+        self.create_repo_calls.append({"repo_id": repo_id, **kwargs})
+        if self.failures and len(self.create_repo_calls) <= self.failures:
+            raise RuntimeError("hf is down")
+        return self
+
+    def upload_folder(self, **kwargs):
+        self.upload_calls.append(kwargs)
+        if self.failures and len(self.upload_calls) <= self.failures:
+            raise RuntimeError("hf is down")
+        return self
+
+
+class TestUploadCheckpoint:
+    def test_creates_a_private_repo_and_uploads_the_folder(self, tmp_path: Path) -> None:
+        from htrbench.qwen_training import upload_checkpoint
+
+        api = _FakeHfApi()
+        checkpoint = tmp_path / "latest"
+        checkpoint.mkdir()
+        (checkpoint / "adapter_model.bin").write_bytes(b"adapter")
+        sleeps: list[float] = []
+
+        upload_checkpoint(checkpoint, QWEN_8B_CHECKPOINT_REPO, api=api, sleep=sleeps.append)
+
+        assert api.create_repo_calls == [
+            {
+                "repo_id": QWEN_8B_CHECKPOINT_REPO,
+                "private": True,
+                "exist_ok": True,
+            }
+        ]
+        assert api.upload_calls == [
+            {
+                "repo_id": QWEN_8B_CHECKPOINT_REPO,
+                "folder_path": str(checkpoint),
+                "repo_type": "model",
+            }
+        ]
+        assert sleeps == []
+
+    def test_retries_and_raises_after_the_attempts_are_exhausted(self, tmp_path: Path) -> None:
+        from htrbench.qwen_training import QwenTrainingError, upload_checkpoint
+
+        api = _FakeHfApi(failures=99)
+        checkpoint = tmp_path / "latest"
+        checkpoint.mkdir()
+        sleeps: list[float] = []
+
+        with pytest.raises(QwenTrainingError):
+            upload_checkpoint(checkpoint, QWEN_8B_CHECKPOINT_REPO, api=api, sleep=sleeps.append)
+
+        assert len(api.upload_calls) == 3
+        assert len(sleeps) == 2, "sleep happens between attempts, not after the last one"
+
+    def test_succeeds_after_one_failure(self, tmp_path: Path) -> None:
+        from htrbench.qwen_training import upload_checkpoint
+
+        api = _FakeHfApi(failures=1)
+        checkpoint = tmp_path / "latest"
+        checkpoint.mkdir()
+        sleeps: list[float] = []
+
+        upload_checkpoint(checkpoint, QWEN_8B_CHECKPOINT_REPO, api=api, sleep=sleeps.append)
+
+        assert len(api.upload_calls) == 2
+        assert len(sleeps) == 1
+
+
+# ---------------------------------------------------------------------------
+# 16. QwenRuntime checkpoints: write, resume state and mid-epoch training
+# ---------------------------------------------------------------------------
+
+
+class _SavingModel:
+    """Fake PEFT model that writes an adapter file on save_pretrained."""
+
+    def __init__(self) -> None:
+        self.saved_to: list[str] = []
+
+    def save_pretrained(self, directory) -> None:
+        path = Path(directory)
+        path.mkdir(parents=True, exist_ok=True)
+        (path / "adapter_model.bin").write_bytes(b"adapter")
+        self.saved_to.append(str(path))
+
+
+class _CheckpointTorch:
+    """Fake torch with load (payloads) and save (bytes) for checkpoints."""
+
+    def __init__(self, payloads: dict[str, object]) -> None:
+        self.payloads = payloads
+        self.loaded: list[str] = []
+        self.saved: list[str] = []
+
+    def load(self, path, map_location=None):
+        name = Path(path).name
+        self.loaded.append(name)
+        return self.payloads[name]
+
+    def save(self, payload, path) -> None:
+        Path(path).write_bytes(b"optimizer")
+        self.saved.append(str(path))
+
+
+def checkpoint_runtime(
+    tmp_path: Path,
+    *,
+    recipe=None,
+    uploader=None,
+    entries_count: int = 80,
+):
+    """A QwenRuntime wired with fakes for the checkpoint contract (no torch)."""
+    from htrbench.qwen_training import QwenRuntime
+    from htrbench.training import DataManifest, TrainingConfig
+
+    entries = tuple(
+        {"sample_id": f"s{index}", "label": f"line {index}", "image": f"{index}.png"}
+        for index in range(entries_count)
+    )
+    data = DataManifest(
+        samples_path=tmp_path / "samples.jsonl",
+        manifest_path=None,
+        entries=entries,
+        sha256="data-sha",
+        seed=42,
+        split="training",
+        level="lines",
+        count=len(entries),
+        max_label_length=10,
+        root=None,
+        label_cleanup={},
+        validation_entries=(entries[0],),
+        validation_count=1,
+    )
+    config = TrainingConfig(
+        path=tmp_path / "config.yaml",
+        sha256="config-sha",
+        model="qwen",
+        base_checkpoint=QWEN_BASE_CHECKPOINT,
+        data={"seed": 42},
+        training={"method": "lora", "epochs": 2, "learning_rate": 0.0001},
+        export={},
+        raw={},
+    )
+    runtime = QwenRuntime(
+        config=config,
+        data=data,
+        root=tmp_path,
+        output=tmp_path / "run",
+        device="cpu",
+        recipe=recipe if recipe is not None else make_recipe(),
+        epochs=2,
+        checkpoint_uploader=uploader,
+    )
+    runtime._prepared = True
+    runtime.model = _SavingModel()
+    runtime._resolved_device = "cpu"
+    runtime._peft = _FakePeft()
+    runtime._optimizer = _FakeOptimizer()
+    runtime._scheduler = _FakeScheduler()
+    runtime._torch = _CheckpointTorch(
+        {
+            "adapter_model.bin": {"adapter": 1},
+            "optimizer.pt": {"optimizer": 1},
+        }
+    )
+    return runtime
+
+
+class TestWriteCheckpoint:
+    def test_writes_the_metadata_and_uploads_after_writing(self, tmp_path: Path) -> None:
+        calls: list[tuple[Path, str, bool]] = []
+
+        def uploader(directory: Path, repo_id: str) -> None:
+            calls.append((Path(directory), repo_id, (Path(directory) / "latest.json").is_file()))
+
+        runtime = checkpoint_runtime(
+            tmp_path,
+            recipe=make_recipe(
+                save_steps=QWEN_8B_SAVE_STEPS, checkpoint_repo=QWEN_8B_CHECKPOINT_REPO
+            ),
+            uploader=uploader,
+        )
+
+        written = runtime.write_checkpoint(
+            1, global_step=205, batch_in_epoch=16, epoch_complete=False
+        )
+
+        assert written == runtime.output / "checkpoint" / "latest"
+        assert (written / "adapter_model.bin").is_file()
+        assert (written / "optimizer.pt").is_file()
+        payload = json.loads((written / "latest.json").read_text(encoding="utf-8"))
+        assert payload["epoch"] == 1
+        assert payload["global_step"] == 205
+        assert payload["batch_in_epoch"] == 16
+        assert payload["epoch_complete"] is False
+        assert payload["config_sha256"] == "config-sha"
+        assert payload["data_manifest_sha256"] == "data-sha"
+        assert isinstance(payload["gpu_hours_cumulative"], (int, float))
+
+        assert len(calls) == 1
+        directory, repo_id, metadata_on_disk = calls[0]
+        assert directory == written
+        assert repo_id == QWEN_8B_CHECKPOINT_REPO
+        assert metadata_on_disk is True, "the upload must happen after latest.json is written"
+
+    def test_without_a_repo_configured_no_upload_happens(self, tmp_path: Path) -> None:
+        uploads: list[tuple[Path, str]] = []
+
+        runtime = checkpoint_runtime(
+            tmp_path, uploader=lambda directory, repo: uploads.append((directory, repo))
+        )
+
+        runtime.write_checkpoint(1, global_step=8, batch_in_epoch=64, epoch_complete=True)
+
+        assert uploads == [], "the 4B recipe has no checkpoint_repo, so nothing is uploaded"
+
+    def test_save_checkpoint_records_the_completed_epoch(self, tmp_path: Path) -> None:
+        uploads: list[tuple[Path, str]] = []
+        runtime = checkpoint_runtime(
+            tmp_path,
+            recipe=make_recipe(checkpoint_repo=QWEN_8B_CHECKPOINT_REPO),
+            uploader=lambda directory, repo: uploads.append((directory, repo)),
+        )
+
+        written = runtime.save_checkpoint(1)
+
+        assert written == runtime.output / "checkpoint" / "latest"
+        payload = json.loads((written / "latest.json").read_text(encoding="utf-8"))
+        assert payload["epoch"] == 1
+        assert payload["epoch_complete"] is True
+        assert payload["batch_in_epoch"] == 80, "a completed epoch processed every sample"
+        assert [repo for _, repo in uploads] == [QWEN_8B_CHECKPOINT_REPO]
+
+
+class TestResumeState:
+    def test_reads_the_latest_checkpoint_without_loading_weights(self, tmp_path: Path) -> None:
+        runtime = checkpoint_runtime(tmp_path)
+        runtime.write_checkpoint(1, global_step=205, batch_in_epoch=16, epoch_complete=False)
+
+        state = runtime.resume_state()
+
+        assert state is not None
+        assert state["epoch"] == 1
+        assert state["global_step"] == 205
+        assert state["batch_in_epoch"] == 16
+        assert state["epoch_complete"] is False
+        assert isinstance(state["gpu_hours_cumulative"], (int, float))
+        assert runtime._peft.loaded == [], "resume_state must not load the adapter weights"
+
+    def test_returns_none_when_there_is_no_checkpoint(self, tmp_path: Path) -> None:
+        runtime = checkpoint_runtime(tmp_path)
+
+        assert runtime.resume_state() is None
+
+
+class TestSchedulerAdvancesToCheckpointStep:
+    def test_advances_to_the_checkpoint_global_step_not_the_epoch_end(self, tmp_path: Path) -> None:
+        runtime = checkpoint_runtime(tmp_path)
+        latest = runtime.output / "checkpoint" / "latest"
+        latest.mkdir(parents=True)
+        (latest / "adapter_model.bin").write_bytes(b"adapter")
+        (latest / "optimizer.pt").write_bytes(b"optimizer")
+        (latest / "latest.json").write_text(
+            json.dumps(
+                {
+                    "epoch": 1,
+                    "global_step": 6,
+                    "batch_in_epoch": 48,
+                    "config_sha256": "config-sha",
+                    "data_manifest_sha256": "data-sha",
+                }
+            ),
+            encoding="utf-8",
+        )
+
+        runtime.load_checkpoint(1)
+
+        # 80 samples / grad_accum 8 -> 10 steps per epoch. The checkpoint sits
+        # at global_step 6, so the scheduler must advance to 6, not to 10.
+        assert runtime._scheduler.last_epoch == 6
+        assert runtime._scheduler.last_epoch != 10
+        assert runtime._optimizer.param_groups[0]["lr"] == pytest.approx(0.125)
+        assert runtime.current_lr() == pytest.approx(0.125)
+        assert runtime._scheduler.loaded == [], "scheduler.pt must not be restored"
+
+
+class _FakeLoss:
+    def __init__(self, value: float) -> None:
+        self.value = value
+
+    def detach(self):
+        return self
+
+    def __float__(self) -> float:
+        return self.value
+
+    def backward(self) -> None:
+        pass
+
+
+class _CallableModel:
+    def __init__(self) -> None:
+        self.forward_calls = 0
+
+    def train(self) -> None:
+        pass
+
+    def __call__(self, **kwargs):
+        self.forward_calls += 1
+        return types.SimpleNamespace(loss=_FakeLoss(0.5))
+
+
+class _SteppingOptimizer:
+    param_groups = [{"lr": 0.0001}]
+
+    def zero_grad(self, set_to_none: bool = True) -> None:
+        pass
+
+
+def training_runtime(tmp_path: Path, *, recipe=None):
+    """A QwenRuntime wired for train_epoch without torch (fakes everywhere)."""
+    runtime = checkpoint_runtime(tmp_path, recipe=recipe, entries_count=8)
+    runtime.model = _CallableModel()
+    runtime._optimizer = _SteppingOptimizer()
+    steps: list[int] = []
+    runtime._step = lambda: steps.append(1)
+    runtime._steps = steps
+    runtime._prepare_image = lambda entry: np.zeros((2, 2, 3), dtype=np.uint8)
+    runtime._to_tensors = lambda batch, labels: batch
+    return runtime
+
+
+class TestTrainEpochResume:
+    def test_resumes_exactly_at_batch_in_epoch_and_continues_the_step(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        from htrbench import qwen_training
+        from htrbench.qwen_training import epoch_indices
+
+        recipe = make_recipe(gradient_accumulation_steps=2, save_steps=2)
+        runtime = training_runtime(tmp_path, recipe=recipe)
+        runtime.write_checkpoint(1, global_step=2, batch_in_epoch=4, epoch_complete=False)
+        runtime.load_checkpoint(1)
+
+        processed: list[str] = []
+
+        def fake_build_batch_lists(processor, image, prompt, label, **kwargs):
+            processed.append(label)
+            return ({"ids": label}, [1])
+
+        monkeypatch.setattr(qwen_training, "build_batch_lists", fake_build_batch_lists)
+
+        runtime.train_epoch(1)
+
+        expected = [f"line {index}" for index in epoch_indices(8, 42, 1, start_batch=4)]
+        assert processed == expected, "resume must continue at batch_in_epoch, in order"
+        assert processed != [f"line {index}" for index in epoch_indices(8, 42, 1)], (
+            "resume must not restart the epoch from the first batch"
+        )
+        assert len(runtime._steps) == 2, "4 remaining samples with grad_accum 2 -> 2 steps"
+
+    def test_writes_a_checkpoint_every_save_steps_inside_the_epoch(
+        self, tmp_path: Path, monkeypatch
+    ) -> None:
+        from htrbench import qwen_training
+
+        recipe = make_recipe(gradient_accumulation_steps=1, save_steps=2)
+        runtime = training_runtime(tmp_path, recipe=recipe)
+
+        writes: list[dict] = []
+        original = runtime.write_checkpoint
+
+        def recorder(epoch, **kwargs):
+            writes.append({"epoch": epoch, **kwargs})
+            return original(epoch, **kwargs)
+
+        runtime.write_checkpoint = recorder  # type: ignore[method-assign]
+        monkeypatch.setattr(
+            qwen_training, "build_batch_lists", lambda *a, **k: ({"ids": 1}, [1])
+        )
+
+        runtime.train_epoch(1)
+
+        mid_epoch = [write for write in writes if write["epoch_complete"] is False]
+        assert [write["global_step"] for write in mid_epoch] == [2, 4, 6, 8]
+        for write in mid_epoch:
+            assert write["batch_in_epoch"] == write["global_step"], (
+                "grad_accum is 1, so every optimizer step consumes exactly one sample"
+            )
+
+        payload = json.loads(
+            (runtime.output / "checkpoint" / "latest" / "latest.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        assert payload["epoch_complete"] is True
+        assert payload["global_step"] == 8
+        assert payload["batch_in_epoch"] == 8
+
+
+class TestDescribeCheckpoint:
+    def test_describe_includes_the_checkpoint_settings(self, tmp_path: Path) -> None:
+        from htrbench.qwen_training import QwenLoraTrainer
+
+        runtime = FakeQwenRuntime({2: [("abc", "abd")]})
+        trainer = QwenLoraTrainer(
+            runtime=runtime,
+            recipe=make_recipe(
+                save_steps=QWEN_8B_SAVE_STEPS, checkpoint_repo=QWEN_8B_CHECKPOINT_REPO
+            ),
+            model=FakePeftModel(),
+            base_checkpoint=QWEN_8B_BASE_CHECKPOINT,
+            output=tmp_path / "run",
+            epochs=2,
+            patience=1,
+        )
+
+        described = trainer.describe()
+
+        assert described["checkpoint"] == {
+            "save_steps": QWEN_8B_SAVE_STEPS,
+            "repo": QWEN_8B_CHECKPOINT_REPO,
+        }
+
+
+# ---------------------------------------------------------------------------
+# 17. model_card: the exported README declares data, recipe and eval prompt
+# ---------------------------------------------------------------------------
+
+
+class TestModelCard:
+    def test_declares_data_recipe_resolution_and_the_eval_prompt(self) -> None:
+        from htrbench.qwen_training import model_card
+
+        text = model_card(
+            recipe=make_recipe(),
+            base_checkpoint=QWEN_8B_BASE_CHECKPOINT,
+            samples=19561,
+            validation_samples=256,
+            data_sha256="abc123def",
+            best_epoch=2,
+            best_accuracy=0.42,
+            best_cer=0.17,
+        )
+
+        assert "BRESSAY" in text
+        assert "abc123def" in text
+        assert "19561" in text
+        assert "256" in text
+        assert QWEN_8B_BASE_CHECKPOINT in text
+
+        assert "16" in text and "32" in text, "LoRA r and alpha must be declared"
+        assert "0.05" in text, "LoRA dropout"
+        assert "0.0001" in text, "learning rate"
+        assert "cosine" in text
+        assert "freeze_vit" in text
+        assert "default" in text, "the training resolution"
+        assert "faithful" in text, "the training/eval prompt id"
+        assert "Transcreva fielmente" in text, "the eval prompt text itself"
+
+        assert any(value in text for value in ("0.42", "0.420", "42.0", "42%"))
+        assert any(value in text for value in ("0.17", "0.170", "17.0", "17%"))
+        assert "2" in text, "the best epoch"
+
+    def test_renders_without_best_metrics(self) -> None:
+        from htrbench.qwen_training import model_card
+
+        text = model_card(
+            recipe=make_recipe(),
+            base_checkpoint=QWEN_BASE_CHECKPOINT,
+            samples=100,
+            validation_samples=8,
+            data_sha256="deadbeef",
+            best_epoch=None,
+            best_accuracy=None,
+            best_cer=None,
+        )
+
+        assert "BRESSAY" in text
+        assert "deadbeef" in text
+
+
+# ---------------------------------------------------------------------------
+# 18. Docs: the 8B checkpoint contract and the 1.000-line evaluation
+# ---------------------------------------------------------------------------
+
+
+class TestDocsEightB:
+    def test_documents_the_8b_run_checkpoint_contract_and_evaluation(self) -> None:
+        text = read_docs_recipe()
+        lowered = text.lower()
+
+        assert "qwen_8b_lora.yaml" in text
+        assert "qwen3-vl-8b" in lowered
+        assert "ft-qwen-8b-controlada-freeze_vit" in text
+        assert "save_steps" in text
+        assert "global_step" in text
+        assert "batch_in_epoch" in text
+        assert "privado" in lowered, "the checkpoint repo must be private"
+        assert "meio da época" in lowered, "resume happens mid-epoch"
+        assert "1.000" in text, "the 1.000-line evaluation"
+        assert "readme" in lowered, "the exported model README"

@@ -870,3 +870,169 @@ class TestTrainingCli:
         assert (output / "manifest.json").is_file()
         assert (output / "history.jsonl").is_file()
         assert (output / "run.exit").read_text(encoding="utf-8").strip() == "0"
+
+
+# ---------------------------------------------------------------------------
+# Resume from the trainer checkpoint state (#16)
+# ---------------------------------------------------------------------------
+
+
+class _ResumeStateTrainer:
+    """Fake trainer exposing ``resume_state`` like the real qwen runtime."""
+
+    def __init__(self, output: Path, *, state: dict | None, gpu_hours: float = 0.1) -> None:
+        self.output = Path(output)
+        self.state = state
+        self.gpu_hours_value = gpu_hours
+        self.loaded_epochs: list[int | None] = []
+        self.trained_epochs: list[int] = []
+        self.saved_epochs: list[int] = []
+
+    def resume_state(self):
+        return dict(self.state) if self.state is not None else None
+
+    def load_checkpoint(self, epoch: int | None) -> None:
+        self.loaded_epochs.append(epoch)
+
+    def train_epoch(self, epoch: int) -> float:
+        self.trained_epochs.append(epoch)
+        return 0.5
+
+    def validate(self, epoch: int) -> tuple[float, list[tuple[str, str]]]:
+        return 0.4, [("texto", "text")]
+
+    def save_checkpoint(self, epoch: int) -> Path:
+        self.saved_epochs.append(epoch)
+        return self.output / "checkpoint" / "last.json"
+
+    def export(self) -> Path:
+        export = self.output / "export"
+        export.mkdir(parents=True, exist_ok=True)
+        (export / "model.json").write_text("{}", encoding="utf-8")
+        return export
+
+    def gpu_hours(self) -> float:
+        return self.gpu_hours_value
+
+    def should_stop(self) -> bool:
+        return False
+
+    def current_lr(self) -> float | None:
+        return 0.0001
+
+    def describe(self) -> dict:
+        return {"kind": "fake-resume-state"}
+
+
+class TestResumeFromCheckpointState:
+    def run(self, tmp_path: Path, *, state: dict | None, epochs: int = 2):
+        from htrbench.training import run_training
+
+        index_path, root, _ = build_index(tmp_path)
+        config = write_training_config(tmp_path, training={"epochs": epochs})
+        output = tmp_path / "run"
+        holder: dict = {}
+
+        def factory(config_obj, data, validation, root_obj, device, smoke_steps, epochs_arg):
+            trainer = _ResumeStateTrainer(output, state=state)
+            holder["trainer"] = trainer
+            return trainer
+
+        result = run_training(
+            config,
+            output,
+            index_path=index_path,
+            root=root,
+            smoke=True,
+            device="cpu",
+            resume=True,
+            trainer_factory=factory,
+        )
+        return result, output, holder["trainer"]
+
+    def test_partial_resume_redoes_only_the_rest_of_the_checkpoint_epoch(
+        self, tmp_path: Path
+    ) -> None:
+        state = {
+            "epoch": 1,
+            "global_step": 205,
+            "batch_in_epoch": 16,
+            "epoch_complete": False,
+            "gpu_hours_cumulative": 0.5,
+        }
+
+        _, output, trainer = self.run(tmp_path, state=state, epochs=2)
+
+        assert trainer.loaded_epochs == [1], "resume must load the checkpoint epoch"
+        assert trainer.trained_epochs == [1, 2], (
+            "a mid-epoch checkpoint resumes inside the same epoch, not the next one"
+        )
+        rows = read_jsonl(output / "history.jsonl")
+        assert [row["epoch"] for row in rows] == [1, 2], (
+            "history only gains the epoch line once it completes"
+        )
+        manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["resumed_from_epoch"] == 0
+        assert manifest["resumed_from_step"] == 205
+        assert manifest["resumed_from_batch"] == 16
+        assert rows[0]["gpu_hours_cumulative"] == pytest.approx(0.1 + 0.5), (
+            "the gpu offset must come from the checkpoint's gpu_hours_cumulative"
+        )
+
+    def test_complete_resume_starts_at_the_next_epoch(self, tmp_path: Path) -> None:
+        state = {
+            "epoch": 2,
+            "global_step": 20,
+            "batch_in_epoch": 12,
+            "epoch_complete": True,
+            "gpu_hours_cumulative": 1.0,
+        }
+
+        _, output, trainer = self.run(tmp_path, state=state, epochs=3)
+
+        assert trainer.loaded_epochs == [2]
+        assert trainer.trained_epochs == [3]
+        rows = read_jsonl(output / "history.jsonl")
+        assert [row["epoch"] for row in rows] == [3]
+        manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["resumed_from_epoch"] == 2
+        assert "resumed_from_step" not in manifest, "a completed epoch has no partial step"
+        assert "resumed_from_batch" not in manifest
+        assert rows[0]["gpu_hours_cumulative"] == pytest.approx(0.1 + 1.0)
+
+
+# ---------------------------------------------------------------------------
+# Manifest: save_steps when configured (#16)
+# ---------------------------------------------------------------------------
+
+
+class TestManifestSaveSteps:
+    def run_smoke(self, tmp_path: Path, **kwargs: object):
+        from htrbench.training import run_training
+
+        index_path, root, _ = build_index(tmp_path)
+        config = write_training_config(tmp_path, **kwargs)
+        output = tmp_path / "run"
+        run_training(
+            config,
+            output,
+            index_path=index_path,
+            root=root,
+            smoke=True,
+            smoke_steps=2,
+            device="cpu",
+        )
+        return output
+
+    def test_manifest_records_save_steps_when_configured(self, tmp_path: Path) -> None:
+        output = self.run_smoke(tmp_path, training={"save_steps": 200})
+
+        manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+        assert manifest["training"]["save_steps"] == 200
+        assert manifest["hyperparameters"]["save_steps"] == 200
+
+    def test_manifest_has_no_save_steps_when_not_configured(self, tmp_path: Path) -> None:
+        output = self.run_smoke(tmp_path)
+
+        manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+        assert "save_steps" not in manifest["training"]
