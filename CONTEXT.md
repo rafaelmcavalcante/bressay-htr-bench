@@ -42,10 +42,11 @@ significado neste projeto.
 
 - **Zero-shot** — modelo avaliado sem treino no BRESSAY.
 - **Adaptado** — modelo após fine-tuning ou LoRA no BRESSAY.
-- **Trilha controlada** — as três famílias treinadas nos mesmos 30.000 recortes
-  de linha e avaliadas nas mesmas amostras. É a comparação usada para afirmar
-  que um modelo é melhor que outro.
-- **Trilha melhor-esforço** — cada família com o máximo de dados que sua
+- **Trilha controlada** — as famílias adaptadas (PaddleOCR e Qwen) treinadas
+  nos mesmos 19.561 recortes de linha limpos do split `training` e avaliadas
+  nas mesmas amostras. É a comparação usada para afirmar que um modelo é melhor
+  que outro. O TrOCR fica fora da trilha adaptada (apenas zero-shot).
+- **Trilha melhor-esforço** — cada família adaptada com o máximo de dados que sua
   arquitetura aceita. É a base da conclusão de custo-benefício. No Qwen 8B, o
   slug é `melhor-esforco` e a config `qwen_8b_melhor_esforco.yaml` treina 60.000
   linhas (35.439 palavras, 19.561 linhas, 5.000 parágrafos a partir de 2.735 no
