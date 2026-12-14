@@ -1,0 +1,9 @@
+started 2026-12-14T18:01:13Z
+[32mCreating model: ('PP-OCRv6_medium_det', None, 'paddle')[0m
+[32mModel files already exist. Using cached files. To redownload, please delete the directory manually: `/home/rafael/.paddlex/official_models/PP-OCRv6_medium_det`.[0m
+which: no ccache in (/home/rafael/tools/apache-maven-3.10.0/bin:/home/rafael/.opencode/bin:/home/rafael/.local/bin:/home/rafael/.sdkman/candidates/java/current/bin:/home/rafael/tools/apache-maven-3.10.0/bin:/home/rafael/.opencode/bin:/home/rafael/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/bin:/var/lib/flatpak/exports/bin:/usr/lib/jvm/default/bin:/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/bin/core_perl)
+/home/rafael/Documents/tcc/bressay-htr-bench/.venv-paddle/lib/python3.11/site-packages/paddle/utils/cpp_extension/extension_utils.py:718: UserWarning: No ccache found. Please be aware that recompiling all source files may be required. You can download and install ccache from: https://github.com/ccache/ccache/blob/master/doc/INSTALL.md
+  warnings.warn(warning_message)
+[32mCreating model: ('PP-OCRv6_medium_rec', 'results/ft-paddle-rec/export', 'paddle')[0m
+htrbench benchmark: 400 images (400 ok, 0 errors), predictions.parquet and manifest.json at results/ft-paddle-eval-paragraphs
+finished 2026-12-14T18:05:58Z exit=0
