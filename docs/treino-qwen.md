@@ -279,6 +279,30 @@ Artefatos: `results/ft-qwen-4b-controlada-freeze_vit/`,
 <https://huggingface.co/ramorca/qwen3-vl-4b-bressay-freeze_vit> e
 <https://huggingface.co/ramorca/qwen3-vl-4b-bressay-lora_llm>.
 
+## Resultados do melhor-esforço 8B (#17)
+
+Run `ft-qwen-8b-melhor-esforco-freeze_vit`, 60.000 linhas mistas (35.439
+palavras, 19.561 linhas e 5.000 parágrafos a partir de 2.733 únicos), seed 42,
+2 épocas, 15.000 passos de otimizador, checkpoint a cada 200 passos.
+
+| época | train_loss | val_loss | val_ACC | val_CER | CER macro |
+|---|---|---|---|---|---|
+| 1 | 0,9516 | 0,6402 | 18,24% | 0,2981 | 0,2852 |
+| 2 | **0,6254** | **0,6080** | **24,69%** | **0,2699** | **0,2574** |
+
+O checkpoint escolhido foi o da época 2, por CER macro (0,2574 contra 0,2852).
+A validação por nível da época 2 foi: palavras CER 0,3753 / ACC 47,3%; linhas
+CER 0,2021 / ACC 13,7%; parágrafos CER 0,1948 / ACC 1,6%. O treino consumiu
+**10,486 GPU-h** (15.000 passos, ~2,33 s/passo) e o manifesto registra
+`val_by_level`, `selection=cer_macro` e `gpu_hours`.
+
+Pesos: <https://huggingface.co/ramorca/qwen3-vl-8b-bressay-melhor-esforco-freeze_vit>
+(17,5 GB, README com dados, receita e prompt). Checkpoints privados:
+`ramorca/qwen3-vl-8b-bressay-melhor-esforco-checkpoints`. Artefatos de treino:
+`results/ft-qwen-8b-melhor-esforco-freeze_vit/`. A avaliação nos três níveis
+(1.000 palavras, 1.000 linhas, 400 parágrafos) roda em sessão separada e será
+registrada em `results/ft-qwen-8b-melhor-esforco-freeze_vit-eval-*`.
+
 ## Referências
 
 - ms-swift, documentação de LoRA e fine-tuning de VLMs:
