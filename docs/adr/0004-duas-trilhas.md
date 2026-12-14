@@ -30,3 +30,9 @@ O Qwen 8B faz as duas trilhas; o 4B, apenas a controlada, por orçamento de GPU.
 
 - Só melhor-esforço: confunde arquitetura com volume e tipo de dado.
 - Só controlada: perde o uso real de cada família e enfraquece a curva de custo.
+
+## Revisão (2026-12-14)
+
+O fine-tuning do TrOCR saiu do escopo (ADR 0018): as trilhas adaptadas cobrem
+PaddleOCR e Qwen, com o TrOCR apenas como baseline zero-shot. A trilha
+controlada usa os 19.561 recortes de linha limpos do split `training`.
