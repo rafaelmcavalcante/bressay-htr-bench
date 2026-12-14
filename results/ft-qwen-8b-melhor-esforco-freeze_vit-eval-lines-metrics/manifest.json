@@ -1,0 +1,69 @@
+{
+  "bootstrap": "cluster_page",
+  "command": "metrics",
+  "compare": "/home/rafael/Documents/tcc/bressay-htr-bench/results/ft-qwen-8b-controlada-freeze_vit-eval-lines/predictions.parquet",
+  "counts": {
+    "discarded_empty_reference": 1,
+    "evaluated": 999,
+    "total": 1000
+  },
+  "level": "lines",
+  "metrics": {
+    "cer": {
+      "ci95": [
+        0.19584462150663465,
+        0.2529299746473684
+      ],
+      "estimate": 0.223819413534484
+    },
+    "em": {
+      "ci95": [
+        0.10756352723509174,
+        0.16567280025363854
+      ],
+      "estimate": 0.13613613613613615
+    },
+    "em80": {
+      "ci95": [
+        0.6335274464591835,
+        0.7344807084047613
+      ],
+      "estimate": 0.6836836836836837
+    },
+    "levenshtein": {
+      "ci95": [
+        16.161140148164197,
+        21.10622212787213
+      ],
+      "estimate": 18.594594594594593
+    },
+    "similarity": {
+      "ci95": [
+        0.817375347568564,
+        0.8574611720424431
+      ],
+      "estimate": 0.8378462216379647
+    },
+    "wer": {
+      "ci95": [
+        0.3341877973823869,
+        0.4106257280606733
+      ],
+      "estimate": 0.3718351272579452
+    }
+  },
+  "paired": {
+    "ci95": [
+      -0.012012012012012012,
+      0.018018018018018018
+    ],
+    "estimate": 0.003003003003003003,
+    "indistinguishable": true,
+    "metric": "em",
+    "p_value": 0.772,
+    "samples": 999
+  },
+  "predictions": "/home/rafael/Documents/tcc/bressay-htr-bench/results/ft-qwen-8b-melhor-esforco-freeze_vit-eval-lines/predictions.parquet",
+  "resamples": 2000,
+  "seed": 42
+}
