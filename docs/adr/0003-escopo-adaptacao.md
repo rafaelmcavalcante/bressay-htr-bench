@@ -26,3 +26,9 @@ Paddle, apenas o recognizer é treinado; o detector permanece zero-shot.
 - Adaptar só o Qwen: mantém o viés da versão anterior.
 - Anotar polígonos para treinar o detector: custo incompatível com o prazo e
   sem ganho esperado em páginas limpas e de alto contraste.
+
+## Revisão (2026-12-14)
+
+O fine-tuning do TrOCR saiu do escopo (ADR 0018). Adaptam-se PaddleOCR e Qwen;
+o TrOCR permanece apenas como baseline zero-shot, e o Treino controlado passa a
+ser descrito para as famílias adaptadas.

@@ -1,11 +1,13 @@
-# Receita de fine-tuning — PaddleOCR e TrOCR
+# Receita de fine-tuning — PaddleOCR
 
-Status: aprovada em 2026-12-07. Cobre o recognizer do PaddleOCR (#13) e o TrOCR
-(#14). A receita LoRA do Qwen fica em [`treino-qwen.md`](treino-qwen.md) (#15).
+Status: aprovada em 2026-12-07. Cobre o recognizer do PaddleOCR (#13). O
+fine-tuning do TrOCR (#14) saiu do escopo (ADR 0018): o TrOCR permanece apenas
+como baseline zero-shot. A receita LoRA do Qwen fica em
+[`treino-qwen.md`](treino-qwen.md) (#15).
 
 Este documento é a referência operacional; os valores consumidos pelo harness
-ficam em `configs/treino/paddle_rec.yaml` e `configs/treino/trocr.yaml`. Quando
-os dois divergirem, o config versionado vence — e a divergência é um bug.
+ficam em `configs/treino/paddle_rec.yaml`. Quando os dois divergirem, o config
+versionado vence — e a divergência é um bug.
 
 ## Dados
 
@@ -24,9 +26,8 @@ os dois divergirem, o config versionado vence — e a divergência é um bug.
   emitir `##` ou `--(corpo docente)--`. A transformação fica registrada no
   manifesto.
 - **Paridade com a inferência:** o treino usa a mesma preparação de imagem do
-  run de avaliação. No TrOCR, letterbox 384 com padding branco; no Paddle,
-  resize 48×320. Se houver variante de pré-processamento, ela é a mesma nos
-  dois lados.
+  run de avaliação. No Paddle, resize 48×320. Se houver variante de
+  pré-processamento, ela é a mesma nos dois lados.
 
 ## PaddleOCR — recognizer
 
@@ -51,7 +52,12 @@ O `max_text_length` também precisa ser consistente em `Global`,
 `RecConAug`, `MultiLabelEncode` e `NRTRHead`. O positional encoding do NRTR é
 sinusoidal, então aumentar o limite não exige inicializar pesos novos.
 
-## TrOCR — fine-tuning
+## TrOCR — fora de escopo
+
+**Fora de escopo (ADR 0018).** O TrOCR não será fine-tunado nesta rodada; permanece
+apenas como baseline zero-shot. A tabela abaixo descreve o scaffold preservado em
+`configs/treino/trocr.yaml` e `notebooks/fine_tune_trocr.py`, não um experimento
+planejado.
 
 | Item | Valor | Fonte / motivo |
 |---|---|---|
@@ -83,7 +89,7 @@ O gate não é um critério de aceite do #14; é uma decisão de orçamento.
 
 Todo run de treino grava:
 
-- `checkpoint` (ID base, ex.: `microsoft/trocr-large-handwritten`);
+- `checkpoint` (ID base, ex.: `PP-OCRv6_medium_rec`);
 - `weights` (caminho + hash do checkpoint ajustado);
 - `adaptation` (método, config, seed, run de origem);
 - GPU-horas, hiperparâmetros, perda final de treino e validação;
@@ -244,14 +250,16 @@ O notebook é validado no marimo com `make notebook-check`; o alvo faz parte de
   <https://github.com/PaddlePaddle/PaddleOCR/blob/main/configs/rec/PP-OCRv6/PP-OCRv6_medium_rec.yml>
 - PaddleOCR, tutorial de reconhecimento de texto (treino, avaliação, export):
   <https://www.paddleocr.ai/latest/en/version3.x/module_usage/text_recognition.html>
-- NielsRogge, fine-tuning do TrOCR no IAM com PyTorch nativo:
+- NielsRogge, fine-tuning do TrOCR no IAM com PyTorch nativo (scaffold fora de
+  escopo, ADR 0018):
   <https://github.com/NielsRogge/Transformers-Tutorials/blob/master/TrOCR/Fine_tune_TrOCR_on_IAM_Handwriting_Database_using_native_PyTorch.ipynb>
 - Hugging Face, `VisionEncoderDecoderModel` e `Seq2SeqTrainer`.
 
 ## Notas
 
 - “Full fine-tuning” fora de escopo no plano significa full fine-tuning de
-  **LLM**; Paddle-rec e TrOCR são fine-tuned por completo por natureza.
+  **LLM**; o Paddle-rec é fine-tuned por completo por natureza e o TrOCR não é
+  adaptado nesta rodada (ADR 0018).
 - O detector do Paddle não é treinado: o BRESSAY não traz polígonos e, nos
   recortes de linha, o detector não é usado (ADR 0003).
 - A ablação de pré-processamento é tratada na issue de benchmark com
