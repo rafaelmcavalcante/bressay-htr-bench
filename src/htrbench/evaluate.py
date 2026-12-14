@@ -39,6 +39,7 @@ APPLICABLE_LEVELS = {
     "qwen-8b": ("words", "lines", "paragraphs"),
 }
 
+_REPO_ROOT = Path(__file__).resolve().parents[2]
 _MODEL_ORDER = tuple(REQUIRED_MODELS)
 _LEVELS = ("words", "lines", "paragraphs")
 _STRATA = ("all", "no_illegible")
@@ -502,6 +503,8 @@ def _validate_adaptation(
             f"run checkpoint is '{checkpoint}'"
         )
 
+    _validate_training_manifest(manifest_path, adaptation, weights_base, sha256)
+
     weights_path = Path(path)
     if not weights_path.is_absolute():
         weights_path = run_dir / weights_path
@@ -523,6 +526,44 @@ def _validate_adaptation(
         "adaptation": dict(adaptation),
         "verified": verified,
     }
+
+
+def _validate_training_manifest(
+    manifest_path: Path,
+    adaptation: Mapping[str, Any],
+    weights_base: str,
+    sha256: str,
+) -> None:
+    run_id = adaptation.get("run_id")
+    if not isinstance(run_id, str) or not run_id:
+        return
+    training_path = _REPO_ROOT / "results" / run_id / "manifest.json"
+    try:
+        if not training_path.is_file():
+            return
+        payload = json.loads(training_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return
+    if not isinstance(payload, dict) or payload.get("command") != "train":
+        return
+    training_weights = payload.get("weights")
+    if not isinstance(training_weights, Mapping):
+        return
+
+    expected_sha = training_weights.get("sha256")
+    if isinstance(expected_sha, str) and expected_sha.lower() != sha256.lower():
+        raise EvaluateError(
+            f"run manifest '{manifest_path}' weights checksum {sha256.lower()} does not "
+            f"match the training manifest '{training_path}' sha256 {expected_sha.lower()} "
+            f"for adaptation '{run_id}'"
+        )
+    expected_base = training_weights.get("base_checkpoint")
+    if isinstance(expected_base, str) and expected_base != weights_base:
+        raise EvaluateError(
+            f"run manifest '{manifest_path}' weights base_checkpoint '{weights_base}' does "
+            f"not match the training manifest '{training_path}' checkpoint "
+            f"'{expected_base}' for adaptation '{run_id}'"
+        )
 
 
 def _is_empty(value: Any) -> bool:

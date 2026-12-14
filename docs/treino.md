@@ -183,6 +183,37 @@ Os artefatos coletados ficam em `results/ft-paddle-rec/`, e a comparação em
 
 ![Perda, CER e learning rate por época](../results/ft-paddle-rec/history.png)
 
+### Avaliação em parágrafo (#40)
+
+O checkpoint exportado é consumido pelo pipeline completo (detector +
+recognizer, `mode=pipeline`) no recorte de parágrafo, com o mesmo engine
+`paddle` da avaliação de linhas e a normalização de parágrafo do ADR 0016. O
+manifest registra `checkpoint=PP-OCRv6_medium_rec`, `weights.sha256=9b6e125f…`
+(igual ao manifesto de treino), `mode=pipeline`, seed 42, config, hardware e
+`level=paragraphs`.
+
+| conjunto | avaliadas | EM | EM@80% | CER (IC95) | WER | Levenshtein | Similaridade |
+|---|---:|---:|---:|---|---:|---:|---:|
+| 400 parágrafos principais | 400 | 0,5% | 86,75% | **0,1621** (0,1510–0,1728) | 0,5485 | 103,02 | 0,8708 |
+| 400, sem ilegível | 379 | 0,53% | 88,13% | 0,1579 (0,1474–0,1685) | 0,5415 | 100,68 | 0,8742 |
+| 134 parágrafos da ablação | 134 | 0,75% | 85,82% | 0,1621 (0,1489–0,1764) | 0,5426 | 103,59 | 0,8717 |
+
+Artefatos: `results/ft-paddle-eval-paragraphs/` (benchmark),
+`results/ft-paddle-eval-paragraphs-metrics/` e
+`results/ft-paddle-eval-paragraphs-ablation{,-metrics}/` para os 134
+parágrafos do #18 (`results/zero-shot/ablation.jsonl`). O agregado em
+`results/ft-paddle-compare-paragraphs/` aceita o run adaptado no `evaluate.py`
+(`experiment=mixed`, `paddleocr.adapted=true`, estratos `all`/`no_illegible` e
+sensibilidade crua). As comparações pareadas de EM ficam em
+`results/ft-paddle-compare-paragraphs-*/`:
+
+| baseline (parágrafo) | EM baseline | ΔEM (baseline − adaptado) | IC95 | p |
+|---|---:|---:|---|---:|
+| Qwen 8B melhor-esforço adaptado | 1,75% | +0,0125 | 0,0000–0,0250 | 0,058 |
+| zero-shot PaddleOCR | 0,00% | −0,0050 | −0,0125–0,0000 | 0,293 |
+| zero-shot Qwen 8B | 1,00% | +0,0050 | −0,0050–0,0150 | 0,451 |
+| zero-shot Qwen 4B | 0,75% | +0,0025 | −0,0050–0,0125 | 0,783 |
+
 ### Como acompanhar
 
 O notebook `notebooks/fine_tune_paddle.py` tem três botões: **Preparar
