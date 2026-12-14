@@ -261,14 +261,14 @@ def run_metrics(
     """Score a prediction CSV or parquet and write the manifest.
 
     An optional second predictions file is compared with a paired bootstrap.
-    ``level="paragraphs"`` scores with the BRESSAY paragraph dehyphenation,
-    including in the paired comparison; words, lines and ``None`` keep the
-    plain rule.
+    ``level="paragraphs"`` and ``level="pages"`` score with the BRESSAY
+    paragraph dehyphenation, including in the paired comparison; words, lines
+    and ``None`` keep the plain rule.
     """
     if resamples <= 0:
         raise MetricsError("resamples must be positive")
 
-    paragraph = level == "paragraphs"
+    paragraph = level in ("paragraphs", "pages")
     predictions = Path(predictions_path)
     records = _load_predictions(predictions)
     total = len(records)
@@ -283,21 +283,30 @@ def run_metrics(
     scored = [
         score(record.reference, record.prediction, paragraph=paragraph) for record in evaluated
     ]
-    values_by_metric: dict[str, list[float]] = {
-        key: [float(getattr(metrics, key)) for metrics in scored] for key in _METRIC_KEYS
-    }
     pages = [record.page for record in evaluated]
 
-    manifest_metrics: dict[str, Any] = {}
-    for key in _METRIC_KEYS:
-        values = values_by_metric[key]
-        low, high = cluster_bootstrap_ci(
-            values, pages, seed=seed, resamples=resamples, confidence=0.95
-        )
-        manifest_metrics[key] = {
-            "estimate": sum(values) / len(values),
-            "ci95": [low, high],
-        }
+    manifest_metrics = _metric_blocks(scored, pages, seed=seed, resamples=resamples)
+    no_illegible_pairs = [
+        (record, metrics)
+        for record, metrics in zip(evaluated, scored, strict=True)
+        if not metrics.has_illegible
+    ]
+    strata: dict[str, Any] = {
+        "all": {"samples": len(evaluated), "metrics": manifest_metrics},
+        "no_illegible": {
+            "samples": len(no_illegible_pairs),
+            "metrics": (
+                _metric_blocks(
+                    [metrics for _record, metrics in no_illegible_pairs],
+                    [record.page for record, _metrics in no_illegible_pairs],
+                    seed=seed,
+                    resamples=resamples,
+                )
+                if no_illegible_pairs
+                else None
+            ),
+        },
+    }
 
     paired: dict[str, Any] | None = None
     if compare_path is not None:
@@ -324,6 +333,7 @@ def run_metrics(
             "discarded_empty_reference": discarded,
         },
         "metrics": manifest_metrics,
+        "strata": strata,
         "paired": paired,
     }
     _write_text_atomic(
@@ -331,6 +341,26 @@ def run_metrics(
         json.dumps(manifest, ensure_ascii=False, allow_nan=False, indent=2, sort_keys=True) + "\n",
     )
     return MetricsResult(evaluated=len(evaluated), discarded=discarded, output=output)
+
+
+def _metric_blocks(
+    scored: Sequence[SampleMetrics],
+    pages: Sequence[str],
+    *,
+    seed: int,
+    resamples: int,
+) -> dict[str, Any]:
+    blocks: dict[str, Any] = {}
+    for key in _METRIC_KEYS:
+        values = [float(getattr(metrics, key)) for metrics in scored]
+        low, high = cluster_bootstrap_ci(
+            values, pages, seed=seed, resamples=resamples, confidence=0.95
+        )
+        blocks[key] = {
+            "estimate": sum(values) / len(values),
+            "ci95": [low, high],
+        }
+    return blocks
 
 
 def _paired_comparison(

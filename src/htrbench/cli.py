@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import cast
 
 from htrbench import qwen, trocr
+from htrbench.appendix import APPENDIX_MODELS, AppendixError, aggregate_appendix
 from htrbench.benchmark_preprocess import VARIANTS as BENCHMARK_PREPROCESS_VARIANTS
 from htrbench.collect import DEFAULT_REMOTE_ROOT, CollectError, collect
 from htrbench.config import ConfigError, load_config
@@ -303,9 +304,9 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     metrics_parser.add_argument(
         "--level",
-        choices=("words", "lines", "paragraphs"),
+        choices=("words", "lines", "paragraphs", "pages"),
         default=None,
-        help="Dataset level; 'paragraphs' applies the BRESSAY dehyphenation rule.",
+        help="Dataset level; 'paragraphs' and 'pages' apply the BRESSAY dehyphenation rule.",
     )
     metrics_parser.add_argument(
         "--seed",
@@ -645,6 +646,71 @@ def _build_parser() -> argparse.ArgumentParser:
         help="Number of bootstrap resamples (default: 2000).",
     )
     evaluate_parser.set_defaults(func=_evaluate)
+
+    appendix_parser = subparsers.add_parser(
+        "appendix", help="Aggregate the full test-set appendix and whole-page cost."
+    )
+    appendix_subparsers = appendix_parser.add_subparsers(dest="appendix_command")
+    appendix_aggregate_parser = appendix_subparsers.add_parser(
+        "aggregate",
+        help="Aggregate the six appendix runs, the page run and the subsample comparison.",
+    )
+    appendix_aggregate_parser.add_argument(
+        "--run",
+        action="append",
+        required=True,
+        metavar="MODEL=PATH",
+        help="Model id and run directory or parent directory; repeat for each model.",
+    )
+    appendix_aggregate_parser.add_argument(
+        "--test-set",
+        type=Path,
+        required=True,
+        help="Full test-set sample JSONL.",
+    )
+    appendix_aggregate_parser.add_argument(
+        "--main-samples",
+        type=Path,
+        required=True,
+        help="Main 2,400-sample subsample JSONL.",
+    )
+    appendix_aggregate_parser.add_argument(
+        "--page-samples",
+        type=Path,
+        required=True,
+        help="Whole-page sample JSONL.",
+    )
+    appendix_aggregate_parser.add_argument(
+        "--page-run",
+        type=Path,
+        required=True,
+        help="End-to-end whole-page run directory.",
+    )
+    appendix_aggregate_parser.add_argument(
+        "--training-manifest",
+        type=Path,
+        default=Path("results/ft-paddle-rec/manifest.json"),
+        help="Adapted Paddle training manifest (default: results/ft-paddle-rec/manifest.json).",
+    )
+    appendix_aggregate_parser.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="Directory where manifest.json and summary.csv are written.",
+    )
+    appendix_aggregate_parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Bootstrap random seed (default: 42).",
+    )
+    appendix_aggregate_parser.add_argument(
+        "--resamples",
+        type=int,
+        default=2000,
+        help="Number of bootstrap resamples (default: 2000).",
+    )
+    appendix_aggregate_parser.set_defaults(func=_appendix_aggregate)
 
     collect_parser = subparsers.add_parser(
         "collect", help="Bring verified run artifacts from a paired molab notebook."
@@ -1168,6 +1234,47 @@ def _evaluate(args: argparse.Namespace) -> int:
     print(
         f"htrbench evaluate: {result.models} models, {result.samples} samples, "
         f"manifest at {result.output / 'manifest.json'}, summary at {result.summary}"
+    )
+    return 0
+
+
+def _appendix_aggregate(args: argparse.Namespace) -> int:
+    runs: dict[str, list[Path]] = {}
+    for spec in args.run:
+        model, separator, raw_path = spec.partition("=")
+        if not separator or not model or not raw_path:
+            print(
+                f"htrbench appendix aggregate: --run expects MODEL=PATH, got '{spec}'",
+                file=sys.stderr,
+            )
+            return 1
+        if model not in APPENDIX_MODELS:
+            allowed = ", ".join(APPENDIX_MODELS)
+            print(
+                f"htrbench appendix aggregate: unknown model id '{model}'; "
+                f"expected one of: {allowed}",
+                file=sys.stderr,
+            )
+            return 1
+        runs.setdefault(model, []).append(Path(raw_path))
+    try:
+        result = aggregate_appendix(
+            runs,
+            args.test_set,
+            args.main_samples,
+            args.page_samples,
+            args.page_run,
+            args.output,
+            training_manifest=args.training_manifest,
+            seed=args.seed,
+            resamples=args.resamples,
+        )
+    except AppendixError as exc:
+        print(f"htrbench appendix aggregate: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"htrbench appendix aggregate: {result.models} models, {result.samples} samples, "
+        f"manifest at {result.manifest}, summary at {result.summary}"
     )
     return 0
 
