@@ -1,0 +1,52 @@
+model: qwen
+task: recognition
+base_checkpoint: Qwen/Qwen3-VL-8B-Instruct
+track: melhor-esforco
+
+data:
+  split: training
+  samples: 60000
+  mix:
+    words: 35439
+    lines: 19561
+    paragraphs: 5000
+  seed: 42
+  validation_split: validation
+  validation:
+    words: 256
+    lines: 256
+    paragraphs: 128
+  label_cleanup: bressay_artifacts
+  max_text_length: 2048
+  max_repeat: 2
+
+training:
+  method: lora
+  lora_r: 16
+  lora_alpha: 32
+  lora_dropout: 0.05
+  lora_target_modules: [q_proj, k_proj, v_proj, o_proj, gate_proj, up_proj, down_proj]
+  learning_rate: 0.0001
+  scheduler: cosine
+  warmup_ratio: 0.05
+  epochs: 2
+  batch_size: 1
+  gradient_accumulation_steps: 8
+  precision: bf16
+  weight_decay: 0.0
+  max_gradient_norm: 1.0
+  vision: freeze_vit
+  vit_learning_rate: 0.000001
+  min_pixels: 1024
+  max_pixels: 16777216
+  resolution: default
+  prompts: [faithful, simple, strict]
+  eval_prompt: faithful
+  max_new_tokens: 72
+  early_stopping_patience: 1
+  gradient_checkpointing: true
+  save_steps: 200
+  checkpoint_repo: ramorca/qwen3-vl-8b-bressay-melhor-esforco-checkpoints
+
+export:
+  format: save_pretrained

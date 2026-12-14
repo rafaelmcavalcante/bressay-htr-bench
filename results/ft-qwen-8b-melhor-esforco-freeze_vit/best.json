@@ -1,0 +1,32 @@
+{
+  "accuracy": 0.20833333333333334,
+  "config_sha256": "9826f385178429f1120beb015d6f397eeb7d18ae94dd4882dcd5a0fb8f41b310",
+  "epoch": 2,
+  "selection": {
+    "accuracy_macro": 0.20833333333333334,
+    "cer_macro": 0.25741394345811863,
+    "metric": "cer_macro"
+  },
+  "selection_metric": "cer_macro",
+  "val_by_level": {
+    "lines": {
+      "accuracy": 0.13671875,
+      "cer": 0.20210700528484524,
+      "count": 256,
+      "loss": 0.579606589125433
+    },
+    "paragraphs": {
+      "accuracy": 0.015625,
+      "cer": 0.19479240492287178,
+      "count": 128,
+      "loss": 0.47300807108331355
+    },
+    "words": {
+      "accuracy": 0.47265625,
+      "cer": 0.37534242016663893,
+      "count": 256,
+      "loss": 0.7714117265421834
+    }
+  },
+  "val_cer": 0.25741394345811863
+}

@@ -1,0 +1,6 @@
+2026-12-13T18:19:26 epoch 1/2 start
+2026-12-13T23:33:54 epoch 1/2 train_loss=0.951588 val_loss=0.640212 val_cer=0.298082
+2026-12-13T23:33:54 epoch 2/2 start
+2026-12-14T04:47:30 epoch 2/2 train_loss=0.625380 val_loss=0.608009 val_cer=0.269938
+2026-12-14T04:48:15 export export
+2026-12-14T04:48:36 done

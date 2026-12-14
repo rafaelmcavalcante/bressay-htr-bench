@@ -27,8 +27,8 @@ import random
 import shutil
 import time
 from collections import deque
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, cast
 
@@ -40,11 +40,12 @@ import yaml
 from htrbench import paddle, preprocess, trocr
 from htrbench.cost import CostError, detect_hardware
 from htrbench.dataset import _write_text_atomic
-from htrbench.metrics import clean_artifacts, score
+from htrbench.metrics import clean_artifacts, dehyphenate_paragraph, score
 from htrbench.provenance import current_commit
 
 TRAIN_SPLIT = "training"
 TRAIN_LEVEL = "lines"
+TRAIN_LEVELS = ("words", "lines", "paragraphs")
 DEFAULT_SAMPLES = 30_000
 DEFAULT_SEED = 42
 DEFAULT_VALIDATION_SAMPLES = 256
@@ -96,6 +97,8 @@ class DataManifest:
     validation_sha256: str | None = None
     validation_entries: tuple[dict[str, Any], ...] = ()
     validation_count: int = 0
+    levels: dict[str, Any] = field(default_factory=dict)
+    mix: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -155,13 +158,16 @@ TrainerFactory = Callable[
 # ---------------------------------------------------------------------------
 
 
-def clean_label(text: str) -> str:
+def clean_label(text: str, *, paragraph: bool = False) -> str:
     """Remove BRESSAY artifacts from a training label, preserving case.
 
     This is the case-preserving counterpart of ``metrics.normalize_text``: the
     same line-bounded artifact rule, but without lowercasing or punctuation
-    changes.
+    changes. ``paragraph=True`` also dehyphenates words split by a line break,
+    the BRESSAY paragraph convention; word and line labels never dehyphenate.
     """
+    if paragraph:
+        text = dehyphenate_paragraph(text)
     return " ".join(clean_artifacts(text).split())
 
 
@@ -279,41 +285,76 @@ def prepare_training_data(
     *,
     samples: int = DEFAULT_SAMPLES,
     seed: int = DEFAULT_SEED,
-    level: str = TRAIN_LEVEL,
+    level: str | None = None,
+    mix: Mapping[str, int] | None = None,
+    validation_mix: Mapping[str, int] | None = None,
+    max_repeat: int = 1,
     split: str = TRAIN_SPLIT,
     eval_samples: str | Path | None = None,
     root: str | Path | None = None,
     validation_samples: int | None = None,
     validation_split: str = "validation",
 ) -> DataManifest:
-    """Draw deterministic training (and validation) samples from the index."""
+    """Draw deterministic training (and validation) samples from the index.
+
+    The singular path (``level``, or the ``lines`` default) keeps its original
+    contract. ``mix`` draws one deterministic sample per configured level,
+    repeating up to ``max_repeat`` copies when a level has fewer unique cleaned
+    samples than requested; it never rebalances a level silently.
+    """
     if samples < 1:
         raise TrainingError("samples must be at least 1")
     if validation_samples is not None and validation_samples < 0:
         raise TrainingError("validation_samples must not be negative")
+    if isinstance(max_repeat, bool) or not isinstance(max_repeat, int) or max_repeat < 1:
+        raise TrainingError("max_repeat must be an integer >= 1")
+    if level is not None and mix is not None:
+        raise TrainingError("'level' and 'mix' are mutually exclusive")
+    if mix is None and validation_mix is not None:
+        raise TrainingError("'validation_mix' is only valid together with 'mix'")
 
     entries = _read_index(Path(index_path))
     output = Path(output_dir)
-    eval_ids = _eval_sample_ids(eval_samples)
-
+    eval_ids, eval_pages = _eval_exclusions(eval_samples)
     non_training_ids: set[str] = {
         str(entry.get("sample_id"))
         for entry in entries
         if entry.get("split") != split and entry.get("sample_id")
     }
     excluded_ids = non_training_ids | eval_ids
+    excluded_pages = _pages_of_other_splits(entries, split) | eval_pages
 
+    if mix is not None:
+        return _prepare_mixed_data(
+            entries,
+            output,
+            samples=samples,
+            seed=seed,
+            mix=mix,
+            validation_mix=validation_mix,
+            max_repeat=max_repeat,
+            split=split,
+            excluded_ids=excluded_ids,
+            excluded_pages=excluded_pages,
+            root=root,
+            validation_split=validation_split,
+        )
+
+    resolved_level = level or TRAIN_LEVEL
     candidates = [
-        entry for entry in entries if entry.get("split") == split and entry.get("level") == level
+        entry
+        for entry in entries
+        if entry.get("split") == split and entry.get("level") == resolved_level
     ]
     selected, stats = _select_training_entries(
         candidates,
         target=samples,
         seed=seed,
         excluded_ids=excluded_ids,
+        excluded_pages=excluded_pages,
         split=split,
     )
-    rows = [_training_row(entry, seed, split, level) for entry in selected]
+    rows = [_training_row(entry, seed, split, resolved_level) for entry in selected]
     rows.sort(key=lambda row: str(row["sample_id"]))
 
     samples_path = output / "samples.jsonl"
@@ -327,7 +368,7 @@ def prepare_training_data(
         validation_rows = _select_validation_rows(
             entries,
             split_name=validation_split,
-            level=level,
+            level=resolved_level,
             seed=seed,
             target=validation_samples,
         )
@@ -345,7 +386,7 @@ def prepare_training_data(
     meta: dict[str, Any] = {
         "command": "data train-sample",
         "split": split,
-        "level": level,
+        "level": resolved_level,
         "seed": seed,
         "requested": samples,
         "count": len(rows),
@@ -355,6 +396,7 @@ def prepare_training_data(
         "label_cleanup": label_cleanup,
         "root": str(root) if root is not None else None,
         "excluded_ids": len(excluded_ids),
+        "excluded_pages": len(excluded_pages),
     }
     if validation_path is not None:
         meta["validation"] = {
@@ -375,7 +417,7 @@ def prepare_training_data(
         sha256=digest,
         seed=seed,
         split=split,
-        level=level,
+        level=resolved_level,
         count=len(rows),
         max_label_length=int(meta["max_label_length"]),
         root=str(root) if root is not None else None,
@@ -385,6 +427,219 @@ def prepare_training_data(
         validation_entries=tuple(validation_rows),
         validation_count=len(validation_rows),
     )
+
+
+def _prepare_mixed_data(
+    entries: Sequence[dict[str, Any]],
+    output: Path,
+    *,
+    samples: int,
+    seed: int,
+    mix: Mapping[str, int],
+    validation_mix: Mapping[str, int] | None,
+    max_repeat: int,
+    split: str,
+    excluded_ids: set[str],
+    excluded_pages: set[str],
+    root: str | Path | None,
+    validation_split: str,
+) -> DataManifest:
+    requested_mix = _validate_mix(mix, "mix")
+    if samples != sum(requested_mix.values()):
+        raise TrainingError(
+            f"'samples' ({samples}) must equal the sum of 'mix' ({sum(requested_mix.values())})"
+        )
+    requested_validation: dict[str, int] | None = None
+    if validation_mix is not None:
+        requested_validation = _validate_mix(validation_mix, "validation_mix")
+        if set(requested_validation) != set(requested_mix):
+            raise TrainingError(
+                "'validation_mix' must have exactly the same levels as 'mix': "
+                f"expected {sorted(requested_mix)}, got {sorted(requested_validation)}"
+            )
+
+    rows: list[dict[str, Any]] = []
+    levels_block: dict[str, Any] = {}
+    aggregate_changed = 0
+    aggregate_removed = 0
+    aggregate_excluded = 0
+    aggregate_examples: list[dict[str, str]] = []
+
+    for index, level in enumerate(TRAIN_LEVELS):
+        if level not in requested_mix:
+            continue
+        requested = requested_mix[level]
+        candidates = [
+            entry
+            for entry in entries
+            if entry.get("split") == split and entry.get("level") == level
+        ]
+        selected, stats = _select_training_entries(
+            candidates,
+            target=requested,
+            seed=seed + index,
+            excluded_ids=excluded_ids,
+            excluded_pages=excluded_pages,
+            split=split,
+            require_target=False,
+        )
+        unique = len(selected)
+        if requested > 0 and requested > unique * max_repeat:
+            raise TrainingError(
+                f"level '{level}' requested {requested} samples but only {unique} unique "
+                f"cleaned samples are available (max_repeat={max_repeat}); "
+                "the harness never rebalances a level silently"
+            )
+
+        level_rows: list[dict[str, Any]] = []
+        for position in range(requested):
+            entry = selected[position % unique]
+            copy = position // unique + 1
+            level_rows.append(_training_row(entry, seed + index, split, level, copy=copy))
+        rows.extend(level_rows)
+
+        max_label_length = max(
+            (len(str(row["label"])) for row in level_rows),
+            default=0,
+        )
+        levels_block[level] = {
+            "requested": requested,
+            "count": len(level_rows),
+            "unique": unique,
+            "repeat": (len(level_rows) / unique) if unique else 0.0,
+            "share": (len(level_rows) / samples) if samples else 0.0,
+            "max_label_length": max_label_length,
+            "label_cleanup": {"rule": "bressay_artifacts", **stats},
+        }
+        aggregate_changed += int(stats["changed"])
+        aggregate_removed += int(stats["removed_empty"])
+        aggregate_excluded += int(stats["excluded"])
+        for example in stats["examples"]:
+            if len(aggregate_examples) < 5:
+                aggregate_examples.append(example)
+
+    rows.sort(
+        key=lambda row: (
+            TRAIN_LEVELS.index(str(row["level"])),
+            str(row["sample_id"]),
+            int(row.get("copy", 1)),
+        )
+    )
+    samples_path = output / "samples.jsonl"
+    _write_jsonl(samples_path, rows)
+    digest = hash_file(samples_path)
+
+    validation_rows: list[dict[str, Any]] = []
+    validation_path: Path | None = None
+    validation_digest: str | None = None
+    validation_levels: dict[str, int] = {}
+    if requested_validation is not None:
+        for index, level in enumerate(TRAIN_LEVELS):
+            if level not in requested_validation:
+                continue
+            try:
+                level_rows = _select_validation_rows(
+                    entries,
+                    split_name=validation_split,
+                    level=level,
+                    seed=seed + index,
+                    target=requested_validation[level],
+                    require_target=True,
+                )
+            except TrainingError as exc:
+                raise TrainingError(f"mixed validation level '{level}': {exc}") from exc
+            validation_rows.extend(level_rows)
+            validation_levels[level] = len(level_rows)
+        validation_rows.sort(
+            key=lambda row: (
+                TRAIN_LEVELS.index(str(row["level"])),
+                str(row["sample_id"]),
+            )
+        )
+        validation_path = output / "validation.jsonl"
+        _write_jsonl(validation_path, validation_rows)
+        validation_digest = hash_file(validation_path)
+
+    label_cleanup = {
+        "rule": "bressay_artifacts",
+        "changed": aggregate_changed,
+        "removed_empty": aggregate_removed,
+        "excluded": aggregate_excluded,
+        "examples": aggregate_examples,
+    }
+    meta: dict[str, Any] = {
+        "command": "data train-sample",
+        "split": split,
+        "level": "mix",
+        "seed": seed,
+        "requested": samples,
+        "count": len(rows),
+        "sha256": digest,
+        "path": "samples.jsonl",
+        "max_label_length": max((len(str(row["label"])) for row in rows), default=0),
+        "label_cleanup": label_cleanup,
+        "mix": requested_mix,
+        "levels": levels_block,
+        "root": str(root) if root is not None else None,
+        "excluded_ids": len(excluded_ids),
+        "excluded_pages": len(excluded_pages),
+    }
+    if validation_path is not None:
+        meta["validation"] = {
+            "path": "validation.jsonl",
+            "count": len(validation_rows),
+            "sha256": validation_digest,
+            "levels": validation_levels,
+            "requested": requested_validation,
+        }
+    manifest_path = output / "manifest.json"
+    _write_text_atomic(
+        manifest_path,
+        json.dumps(meta, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
+    )
+
+    return DataManifest(
+        samples_path=samples_path,
+        manifest_path=manifest_path,
+        entries=tuple(rows),
+        sha256=digest,
+        seed=seed,
+        split=split,
+        level="mix",
+        count=len(rows),
+        max_label_length=int(meta["max_label_length"]),
+        root=str(root) if root is not None else None,
+        label_cleanup=label_cleanup,
+        validation_path=validation_path,
+        validation_sha256=validation_digest,
+        validation_entries=tuple(validation_rows),
+        validation_count=len(validation_rows),
+        levels=levels_block,
+        mix=requested_mix,
+    )
+
+
+def _validate_mix(mix: Mapping[str, int], name: str) -> dict[str, int]:
+    if not isinstance(mix, Mapping) or not mix:
+        raise TrainingError(f"'{name}' must be a non-empty mapping of level counts")
+    validated: dict[str, int] = {}
+    for level, count in mix.items():
+        if level not in TRAIN_LEVELS:
+            raise TrainingError(
+                f"'{name}' has unknown level '{level}'; expected one of: {', '.join(TRAIN_LEVELS)}"
+            )
+        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+            raise TrainingError(f"'{name}.{level}' must be a non-negative integer")
+        validated[str(level)] = int(count)
+    return validated
+
+
+def _pages_of_other_splits(entries: Sequence[dict[str, Any]], split: str) -> set[str]:
+    return {
+        str(entry.get("page"))
+        for entry in entries
+        if entry.get("split") != split and entry.get("page")
+    }
 
 
 def load_data_manifest(path: str | Path) -> DataManifest:
@@ -466,18 +721,26 @@ def load_data_manifest(path: str | Path) -> DataManifest:
         validation_sha256=validation_digest,
         validation_entries=validation_entries,
         validation_count=len(validation_entries),
+        levels=(
+            cast("dict[str, Any]", meta["levels"]) if isinstance(meta.get("levels"), dict) else {}
+        ),
+        mix=cast("dict[str, Any]", meta["mix"]) if isinstance(meta.get("mix"), dict) else None,
     )
 
 
-def _eval_sample_ids(path: str | Path | None) -> set[str]:
+def _eval_exclusions(path: str | Path | None) -> tuple[set[str], set[str]]:
     if path is None:
-        return set()
+        return set(), set()
     ids: set[str] = set()
+    pages: set[str] = set()
     for entry in _read_jsonl(Path(path)):
         sample_id = entry.get("sample_id")
         if isinstance(sample_id, str) and sample_id:
             ids.add(sample_id)
-    return ids
+        page = entry.get("page")
+        if isinstance(page, str) and page:
+            pages.add(page)
+    return ids, pages
 
 
 def _select_training_entries(
@@ -487,8 +750,10 @@ def _select_training_entries(
     seed: int,
     excluded_ids: set[str],
     split: str,
+    excluded_pages: set[str] | None = None,
     require_target: bool = True,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    pages_excluded = excluded_pages or set()
     by_page: dict[str, list[dict[str, Any]]] = {}
     seen_ids: set[str] = set()
     duplicates = 0
@@ -515,7 +780,10 @@ def _select_training_entries(
     changed = 0
     removed_empty = 0
     excluded = duplicates + sum(
-        1 for entry in candidates if str(entry.get("sample_id", "")) in excluded_ids
+        1
+        for entry in candidates
+        if str(entry.get("sample_id", "")) in excluded_ids
+        or str(entry.get("page", "")) in pages_excluded
     )
     examples: list[dict[str, str]] = []
     while len(selected) < target:
@@ -525,10 +793,15 @@ def _select_training_entries(
                 progressed = True
                 entry = queue.popleft()
                 sample_id = str(entry["sample_id"])
-                if entry.get("split") != split or sample_id in excluded_ids:
+                if (
+                    entry.get("split") != split
+                    or sample_id in excluded_ids
+                    or str(entry.get("page", "")) in pages_excluded
+                ):
                     continue
                 raw = str(entry.get("text", ""))
-                label = clean_label(raw)
+                level = str(entry.get("level", ""))
+                label = clean_label(raw, paragraph=level == "paragraphs")
                 if not label:
                     removed_empty += 1
                     continue
@@ -555,10 +828,17 @@ def _select_training_entries(
     }
 
 
-def _training_row(entry: dict[str, Any], seed: int, split: str, level: str) -> dict[str, Any]:
+def _training_row(
+    entry: dict[str, Any],
+    seed: int,
+    split: str,
+    level: str,
+    *,
+    copy: int | None = None,
+) -> dict[str, Any]:
     raw = str(entry.get("text", ""))
-    label = clean_label(raw)
-    return {
+    label = clean_label(raw, paragraph=level == "paragraphs")
+    row = {
         "sample_id": str(entry["sample_id"]),
         "page": str(entry.get("page", "")),
         "split": split,
@@ -569,6 +849,9 @@ def _training_row(entry: dict[str, Any], seed: int, split: str, level: str) -> d
         "label_changed": label != raw,
         "label_length": len(label),
     }
+    if copy is not None:
+        row["copy"] = copy
+    return row
 
 
 def _select_validation_rows(
@@ -578,6 +861,7 @@ def _select_validation_rows(
     level: str,
     seed: int,
     target: int,
+    require_target: bool = False,
 ) -> list[dict[str, Any]]:
     candidates = [
         entry
@@ -586,11 +870,11 @@ def _select_validation_rows(
     ]
     selected, _ = _select_training_entries(
         candidates,
-        target=min(target, len(candidates)),
+        target=min(target, len(candidates)) if not require_target else target,
         seed=seed + 1,
         excluded_ids=set(),
         split=split_name,
-        require_target=False,
+        require_target=require_target,
     )
     rows = [_training_row(entry, seed + 1, split_name, level) for entry in selected]
     rows.sort(key=lambda row: str(row["sample_id"]))
@@ -829,7 +1113,7 @@ def run_training(
             lr_getter = getattr(trainer, "current_lr", None)
             current_lr = lr_getter() if callable(lr_getter) else None
             record_lr = float(current_lr) if current_lr is not None else learning_rate
-            record = {
+            record: dict[str, Any] = {
                 "epoch": epoch,
                 "train_loss": float(train_loss),
                 "val_loss": float(val_loss),
@@ -839,6 +1123,18 @@ def run_training(
                 "epoch_seconds": elapsed,
                 "gpu_hours_cumulative": trainer.gpu_hours() + gpu_offset,
             }
+            train_loss_by_level = getattr(trainer, "last_train_loss_by_level", None)
+            val_by_level = getattr(trainer, "last_val_by_level", None)
+            selection = getattr(trainer, "last_selection", None)
+            selection_metric = getattr(trainer, "last_selection_metric", None)
+            if train_loss_by_level is not None:
+                record["train_loss_by_level"] = dict(train_loss_by_level)
+            if val_by_level is not None:
+                record["val_by_level"] = dict(val_by_level)
+            if selection is not None:
+                record["selection"] = dict(selection)
+            if selection_metric is not None:
+                record["selection_metric"] = str(selection_metric)
             records.append(record)
             trainer.save_checkpoint(epoch)
             _append_jsonl(history_path, record)
@@ -873,6 +1169,9 @@ def run_training(
             vision=vision,
             resumed_from_step=resumed_from_step,
             resumed_from_batch=resumed_from_batch,
+            val_by_level=getattr(trainer, "last_val_by_level", None),
+            selection=getattr(trainer, "last_selection", None),
+            selection_metric=getattr(trainer, "last_selection_metric", None),
         )
         manifest["early_stopped"] = early_stopped
         if epochs_override is not None:
@@ -918,6 +1217,26 @@ def _resolve_data(
     if index_path is None:
         raise TrainingError("training needs either index_path or data_manifest")
     data = config.data
+    mix = data.get("mix")
+    if isinstance(mix, dict):
+        validation_mix = data.get("validation")
+        return prepare_training_data(
+            index_path,
+            output / "data",
+            samples=int(data.get("samples", DEFAULT_SAMPLES)),
+            seed=int(data.get("seed", DEFAULT_SEED)),
+            mix={str(key): int(value) for key, value in mix.items()},
+            validation_mix=(
+                {str(key): int(value) for key, value in validation_mix.items()}
+                if isinstance(validation_mix, dict)
+                else None
+            ),
+            max_repeat=int(data.get("max_repeat", 1)),
+            split=str(data.get("split", TRAIN_SPLIT)),
+            eval_samples=eval_samples,
+            root=root,
+            validation_split=str(data.get("validation_split", "validation")),
+        )
     return prepare_training_data(
         index_path,
         output / "data",
@@ -1093,6 +1412,9 @@ def _training_manifest(
     vision: str | None = None,
     resumed_from_step: int | None = None,
     resumed_from_batch: int | None = None,
+    val_by_level: dict[str, Any] | None = None,
+    selection: dict[str, Any] | None = None,
+    selection_metric: str | None = None,
 ) -> dict[str, Any]:
     try:
         hardware = detect_hardware(device)
@@ -1126,6 +1448,10 @@ def _training_manifest(
             "sha256": data.validation_sha256,
             "count": data.validation_count,
         }
+    if data.mix is not None:
+        data_block["mix"] = data.mix
+    if data.levels:
+        data_block["levels"] = data.levels
     history = {
         "path": _relative(output / "history.jsonl", output),
         "sha256": history_sha,
@@ -1153,6 +1479,12 @@ def _training_manifest(
         "completed_epochs": len(records),
         **final,
     }
+    if val_by_level is not None:
+        training_block["val_by_level"] = val_by_level
+    if selection is not None:
+        training_block["selection"] = selection
+    if selection_metric is not None:
+        training_block["selection_metric"] = selection_metric
     save_steps = config.training.get("save_steps")
     if save_steps is not None:
         training_block["save_steps"] = save_steps
@@ -1375,6 +1707,7 @@ __all__ = [
     "DEFAULT_VALIDATION_SAMPLES",
     "EPOCH_FIELDS",
     "TRAIN_LEVEL",
+    "TRAIN_LEVELS",
     "TRAIN_SPLIT",
     "DataManifest",
     "Trainer",

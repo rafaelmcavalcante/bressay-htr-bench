@@ -221,14 +221,21 @@ O `manifest.json` de cada run do Paddle registra `device`, `engine` e
   clonou `main`, rode
   `git fetch origin <branch> && git reset --hard FETCH_HEAD` pelo
   `marimo pair execute` e só então inicie o treino.
-- **`HF_TOKEN`.** O notebook não lê `/marimo/.env`. Carregue o token no
-  ambiente do kernel antes do treino (sem imprimir o valor) ou use o painel
-  **Secrets**; o processo de treino herda o `HF_TOKEN` e envia os checkpoints
-  ao repo privado.
+- **`HF_TOKEN`.** O notebook carrega `HF_TOKEN` do ambiente do kernel
+  (painel **Secrets**) e, se ausente, lê `/marimo/.env`; o valor é injetado no
+  ambiente do subprocesso de treino e aparece redigido nos logs. Sem o token, o
+  upload dos checkpoints ao repo privado falha.
 - **Publicação.** O treino grava `results/<run_id>/export/`, mas não faz
-  upload. Publique com
-  `hf upload <repo> results/<run_id>/export . --repo-type model` e confira o
-  `README.md` (model card) no repo público.
+  upload. O botão **3. Publicar export** roda
+  `hf upload <repo público> results/<run_id>/export . --repo-type model`;
+  confira o `README.md` (model card) no repo público.
+- **Trilha melhor-esforço (#17).** Em `fine_tune_qwen.py`, selecione o modelo
+  `qwen-8b` e a trilha `melhor-esforco` para usar
+  `configs/treino/qwen_8b_melhor_esforco.yaml` (mistura de 60.000 linhas e
+  seleção por CER macro). A sessão de 12 h pode terminar no meio da época:
+  reinicie o kernel, clique em **1. Preparar ambiente** e depois em
+  **2. Treinar** com **Retomar** ligado; o `--resume` continua em
+  `batch_in_epoch` a partir do checkpoint privado.
 - **Setup longo.** `uv sync --group ml --locked` pode passar do timeout do
   `pair execute`; rode em segundo plano (`Popen` + log) e acompanhe o log em
   vez de repetir o comando.

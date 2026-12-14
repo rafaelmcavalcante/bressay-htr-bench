@@ -98,6 +98,42 @@ O run id é `ft-qwen-8b-controlada-freeze_vit`, na mesma trilha controlada dos
 demais. O `qwen_4b_lora.yaml` não muda: `save_steps` e `checkpoint_repo` são
 opcionais e ausentes no 4B.
 
+### Trilha melhor-esforço (#17)
+
+O config [`configs/treino/qwen_8b_melhor_esforco.yaml`](../configs/treino/qwen_8b_melhor_esforco.yaml)
+declara a mistura de **60.000** linhas do split `training`, com a mesma receita
+LoRA do controlada (mesmo config exceto `save_steps` e `checkpoint_repo`):
+
+| nível | linhas | únicos | repetição |
+|---|---:|---:|---:|
+| palavras | 35.439 | 35.439 | 1× |
+| linhas | 19.561 | 19.561 | 1× |
+| parágrafos | 5.000 | 2.733 | 1,83× |
+
+- `max_repeat: 2`: os 2.267 parágrafos repetidos entram como cópias explícitas
+  (`copy: 2`) no manifesto, não como reamostragem por época. O índice tem 2.735
+  parágrafos; a limpeza de labels remove 2 e deixa 2.733 únicos;
+- validação de **256 palavras + 256 linhas + 128 parágrafos**, gerada com os caps
+  `MAX_NEW_TOKENS` de 16/72/504 por nível;
+- seleção do checkpoint por **CER macro** (`cer_macro`, média com peso igual por
+  nível, menor é melhor); empate decidido pela `accuracy_macro`. O
+  `history.jsonl`, o `best.json` e o manifest registram `val_by_level`,
+  `selection` e `selection_metric`;
+- `max_text_length: 2048`; labels acima disso são recusados, nunca truncados;
+- `--level paragraphs` no `htrbench metrics` aplica o dehyphenation de
+  parágrafo no conjunto principal e no `--compare`.
+
+O custo por nível usa a contagem de recortes por página do próprio nível no test
+set: **412.2** palavras, **29.7** linhas e **4.19** parágrafos. A convenção
+legada de **446** recortes por página aparece apenas na coluna de linha, com
+nota: 446 é o total de recortes por página, não a contagem de linhas.
+
+O run id é `ft-qwen-8b-melhor-esforco-freeze_vit`, com checkpoint privado em
+`ramorca/qwen3-vl-8b-bressay-melhor-esforco-checkpoints`. O orçamento é de
+~10,2 GPU-h centrais (faixa 9,5–13); a sessão de 12 h do molab pode terminar no
+meio da época e o run é retomado com `--resume` a partir de
+`checkpoint/latest/latest.json`, sem recomeçar a época.
+
 ### Sessões longas e retomada (8B)
 
 No 8B o orçamento é maior e a sessão de 12 h pode terminar no meio da época. O
@@ -242,6 +278,59 @@ Artefatos: `results/ft-qwen-4b-controlada-freeze_vit/`,
 `lora_llm`). Pesos:
 <https://huggingface.co/ramorca/qwen3-vl-4b-bressay-freeze_vit> e
 <https://huggingface.co/ramorca/qwen3-vl-4b-bressay-lora_llm>.
+
+## Resultados do melhor-esforço 8B (#17)
+
+Run `ft-qwen-8b-melhor-esforco-freeze_vit`, 60.000 linhas mistas (35.439
+palavras, 19.561 linhas e 5.000 parágrafos a partir de 2.733 únicos), seed 42,
+2 épocas, 15.000 passos de otimizador, checkpoint a cada 200 passos.
+
+| época | train_loss | val_loss | val_ACC | val_CER | CER macro |
+|---|---|---|---|---|---|
+| 1 | 0,9516 | 0,6402 | 18,24% | 0,2981 | 0,2852 |
+| 2 | **0,6254** | **0,6080** | **24,69%** | **0,2699** | **0,2574** |
+
+O checkpoint escolhido foi o da época 2, por CER macro (0,2574 contra 0,2852).
+A validação por nível da época 2 foi: palavras CER 0,3753 / ACC 47,3%; linhas
+CER 0,2021 / ACC 13,7%; parágrafos CER 0,1948 / ACC 1,6%. O treino consumiu
+**10,486 GPU-h** (15.000 passos, ~2,33 s/passo) e o manifesto registra
+`val_by_level`, `selection=cer_macro` e `gpu_hours`.
+
+Pesos: <https://huggingface.co/ramorca/qwen3-vl-8b-bressay-melhor-esforco-freeze_vit>
+(17,5 GB, README com dados, receita, prompt e avaliação). Checkpoints privados:
+`ramorca/qwen3-vl-8b-bressay-melhor-esforco-checkpoints`. Artefatos de treino:
+`results/ft-qwen-8b-melhor-esforco-freeze_vit/`.
+
+A avaliação final usou 1.000 palavras, 1.000 linhas e 400 parágrafos do split
+`test` (`results/zero-shot/samples.jsonl`), com o mesmo prompt `faithful` e
+decoding fixo; 5 palavras e 1 linha com referência vazia foram descartadas,
+restando 995, 999 e 400 amostras avaliadas.
+
+| nível | avaliadas | CER (IC95) | EM | EM@80 | WER | US$/1.000 páginas |
+|---|---:|---|---:|---:|---:|---:|
+| palavras | 995 | **0,409** (0,375–0,443) | 46,13% | 51,66% | 0,5417 | 18,90 |
+| linhas | 999 | **0,2238** (0,1958–0,2529) | 13,61% | 68,37% | 0,3718 | 9,52 |
+| parágrafos | 400 | **0,1875** (0,1618–0,2135) | 1,75% | 70,25% | 0,3149 | 8,62 |
+
+Comparado ao zero-shot Qwen 8B nas mesmas amostras (CER 3,944 / 0,353 / 0,358;
+EM@80 18,6% / 49,9% / 53,7%), o run reduz o CER e aumenta o EM@80 nos três
+níveis. Na linha, a comparação pareada com a controlada `freeze_vit`
+(`results/ft-qwen-8b-controlada-freeze_vit-eval-lines`) dá EM +0,0030 (IC95
+-0,0120 a 0,0180, p=0,772, n=999): indistinguível, com CER e EM@80 próximos
+(0,2238 vs 0,2143; 68,37% vs 71,17%). O custo de treino subiu de 3,28 para
+10,486 GPU-h e o custo de avaliação por página é US$ 18,90 / 9,52 / 8,62, com
+412,2 / 29,7 / 4,19 recortes por página. A latência média por recorte foi
+0,078 s / 0,530 s / 3,392 s (p95 0,123 / 0,737 / 5,089 s).
+
+O valor de US$ 136,60 da controlada na coluna de linha do #16 usa o default
+legado de 446 recortes/página de `configs/custo.yaml`; a tabela acima usa o
+protocolo por nível (29,7 recortes/página), então o custo não é comparável
+diretamente.
+
+Artefatos de avaliação:
+`results/ft-qwen-8b-melhor-esforco-freeze_vit-eval-words/` e
+`-eval-words-metrics/`, `...-eval-lines/` e `-eval-lines-metrics/` (com
+`--compare` da controlada), `...-eval-paragraphs/` e `-eval-paragraphs-metrics/`.
 
 ## Referências
 

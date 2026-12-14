@@ -51,7 +51,9 @@ def intro(mo):
 @app.cell
 def parameters(mo):
     model = mo.ui.dropdown(options=("qwen-4b", "qwen-8b"), value="qwen-4b", label="Modelo")
-    track = mo.ui.dropdown(options=("controlada",), value="controlada", label="Trilha")
+    track = mo.ui.dropdown(
+        options=("controlada", "melhor-esforco"), value="controlada", label="Trilha"
+    )
     vision = mo.ui.dropdown(
         options=("freeze_vit", "lora_llm"), value="freeze_vit", label="Ablação de visão"
     )
@@ -66,6 +68,7 @@ def parameters(mo):
             model,
             track,
             vision,
+            branch,
             run_id_override,
             resume,
             force,
@@ -89,9 +92,15 @@ def parameters(mo):
 @app.cell
 def identifiers(model, run_id_override, track, vision):
     config_path = {
-        "qwen-4b": "configs/treino/qwen_4b_lora.yaml",
-        "qwen-8b": "configs/treino/qwen_8b_lora.yaml",
-    }[model.value]
+        ("qwen-4b", "controlada"): "configs/treino/qwen_4b_lora.yaml",
+        ("qwen-8b", "controlada"): "configs/treino/qwen_8b_lora.yaml",
+        ("qwen-8b", "melhor-esforco"): "configs/treino/qwen_8b_melhor_esforco.yaml",
+    }.get((model.value, track.value))
+    if config_path is None:
+        raise ValueError(
+            f"combinação sem config versionado: {model.value}/{track.value}; "
+            "use qwen-8b/melhor-esforco"
+        )
     base_checkpoint = {
         "qwen-4b": "Qwen/Qwen3-VL-4B-Instruct",
         "qwen-8b": "Qwen/Qwen3-VL-8B-Instruct",
@@ -120,6 +129,27 @@ def helpers():
     REPO_DIR = Path("/tmp/bressay-htr-bench")
     INDEX = Path("data/bressay-index.jsonl")
     ROOT = Path("data/bressay")
+    ENV_FILE = Path("/marimo/.env")
+
+    def read_env_file(path=ENV_FILE):
+        values = {}
+        try:
+            lines = path.read_text(encoding="utf-8").splitlines()
+        except OSError:
+            return values
+        for line in lines:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.split("=", 1)
+            values[key.strip()] = value.strip().strip('"').strip("'")
+        return values
+
+    def hf_token():
+        token = os.environ.get("HF_TOKEN", "").strip()
+        if token:
+            return token
+        return read_env_file().get("HF_TOKEN", "").strip()
 
     def redact(text, token):
         if token and text:
@@ -153,14 +183,17 @@ def helpers():
         return True
 
     return (
+        ENV_FILE,
         INDEX,
         REPO_DIR,
         REPO_URL,
         ROOT,
         Path,
+        hf_token,
         json,
         os,
         process_alive,
+        read_env_file,
         redact,
         run,
         subprocess,
@@ -199,22 +232,30 @@ def setup_environment(
     write_json,
 ):
     mo.stop(not setup.value, mo.md("Clique em **1. Preparar ambiente**."))
-    token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
+    _setup_token = os.environ.get("GH_TOKEN") or os.environ.get("GITHUB_TOKEN") or ""
 
     started = time.perf_counter()
     if (REPO_DIR / ".git").is_dir():
-        run(["git", "-C", str(REPO_DIR), "fetch", "origin", branch.value], REPO_DIR, token)
-        run(["git", "-C", str(REPO_DIR), "reset", "--hard", "FETCH_HEAD"], REPO_DIR, token)
+        run(
+            ["git", "-C", str(REPO_DIR), "fetch", "origin", branch.value],
+            REPO_DIR,
+            _setup_token,
+        )
+        run(
+            ["git", "-C", str(REPO_DIR), "reset", "--hard", "FETCH_HEAD"],
+            REPO_DIR,
+            _setup_token,
+        )
     else:
         run(
             ["git", "clone", "--branch", branch.value, "--depth", "1", REPO_URL, str(REPO_DIR)],
             Path("/tmp"),
-            token,
+            _setup_token,
         )
     clone_seconds = time.perf_counter() - started
 
     deps_started = time.perf_counter()
-    run(["uv", "sync", "--group", "ml", "--locked"], REPO_DIR, token)
+    run(["uv", "sync", "--group", "ml", "--locked"], REPO_DIR, _setup_token)
     deps_seconds = time.perf_counter() - deps_started
 
     dataset_seconds = 0.0
@@ -222,7 +263,9 @@ def setup_environment(
         mo.stop(not fetch_data.value, mo.md("Dataset ausente e o download está desligado."))
         dataset_started = time.perf_counter()
         run(
-            [str(REPO_DIR / ".venv/bin/python"), "-m", "htrbench", "data", "fetch"], REPO_DIR, token
+            [str(REPO_DIR / ".venv/bin/python"), "-m", "htrbench", "data", "fetch"],
+            REPO_DIR,
+            _setup_token,
         )
         dataset_seconds = time.perf_counter() - dataset_started
 
@@ -233,7 +276,7 @@ def setup_environment(
             hf = REPO_DIR / ".venv/bin/huggingface-cli"
         mo.stop(not hf.is_file(), mo.md("CLI do Hugging Face ausente no venv."))
         weights_started = time.perf_counter()
-        run([str(hf), "download", base_checkpoint], REPO_DIR, token)
+        run([str(hf), "download", base_checkpoint], REPO_DIR, _setup_token)
         weights_seconds = time.perf_counter() - weights_started
 
     timings = {
@@ -269,9 +312,12 @@ def launch_training(
     ROOT,
     config_path,
     force,
+    hf_token,
     launch,
     mo,
+    os,
     process_alive,
+    redact,
     resume,
     run_id,
     subprocess,
@@ -283,6 +329,7 @@ def launch_training(
     mo.stop(not launch.value, mo.md("Clique em **2. Treinar** depois do setup."))
     _python = REPO_DIR / ".venv/bin/python"
     mo.stop(not _python.is_file(), mo.md("Rode o **1. Preparar ambiente** primeiro."))
+    _launch_token = hf_token()
 
     _target = REPO_DIR / "results" / run_id
     _target.mkdir(parents=True, exist_ok=True)
@@ -326,6 +373,9 @@ def launch_training(
         _command.append("--force")
 
     _exit_path.unlink(missing_ok=True)
+    _env = os.environ.copy()
+    if _launch_token:
+        _env["HF_TOKEN"] = _launch_token
     log_file = open(_target / "run.log", "ab")
     try:
         process = subprocess.Popen(
@@ -334,6 +384,7 @@ def launch_training(
             stdout=log_file,
             stderr=subprocess.STDOUT,
             start_new_session=True,
+            env=_env,
         )
     finally:
         log_file.close()
@@ -344,7 +395,7 @@ def launch_training(
         marker.write_text(f"{proc.wait()}\n", encoding="utf-8")
 
     threading.Thread(target=watch, args=(process, _exit_path), daemon=True).start()
-    print(" ".join(_command))
+    print(redact(" ".join(_command), _launch_token))
     mo.md(f"Treino iniciado (pid {process.pid}). Acompanhe **Status**.")
     return
 
@@ -418,6 +469,45 @@ def status(REPO_DIR, json, mo, os, process_alive, refresh, run_id, time):
             mo.md(f"```text\n{tail or '(sem log)'}\n```"),
         ]
     )
+    return
+
+
+@app.cell
+def publish_button(mo):
+    publish = mo.ui.run_button(label="3. Publicar export")
+    publish  # noqa: B018
+    return (publish,)
+
+
+@app.cell
+def publish_export(REPO_DIR, hf_token, mo, publish, redact, run, run_id, weights_url):
+    mo.stop(
+        not publish.value,
+        mo.md("Clique em **3. Publicar export** depois que o treino terminar."),
+    )
+    export_dir = REPO_DIR / "results" / run_id / "export"
+    mo.stop(not export_dir.is_dir(), mo.md(f"Export ausente em `{export_dir}`."))
+    _publish_hf = REPO_DIR / ".venv/bin/hf"
+    mo.stop(not _publish_hf.is_file(), mo.md("CLI do Hugging Face ausente no venv."))
+    _publish_token = hf_token()
+    repo_id = weights_url.removeprefix("https://huggingface.co/").rstrip("/")
+    run(
+        [str(_publish_hf), "upload", repo_id, str(export_dir), ".", "--repo-type", "model"],
+        REPO_DIR,
+        _publish_token,
+    )
+    mo.md(f"""
+    Export publicado em <{weights_url}>.
+
+    Equivalente manual:
+
+    ```bash
+    hf upload {repo_id} results/{run_id}/export . --repo-type model
+    ```
+
+    O `README.md` publicado é o model card do run; confira dados, receita e
+    prompt antes de divulgar a URL.
+    """)
     return
 
 
