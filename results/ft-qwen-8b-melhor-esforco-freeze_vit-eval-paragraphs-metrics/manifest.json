@@ -1,0 +1,59 @@
+{
+  "bootstrap": "cluster_page",
+  "command": "metrics",
+  "compare": null,
+  "counts": {
+    "discarded_empty_reference": 0,
+    "evaluated": 400,
+    "total": 400
+  },
+  "level": "paragraphs",
+  "metrics": {
+    "cer": {
+      "ci95": [
+        0.1617974024524187,
+        0.21353321081498097
+      ],
+      "estimate": 0.1874591356036178
+    },
+    "em": {
+      "ci95": [
+        0.004987531172069825,
+        0.03482804183570922
+      ],
+      "estimate": 0.0175
+    },
+    "em80": {
+      "ci95": [
+        0.6466165413533834,
+        0.7625
+      ],
+      "estimate": 0.7025
+    },
+    "levenshtein": {
+      "ci95": [
+        98.05811086683418,
+        129.82161040163223
+      ],
+      "estimate": 114.16
+    },
+    "similarity": {
+      "ci95": [
+        0.8444243007219775,
+        0.8806973164790132
+      ],
+      "estimate": 0.8626445908465686
+    },
+    "wer": {
+      "ci95": [
+        0.2799981888924891,
+        0.349088999231811
+      ],
+      "estimate": 0.31492281319432514
+    }
+  },
+  "paired": null,
+  "predictions": "/home/rafael/Documents/tcc/bressay-htr-bench/results/ft-qwen-8b-melhor-esforco-freeze_vit-eval-paragraphs/predictions.parquet",
+  "resamples": 2000,
+  "seed": 42
+}

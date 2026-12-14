@@ -297,11 +297,40 @@ CER 0,2021 / ACC 13,7%; parágrafos CER 0,1948 / ACC 1,6%. O treino consumiu
 `val_by_level`, `selection=cer_macro` e `gpu_hours`.
 
 Pesos: <https://huggingface.co/ramorca/qwen3-vl-8b-bressay-melhor-esforco-freeze_vit>
-(17,5 GB, README com dados, receita e prompt). Checkpoints privados:
+(17,5 GB, README com dados, receita, prompt e avaliação). Checkpoints privados:
 `ramorca/qwen3-vl-8b-bressay-melhor-esforco-checkpoints`. Artefatos de treino:
-`results/ft-qwen-8b-melhor-esforco-freeze_vit/`. A avaliação nos três níveis
-(1.000 palavras, 1.000 linhas, 400 parágrafos) roda em sessão separada e será
-registrada em `results/ft-qwen-8b-melhor-esforco-freeze_vit-eval-*`.
+`results/ft-qwen-8b-melhor-esforco-freeze_vit/`.
+
+A avaliação final usou 1.000 palavras, 1.000 linhas e 400 parágrafos do split
+`test` (`results/zero-shot/samples.jsonl`), com o mesmo prompt `faithful` e
+decoding fixo; 5 palavras e 1 linha com referência vazia foram descartadas,
+restando 995, 999 e 400 amostras avaliadas.
+
+| nível | avaliadas | CER (IC95) | EM | EM@80 | WER | US$/1.000 páginas |
+|---|---:|---|---:|---:|---:|---:|
+| palavras | 995 | **0,409** (0,375–0,443) | 46,13% | 51,66% | 0,5417 | 18,90 |
+| linhas | 999 | **0,2238** (0,1958–0,2529) | 13,61% | 68,37% | 0,3718 | 9,52 |
+| parágrafos | 400 | **0,1875** (0,1618–0,2135) | 1,75% | 70,25% | 0,3149 | 8,62 |
+
+Comparado ao zero-shot Qwen 8B nas mesmas amostras (CER 3,944 / 0,353 / 0,358;
+EM@80 18,6% / 49,9% / 53,7%), o run reduz o CER e aumenta o EM@80 nos três
+níveis. Na linha, a comparação pareada com a controlada `freeze_vit`
+(`results/ft-qwen-8b-controlada-freeze_vit-eval-lines`) dá EM +0,0030 (IC95
+-0,0120 a 0,0180, p=0,772, n=999): indistinguível, com CER e EM@80 próximos
+(0,2238 vs 0,2143; 68,37% vs 71,17%). O custo de treino subiu de 3,28 para
+10,486 GPU-h e o custo de avaliação por página é US$ 18,90 / 9,52 / 8,62, com
+412,2 / 29,7 / 4,19 recortes por página. A latência média por recorte foi
+0,078 s / 0,530 s / 3,392 s (p95 0,123 / 0,737 / 5,089 s).
+
+O valor de US$ 136,60 da controlada na coluna de linha do #16 usa o default
+legado de 446 recortes/página de `configs/custo.yaml`; a tabela acima usa o
+protocolo por nível (29,7 recortes/página), então o custo não é comparável
+diretamente.
+
+Artefatos de avaliação:
+`results/ft-qwen-8b-melhor-esforco-freeze_vit-eval-words/` e
+`-eval-words-metrics/`, `...-eval-lines/` e `-eval-lines-metrics/` (com
+`--compare` da controlada), `...-eval-paragraphs/` e `-eval-paragraphs-metrics/`.
 
 ## Referências
 

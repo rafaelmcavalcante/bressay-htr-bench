@@ -35,3 +35,20 @@ As 5.000 linhas de parágrafo saem de **2.733** parágrafos únicos (1,83× efet
 - melhor época: 2
 - val accuracy: 0.20833333333333334
 - val CER: 0.25741394345811863
+
+## Avaliação
+
+1.000 palavras, 1.000 linhas e 400 parágrafos do split `test` (mesmas amostras
+do zero-shot; 5 palavras e 1 linha com referência vazia descartadas), com o
+prompt `faithful` e decoding fixo.
+
+| nível | avaliadas | CER (IC95) | EM | EM@80 | WER | US$/1.000 páginas |
+|---|---:|---|---:|---:|---:|---:|
+| palavras | 995 | 0,409 (0,375–0,443) | 46,13% | 51,66% | 0,5417 | 18,90 |
+| linhas | 999 | 0,2238 (0,1958–0,2529) | 13,61% | 68,37% | 0,3718 | 9,52 |
+| parágrafos | 400 | 0,1875 (0,1618–0,2135) | 1,75% | 70,25% | 0,3149 | 8,62 |
+
+Custo de avaliação com `--crops-per-page` 412,2 / 29,7 / 4,19 (preço de
+GPU-hora de `configs/custo.yaml`). Na linha, a comparação pareada com a
+controlada é indistinguível (EM +0,0030, IC95 -0,0120 a 0,0180, p=0,772,
+n=999). Treino: 60.000 linhas mistas, 2 épocas, 15.000 passos, 10,486 GPU-h.
