@@ -86,7 +86,7 @@ def page_samples() -> tuple[dict, ...]:
 
 
 @lru_cache
-def test_set_samples() -> tuple[dict, ...]:
+def _test_set_samples() -> tuple[dict, ...]:
     return tuple(read_jsonl(TEST_SET))
 
 
@@ -102,9 +102,9 @@ def training_manifest() -> dict:
 
 
 @lru_cache
-def test_set_ids_by_level() -> dict[str, set[str]]:
+def _test_set_ids_by_level() -> dict[str, set[str]]:
     ids: dict[str, set[str]] = {level: set() for level in LEVELS}
-    for entry in test_set_samples():
+    for entry in _test_set_samples():
         ids[entry["level"]].add(entry["sample_id"])
     return ids
 
@@ -159,7 +159,7 @@ def test_page_samples_file_lists_the_199_distinct_whole_test_pages() -> None:
 
 def test_test_set_file_covers_the_full_88776_sample_universe() -> None:
     assert TEST_SET.is_file(), f"missing committed artifact: {TEST_SET}"
-    entries = test_set_samples()
+    entries = _test_set_samples()
 
     assert len(entries) == TEST_SET_TOTAL, (
         f"the test set must hold {TEST_SET_TOTAL} samples, got {len(entries)}"
@@ -359,7 +359,7 @@ def test_appendix_run_predictions_cover_exactly_the_test_set_level(run_id: str) 
     rows = pq.read_table(RESULTS / run_id / "predictions.parquet").to_pylist()
     ids = [row["sample_id"] for row in rows]
 
-    wanted = test_set_ids_by_level()[level]
+    wanted = _test_set_ids_by_level()[level]
     missing = sorted(wanted - set(ids))
     extra = sorted(set(ids) - wanted)
     assert not missing, (

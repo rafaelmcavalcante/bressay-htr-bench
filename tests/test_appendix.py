@@ -477,6 +477,10 @@ class TestBuildCommand:
         assert flag_value(command, "--level") == "words"
         assert flag_value(command, "--sample-file") == "results/test-set.jsonl"
         assert flag_value(command, "--output") == "results/appendix-paddleocr-words"
+        assert flag_value(command, "--index") == "data/bressay-index.jsonl", (
+            "the benchmark command must point at the whole BRESSAY index"
+        )
+        assert flag_value(command, "--root") == "data/bressay"
         assert flag_value(command, "--device") == "gpu"
         assert flag_value(command, "--cost-config") == "configs/custo.yaml"
         assert flag_value(command, "--checkpoint") == PADDLE_CHECKPOINT
@@ -513,6 +517,8 @@ class TestBuildCommand:
         )
         assert flag_value(command, "--model") == "trocr"
         assert flag_value(command, "--checkpoint") == TROCR_CHECKPOINT
+        assert flag_value(command, "--index") == "data/bressay-index.jsonl"
+        assert flag_value(command, "--root") == "data/bressay"
         assert "--pipeline" not in command
         assert "--model-dir" not in command and "--engine" not in command, (
             "the zero-shot TrOCR must not reference the adapted Paddle export"
@@ -552,6 +558,10 @@ class TestBuildCommand:
         ]
         assert flag_value(command, "--sample-file") == "results/page-samples.jsonl"
         assert flag_value(command, "--output") == "results/page-paddle-adapted"
+        assert flag_value(command, "--index") == "data/bressay-index.jsonl", (
+            "the whole-page run must resolve page images from the BRESSAY index"
+        )
+        assert flag_value(command, "--root") == "data/bressay"
         assert flag_value(command, "--device") == "gpu"
         assert flag_value(command, "--cost-config") == "configs/custo.yaml"
         assert "--crops-per-page" not in command, (
