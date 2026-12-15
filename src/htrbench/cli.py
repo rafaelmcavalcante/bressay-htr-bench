@@ -17,6 +17,7 @@ from htrbench.cost import CostError, run_cost
 from htrbench.dataset import DatasetError, compute_stats, fetch
 from htrbench.evaluate import EvaluateError
 from htrbench.evaluate import evaluate as run_evaluate
+from htrbench.matrix import MatrixError, aggregate_matrix
 from htrbench.metrics import MetricsError, run_metrics
 from htrbench.paddle import (
     ALLOWED_ENGINES,
@@ -712,6 +713,53 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     appendix_aggregate_parser.set_defaults(func=_appendix_aggregate)
 
+    matrix_parser = subparsers.add_parser(
+        "matrix", help="Aggregate the preprocessing and resolution ablation matrix."
+    )
+    matrix_subparsers = matrix_parser.add_subparsers(dest="matrix_command")
+    matrix_aggregate_parser = matrix_subparsers.add_parser(
+        "aggregate",
+        help="Aggregate the nine preprocessing cells, six resolution cells and trade-off curve.",
+    )
+    matrix_aggregate_parser.add_argument(
+        "--preprocess-run",
+        action="append",
+        required=True,
+        type=Path,
+        metavar="PATH",
+        help="Preprocessing run or parent directory; repeat for each path.",
+    )
+    matrix_aggregate_parser.add_argument(
+        "--resolution-run",
+        action="append",
+        required=True,
+        type=Path,
+        metavar="PATH",
+        help="Resolution run or parent directory; repeat for each path.",
+    )
+    matrix_aggregate_parser.add_argument(
+        "--samples",
+        type=Path,
+        required=True,
+        help="800-sample ablation subsample JSONL contract.",
+    )
+    matrix_aggregate_parser.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="Directory where the matrix artifacts are written.",
+    )
+    matrix_aggregate_parser.add_argument(
+        "--seed", type=int, default=42, help="Bootstrap random seed (default: 42)."
+    )
+    matrix_aggregate_parser.add_argument(
+        "--resamples",
+        type=int,
+        default=2000,
+        help="Number of bootstrap resamples (default: 2000).",
+    )
+    matrix_aggregate_parser.set_defaults(func=_matrix_aggregate)
+
     collect_parser = subparsers.add_parser(
         "collect", help="Bring verified run artifacts from a paired molab notebook."
     )
@@ -1275,6 +1323,27 @@ def _appendix_aggregate(args: argparse.Namespace) -> int:
     print(
         f"htrbench appendix aggregate: {result.models} models, {result.samples} samples, "
         f"manifest at {result.manifest}, summary at {result.summary}"
+    )
+    return 0
+
+
+def _matrix_aggregate(args: argparse.Namespace) -> int:
+    try:
+        result = aggregate_matrix(
+            args.preprocess_run,
+            args.resolution_run,
+            args.samples,
+            args.output,
+            seed=args.seed,
+            resamples=args.resamples,
+        )
+    except MatrixError as exc:
+        print(f"htrbench matrix aggregate: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"htrbench matrix aggregate: {result.preprocessing_cells} preprocessing cells, "
+        f"{result.resolution_cells} resolution cells, {result.samples} samples, "
+        f"manifest at {result.manifest}"
     )
     return 0
 

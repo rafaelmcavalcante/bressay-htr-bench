@@ -1,0 +1,3 @@
+family,checkpoints,best_variant,best_macro_cer,best_macro_em80
+paddleocr,paddleocr,none,0.5672778754247322,0.3701278498140112
+qwen,qwen-4b|qwen-8b,none,0.5291926311685242,0.5561050792416622
