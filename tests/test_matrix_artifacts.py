@@ -26,7 +26,7 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import pytest
 
-from htrbench.metrics import score
+from htrbench.metrics import normalize_paragraph_text, normalize_text, score
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RESULTS = REPO_ROOT / "results"
@@ -655,10 +655,11 @@ def test_aggregate_results_match_recomputed_metrics_from_the_parquets(aggregate)
                     assert resolved is not None, f"{label}: cannot resolve the source run"
                     rows = pq.read_table(resolved.parent / "predictions.parquet").to_pylist()
                     paragraph = level == "paragraphs"
+                    normalizer = normalize_paragraph_text if paragraph else normalize_text
                     scored = [
                         score(references[row["sample_id"]], row["prediction"], paragraph=paragraph)
                         for row in rows
-                        if references.get(row["sample_id"], "").strip()
+                        if normalizer(references.get(row["sample_id"], ""))
                     ]
                     em = sum(item.em for item in scored) / len(scored)
                     cer = sum(item.cer for item in scored) / len(scored)
