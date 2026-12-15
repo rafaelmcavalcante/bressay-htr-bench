@@ -1,0 +1,1616 @@
+{
+  "artifacts": {
+    "manifest": "manifest.json",
+    "summary": "summary.csv"
+  },
+  "bootstrap": "cluster_page",
+  "command": "appendix",
+  "commit": "09ce1f6ad838b08f38df49a09bf1ede42e9cea25",
+  "cost_comparison": {
+    "derived_by_crop": {
+      "lines": {
+        "crops_per_page": 29.728643216080403,
+        "ratio_to_end_to_end": 0.23261092265229635,
+        "seconds_per_crop": 0.004836583500036795,
+        "seconds_per_page": 0.14378506525737528,
+        "usd_per_page": 8.746924803156996e-05
+      },
+      "paragraphs": {
+        "crops_per_page": 4.190954773869347,
+        "ratio_to_end_to_end": 1.0357820455107647,
+        "seconds_per_crop": 0.1527703520000614,
+        "seconds_per_page": 0.6402536360203578,
+        "usd_per_page": 0.000389487628579051
+      },
+      "words": {
+        "crops_per_page": 412.19095477386935,
+        "ratio_to_end_to_end": 3.2105291505420426,
+        "seconds_per_crop": 0.004814618000182236,
+        "seconds_per_page": 1.9845419903665733,
+        "usd_per_page": 0.0012072630441396653
+      }
+    },
+    "end_to_end": {
+      "energy_joules_per_page": 67.5884134630859,
+      "pages": 199,
+      "per_1000_pages": {
+        "energy_joules": 67588.4134630859,
+        "seconds": 618.1354840000495,
+        "usd": 0.3760324194333634
+      },
+      "run_id": "page-paddle-adapted",
+      "seconds_per_page": 0.6181354840000495,
+      "usd_per_page": 0.0003760324194333634
+    },
+    "explanation": "The end-to-end page cost is one detector+recognizer execution over the whole page image, so the detector is amortized once per page. The derived crop cost runs the adapted recognizer on the dataset's pre-cut words/lines/paragraphs (with the paragraph pipeline including its own detector call per paragraph) and multiplies that crop latency by the level count divided by the distinct test-set pages. The divergence comes from segmentation of the whole page versus the dataset crops and from the detector being paid once per page end-to-end but once per paragraph or crop in the derived path; the ratios record that difference."
+  },
+  "expected": {
+    "counts": {
+      "lines": 5916,
+      "paragraphs": 834,
+      "words": 82026
+    },
+    "pages": 199,
+    "total": 88776
+  },
+  "main_samples": {
+    "count": 2400,
+    "path": "/tmp/bressay-htr-bench/results/zero-shot/samples.jsonl"
+  },
+  "models": {
+    "paddleocr": {
+      "adaptation": {
+        "base_checkpoint": "PP-OCRv6_medium_rec",
+        "config_sha256": "20e1a7e97a6d9c6ed98005da15d367b9e3b8b119a60252e3e04986d7acbb4dc7",
+        "data_manifest_sha256": "1269e25ae3c08f0bc724f0de340c75d07e6afb03a648115d536ceb3447177cc7",
+        "method": "full",
+        "run_id": "ft-paddle-rec",
+        "seed": 42
+      },
+      "adapted": true,
+      "checkpoint": "PP-OCRv6_medium_rec",
+      "levels": {
+        "lines": {
+          "discarded": 1,
+          "mode": "isolated",
+          "strata": {
+            "all": {
+              "discarded": 1,
+              "metrics": {
+                "cer": {
+                  "ci95": [
+                    0.7935722205556377,
+                    0.8107507136908674
+                  ],
+                  "estimate": 0.8020897653477471
+                },
+                "em": {
+                  "ci95": [
+                    0.002862832532751525,
+                    0.0057735793097300064
+                  ],
+                  "estimate": 0.00422654268808115
+                },
+                "em80": {
+                  "ci95": [
+                    0.027127495158759753,
+                    0.03491319169494384
+                  ],
+                  "estimate": 0.030938292476754014
+                },
+                "levenshtein": {
+                  "ci95": [
+                    69.87410811897009,
+                    74.38393511799397
+                  ],
+                  "estimate": 72.11428571428571
+                },
+                "similarity": {
+                  "ci95": [
+                    0.28341916357207697,
+                    0.3055935943427968
+                  ],
+                  "estimate": 0.29449799011616684
+                },
+                "wer": {
+                  "ci95": [
+                    0.9730840610804071,
+                    0.9782142304767338
+                  ],
+                  "estimate": 0.9755440367978965
+                }
+              },
+              "samples": 5915
+            },
+            "no_illegible": {
+              "discarded": 1,
+              "metrics": {
+                "cer": {
+                  "ci95": [
+                    0.7932892499251649,
+                    0.8105213450733635
+                  ],
+                  "estimate": 0.8018691487402745
+                },
+                "em": {
+                  "ci95": [
+                    0.0028890929548551934,
+                    0.005825521519509012
+                  ],
+                  "estimate": 0.004264028654272557
+                },
+                "em80": {
+                  "ci95": [
+                    0.02735498653433343,
+                    0.03519577653186599
+                  ],
+                  "estimate": 0.031212689749275116
+                },
+                "levenshtein": {
+                  "ci95": [
+                    69.94236217784605,
+                    74.41517439612025
+                  ],
+                  "estimate": 72.15162885894593
+                },
+                "similarity": {
+                  "ci95": [
+                    0.28339567422495504,
+                    0.3056647277953415
+                  ],
+                  "estimate": 0.29457270305465105
+                },
+                "wer": {
+                  "ci95": [
+                    0.9727076555631355,
+                    0.9778865876616312
+                  ],
+                  "estimate": 0.9751817921428865
+                }
+              },
+              "samples": 5863
+            }
+          }
+        },
+        "paragraphs": {
+          "discarded": 0,
+          "mode": "pipeline",
+          "strata": {
+            "all": {
+              "discarded": 0,
+              "metrics": {
+                "cer": {
+                  "ci95": [
+                    0.15447648164236907,
+                    0.17711663784822815
+                  ],
+                  "estimate": 0.16569155867150864
+                },
+                "em": {
+                  "ci95": [
+                    0.0,
+                    0.008363201911589008
+                  ],
+                  "estimate": 0.0035971223021582736
+                },
+                "em80": {
+                  "ci95": [
+                    0.8134737312036127,
+                    0.894867396483218
+                  ],
+                  "estimate": 0.854916067146283
+                },
+                "levenshtein": {
+                  "ci95": [
+                    96.06297429869234,
+                    111.1484333151878
+                  ],
+                  "estimate": 103.72781774580336
+                },
+                "similarity": {
+                  "ci95": [
+                    0.8600505995235993,
+                    0.8771071601765211
+                  ],
+                  "estimate": 0.86848623490506
+                },
+                "wer": {
+                  "ci95": [
+                    0.5318870822852034,
+                    0.5717637051141776
+                  ],
+                  "estimate": 0.5523934660876201
+                }
+              },
+              "samples": 834
+            },
+            "no_illegible": {
+              "discarded": 0,
+              "metrics": {
+                "cer": {
+                  "ci95": [
+                    0.15009320827525446,
+                    0.17201525376107363
+                  ],
+                  "estimate": 0.16086129308357197
+                },
+                "em": {
+                  "ci95": [
+                    0.0,
+                    0.008849557522123894
+                  ],
+                  "estimate": 0.0038022813688212928
+                },
+                "em80": {
+                  "ci95": [
+                    0.8347995661786176,
+                    0.9072520134457086
+                  ],
+                  "estimate": 0.8719898605830165
+                },
+                "levenshtein": {
+                  "ci95": [
+                    92.76136981172444,
+                    107.35205571322557
+                  ],
+                  "estimate": 99.9936628643853
+                },
+                "similarity": {
+                  "ci95": [
+                    0.864003382148209,
+                    0.8804759558142454
+                  ],
+                  "estimate": 0.872259109184877
+                },
+                "wer": {
+                  "ci95": [
+                    0.5251146062391612,
+                    0.5650766223850064
+                  ],
+                  "estimate": 0.5451688790374382
+                }
+              },
+              "samples": 789
+            }
+          }
+        },
+        "words": {
+          "discarded": 680,
+          "mode": "isolated",
+          "strata": {
+            "all": {
+              "discarded": 680,
+              "metrics": {
+                "cer": {
+                  "ci95": [
+                    0.7060706963769368,
+                    0.7461173638286737
+                  ],
+                  "estimate": 0.7266451533160341
+                },
+                "em": {
+                  "ci95": [
+                    0.03925867342578073,
+                    0.05297603403465793
+                  ],
+                  "estimate": 0.04558306493251051
+                },
+                "em80": {
+                  "ci95": [
+                    0.19017194087921302,
+                    0.22510087478819849
+                  ],
+                  "estimate": 0.20673419713323335
+                },
+                "levenshtein": {
+                  "ci95": [
+                    2.7360570185989186,
+                    2.9397743948381123
+                  ],
+                  "estimate": 2.8449708651931256
+                },
+                "similarity": {
+                  "ci95": [
+                    0.4529092553403007,
+                    0.4789370462196653
+                  ],
+                  "estimate": 0.4652940695371692
+                },
+                "wer": {
+                  "ci95": [
+                    0.9881115520499946,
+                    1.009742486786932
+                  ],
+                  "estimate": 0.999114891943058
+                }
+              },
+              "samples": 81346
+            },
+            "no_illegible": {
+              "discarded": 680,
+              "metrics": {
+                "cer": {
+                  "ci95": [
+                    0.7060706963769368,
+                    0.7461173638286737
+                  ],
+                  "estimate": 0.7266451533160341
+                },
+                "em": {
+                  "ci95": [
+                    0.03925867342578073,
+                    0.05297603403465793
+                  ],
+                  "estimate": 0.04558306493251051
+                },
+                "em80": {
+                  "ci95": [
+                    0.19017194087921302,
+                    0.22510087478819849
+                  ],
+                  "estimate": 0.20673419713323335
+                },
+                "levenshtein": {
+                  "ci95": [
+                    2.7360570185989186,
+                    2.9397743948381123
+                  ],
+                  "estimate": 2.8449708651931256
+                },
+                "similarity": {
+                  "ci95": [
+                    0.4529092553403007,
+                    0.4789370462196653
+                  ],
+                  "estimate": 0.4652940695371692
+                },
+                "wer": {
+                  "ci95": [
+                    0.9881115520499946,
+                    1.009742486786932
+                  ],
+                  "estimate": 0.999114891943058
+                }
+              },
+              "samples": 81346
+            }
+          }
+        }
+      },
+      "runs": [
+        {
+          "commit": "09ce1f6ad838b08f38df49a09bf1ede42e9cea25",
+          "config": {
+            "checkpoint": "PP-OCRv6_medium_rec",
+            "cost_config": "configs/custo.yaml",
+            "input_shape": [
+              3,
+              48,
+              320
+            ],
+            "level": "words",
+            "metrics_rule": "plain",
+            "model_dir": "results/ft-paddle-rec/export",
+            "sample_file": "results/test-set.jsonl",
+            "samples": 82026,
+            "seed": 42,
+            "split": "test"
+          },
+          "hardware": {
+            "cpu_count": 20,
+            "kind": "gpu",
+            "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+            "ram_peak_bytes": 298541056,
+            "vram_peak_bytes": 827326464
+          },
+          "manifest": "results/appendix-paddleocr-words/manifest.json",
+          "mode": "rec",
+          "path": "results/appendix-paddleocr-words",
+          "samples": 82026,
+          "seed": 42
+        },
+        {
+          "commit": "09ce1f6ad838b08f38df49a09bf1ede42e9cea25",
+          "config": {
+            "checkpoint": "PP-OCRv6_medium_rec",
+            "cost_config": "configs/custo.yaml",
+            "input_shape": [
+              3,
+              48,
+              320
+            ],
+            "level": "lines",
+            "metrics_rule": "plain",
+            "model_dir": "results/ft-paddle-rec/export",
+            "sample_file": "results/test-set.jsonl",
+            "samples": 5916,
+            "seed": 42,
+            "split": "test"
+          },
+          "hardware": {
+            "cpu_count": 20,
+            "kind": "gpu",
+            "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+            "ram_peak_bytes": 295718912,
+            "vram_peak_bytes": 827326464
+          },
+          "manifest": "results/appendix-paddleocr-lines/manifest.json",
+          "mode": "rec",
+          "path": "results/appendix-paddleocr-lines",
+          "samples": 5916,
+          "seed": 42
+        },
+        {
+          "commit": "09ce1f6ad838b08f38df49a09bf1ede42e9cea25",
+          "config": {
+            "checkpoint": "PP-OCRv6_medium_rec",
+            "cost_config": "configs/custo.yaml",
+            "input_shape": [
+              3,
+              48,
+              320
+            ],
+            "level": "paragraphs",
+            "metrics_rule": "paragraph_dehyphenation",
+            "model_dir": "results/ft-paddle-rec/export",
+            "paragraphs_per_page": null,
+            "sample_file": "results/test-set.jsonl",
+            "samples": 834,
+            "seed": 42,
+            "split": "test"
+          },
+          "hardware": {
+            "cpu_count": 20,
+            "kind": "gpu",
+            "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+            "ram_peak_bytes": 297230336,
+            "vram_peak_bytes": 4296015872
+          },
+          "manifest": "results/appendix-paddleocr-paragraphs/manifest.json",
+          "mode": "pipeline",
+          "path": "results/appendix-paddleocr-paragraphs",
+          "samples": 834,
+          "seed": 42
+        }
+      ],
+      "weights": {
+        "base_checkpoint": "PP-OCRv6_medium_rec",
+        "path": "export",
+        "sha256": "9b6e125f6f1fe7c9967b0ed4da67ba19dee9c7d83966c1e23805144aba11bf81",
+        "url": "https://huggingface.co/ramorca/pp-ocrv6-medium-rec-bressay"
+      }
+    },
+    "trocr": {
+      "adapted": false,
+      "checkpoint": "microsoft/trocr-large-handwritten",
+      "levels": {
+        "lines": {
+          "discarded": 1,
+          "mode": "isolated",
+          "strata": {
+            "all": {
+              "discarded": 1,
+              "metrics": {
+                "cer": {
+                  "ci95": [
+                    0.8623785988838615,
+                    0.8921927683568973
+                  ],
+                  "estimate": 0.877202879656844
+                },
+                "em": {
+                  "ci95": [
+                    0.0,
+                    0.000509078567792296
+                  ],
+                  "estimate": 0.000169061707523246
+                },
+                "em80": {
+                  "ci95": [
+                    0.0016911889058007779,
+                    0.004571660795553096
+                  ],
+                  "estimate": 0.003043110735418428
+                },
+                "levenshtein": {
+                  "ci95": [
+                    74.5882162864547,
+                    79.05099894267416
+                  ],
+                  "estimate": 76.81724429416737
+                },
+                "similarity": {
+                  "ci95": [
+                    0.2229890801705034,
+                    0.24769001364204568
+                  ],
+                  "estimate": 0.2351837361404286
+                },
+                "wer": {
+                  "ci95": [
+                    1.006508580685069,
+                    1.0141335716469955
+                  ],
+                  "estimate": 1.010169610144306
+                }
+              },
+              "samples": 5915
+            },
+            "no_illegible": {
+              "discarded": 1,
+              "metrics": {
+                "cer": {
+                  "ci95": [
+                    0.8621981617229655,
+                    0.8921813579421326
+                  ],
+                  "estimate": 0.8771131604879465
+                },
+                "em": {
+                  "ci95": [
+                    0.0,
+                    0.0005134370765136324
+                  ],
+                  "estimate": 0.00017056114617090227
+                },
+                "em80": {
+                  "ci95": [
+                    0.0017056041901731185,
+                    0.004609120951312203
+                  ],
+                  "estimate": 0.003070100631076241
+                },
+                "levenshtein": {
+                  "ci95": [
+                    74.64968574908447,
+                    79.13908620643525
+                  ],
+                  "estimate": 76.86832679515607
+                },
+                "similarity": {
+                  "ci95": [
+                    0.22313968758781824,
+                    0.24779293927668217
+                  ],
+                  "estimate": 0.2352970705635599
+                },
+                "wer": {
+                  "ci95": [
+                    1.0061769298677055,
+                    1.0136583225137863
+                  ],
+                  "estimate": 1.009758656415938
+                }
+              },
+              "samples": 5863
+            }
+          }
+        },
+        "paragraphs": {
+          "discarded": 0,
+          "mode": "pipeline",
+          "strata": {
+            "all": {
+              "discarded": 0,
+              "metrics": {
+                "cer": {
+                  "ci95": [
+                    0.801349146954577,
+                    0.8246546058811747
+                  ],
+                  "estimate": 0.8127198516419345
+                },
+                "em": {
+                  "ci95": [
+                    0.0,
+                    0.0
+                  ],
+                  "estimate": 0.0
+                },
+                "em80": {
+                  "ci95": [
+                    0.0,
+                    0.008373456436409476
+                  ],
+                  "estimate": 0.0035971223021582736
+                },
+                "levenshtein": {
+                  "ci95": [
+                    488.2110319867592,
+                    521.564908533871
+                  ],
+                  "estimate": 504.794964028777
+                },
+                "similarity": {
+                  "ci95": [
+                    0.293685991537207,
+                    0.31821586453384765
+                  ],
+                  "estimate": 0.3063073314334023
+                },
+                "wer": {
+                  "ci95": [
+                    0.9809030401101692,
+                    0.9920683335807035
+                  ],
+                  "estimate": 0.9864115859301538
+                }
+              },
+              "samples": 834
+            },
+            "no_illegible": {
+              "discarded": 0,
+              "metrics": {
+                "cer": {
+                  "ci95": [
+                    0.8005536281019338,
+                    0.8243852887219022
+                  ],
+                  "estimate": 0.8121588663580995
+                },
+                "em": {
+                  "ci95": [
+                    0.0,
+                    0.0
+                  ],
+                  "estimate": 0.0
+                },
+                "em80": {
+                  "ci95": [
+                    0.0,
+                    0.008827238335435058
+                  ],
+                  "estimate": 0.0038022813688212928
+                },
+                "levenshtein": {
+                  "ci95": [
+                    484.9258313114037,
+                    519.2214507957352
+                  ],
+                  "estimate": 501.4917617237009
+                },
+                "similarity": {
+                  "ci95": [
+                    0.29509895621514837,
+                    0.31928841406054015
+                  ],
+                  "estimate": 0.30771864243460506
+                },
+                "wer": {
+                  "ci95": [
+                    0.9809619444735831,
+                    0.9926725001200428
+                  ],
+                  "estimate": 0.9867608455153358
+                }
+              },
+              "samples": 789
+            }
+          }
+        },
+        "words": {
+          "discarded": 680,
+          "mode": "isolated",
+          "strata": {
+            "all": {
+              "discarded": 680,
+              "metrics": {
+                "cer": {
+                  "ci95": [
+                    1.0633913153431263,
+                    1.1371692953899726
+                  ],
+                  "estimate": 1.1011213024594402
+                },
+                "em": {
+                  "ci95": [
+                    0.04290382403693063,
+                    0.056431577617260587
+                  ],
+                  "estimate": 0.049258722002311114
+                },
+                "em80": {
+                  "ci95": [
+                    0.12823951113069634,
+                    0.16057217588823808
+                  ],
+                  "estimate": 0.14383005925306713
+                },
+                "levenshtein": {
+                  "ci95": [
+                    4.14418104346403,
+                    4.432084749046433
+                  ],
+                  "estimate": 4.292245469967792
+                },
+                "similarity": {
+                  "ci95": [
+                    0.44157044657405814,
+                    0.473229319905751
+                  ],
+                  "estimate": 0.4571794165861654
+                },
+                "wer": {
+                  "ci95": [
+                    1.56091036374754,
+                    1.5991558900809788
+                  ],
+                  "estimate": 1.581393061736287
+                }
+              },
+              "samples": 81346
+            },
+            "no_illegible": {
+              "discarded": 680,
+              "metrics": {
+                "cer": {
+                  "ci95": [
+                    1.0633913153431263,
+                    1.1371692953899726
+                  ],
+                  "estimate": 1.1011213024594402
+                },
+                "em": {
+                  "ci95": [
+                    0.04290382403693063,
+                    0.056431577617260587
+                  ],
+                  "estimate": 0.049258722002311114
+                },
+                "em80": {
+                  "ci95": [
+                    0.12823951113069634,
+                    0.16057217588823808
+                  ],
+                  "estimate": 0.14383005925306713
+                },
+                "levenshtein": {
+                  "ci95": [
+                    4.14418104346403,
+                    4.432084749046433
+                  ],
+                  "estimate": 4.292245469967792
+                },
+                "similarity": {
+                  "ci95": [
+                    0.44157044657405814,
+                    0.473229319905751
+                  ],
+                  "estimate": 0.4571794165861654
+                },
+                "wer": {
+                  "ci95": [
+                    1.56091036374754,
+                    1.5991558900809788
+                  ],
+                  "estimate": 1.581393061736287
+                }
+              },
+              "samples": 81346
+            }
+          }
+        }
+      },
+      "runs": [
+        {
+          "commit": "09ce1f6ad838b08f38df49a09bf1ede42e9cea25",
+          "config": {
+            "checkpoint": "microsoft/trocr-large-handwritten",
+            "cost_config": "configs/custo.yaml",
+            "legacy": false,
+            "level": "words",
+            "metrics_rule": "plain",
+            "sample_file": "results/test-set.jsonl",
+            "samples": 82026,
+            "seed": 42,
+            "split": "test"
+          },
+          "hardware": {
+            "cpu_count": 20,
+            "kind": "gpu",
+            "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+            "ram_peak_bytes": 284659712,
+            "vram_peak_bytes": 3163553792
+          },
+          "manifest": "results/appendix-trocr-words/manifest.json",
+          "mode": "line",
+          "path": "results/appendix-trocr-words",
+          "samples": 82026,
+          "seed": 42
+        },
+        {
+          "commit": "09ce1f6ad838b08f38df49a09bf1ede42e9cea25",
+          "config": {
+            "checkpoint": "microsoft/trocr-large-handwritten",
+            "cost_config": "configs/custo.yaml",
+            "legacy": false,
+            "level": "lines",
+            "metrics_rule": "plain",
+            "sample_file": "results/test-set.jsonl",
+            "samples": 5916,
+            "seed": 42,
+            "split": "test"
+          },
+          "hardware": {
+            "cpu_count": 20,
+            "kind": "gpu",
+            "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+            "ram_peak_bytes": 285421568,
+            "vram_peak_bytes": 3190816768
+          },
+          "manifest": "results/appendix-trocr-lines/manifest.json",
+          "mode": "line",
+          "path": "results/appendix-trocr-lines",
+          "samples": 5916,
+          "seed": 42
+        },
+        {
+          "commit": "09ce1f6ad838b08f38df49a09bf1ede42e9cea25",
+          "config": {
+            "checkpoint": "microsoft/trocr-large-handwritten",
+            "cost_config": "configs/custo.yaml",
+            "legacy": false,
+            "level": "paragraphs",
+            "metrics_rule": "paragraph_dehyphenation",
+            "paragraphs_per_page": null,
+            "sample_file": "results/test-set.jsonl",
+            "samples": 834,
+            "seed": 42,
+            "split": "test"
+          },
+          "hardware": {
+            "cpu_count": 20,
+            "kind": "gpu",
+            "name": "NVIDIA RTX PRO 6000 Blackwell Server Edition",
+            "ram_peak_bytes": 296157184,
+            "vram_peak_bytes": 3467640832
+          },
+          "manifest": "results/appendix-trocr-paragraphs/manifest.json",
+          "mode": "pipeline",
+          "path": "results/appendix-trocr-paragraphs",
+          "samples": 834,
+          "seed": 42
+        }
+      ],
+      "zero_shot": true
+    }
+  },
+  "resamples": 2000,
+  "samples": {
+    "count": 88776,
+    "counts": {
+      "lines": 5916,
+      "paragraphs": 834,
+      "words": 82026
+    },
+    "path": "/tmp/bressay-htr-bench/results/test-set.jsonl"
+  },
+  "seed": 42,
+  "strata": [
+    "all",
+    "no_illegible"
+  ],
+  "subsample_comparison": [
+    {
+      "difference": 0.0036631662232683784,
+      "full_ci95": [
+        0.03925867342578073,
+        0.05297603403465793
+      ],
+      "full_estimate": 0.04558306493251051,
+      "level": "words",
+      "metric": "em",
+      "model": "paddleocr",
+      "samples_full": 81346,
+      "samples_subsample": 995,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.03499912587412588,
+        0.06720160481444333
+      ],
+      "subsample_estimate": 0.04924623115577889,
+      "within_full_ci": true
+    },
+    {
+      "difference": 0.012361280253701312,
+      "full_ci95": [
+        0.19017194087921302,
+        0.22510087478819849
+      ],
+      "full_estimate": 0.20673419713323335,
+      "level": "words",
+      "metric": "em80",
+      "model": "paddleocr",
+      "samples_full": 81346,
+      "samples_subsample": 995,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.1899449809287401,
+        0.2522613065326633
+      ],
+      "subsample_estimate": 0.21909547738693466,
+      "within_full_ci": true
+    },
+    {
+      "difference": 0.007058792096454103,
+      "full_ci95": [
+        0.7060706963769368,
+        0.7461173638286737
+      ],
+      "full_estimate": 0.7266451533160341,
+      "level": "words",
+      "metric": "cer",
+      "model": "paddleocr",
+      "samples_full": 81346,
+      "samples_subsample": 995,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.6962625755946265,
+        0.7705152870724238
+      ],
+      "subsample_estimate": 0.7337039454124882,
+      "within_full_ci": true
+    },
+    {
+      "difference": -0.0111751934505957,
+      "full_ci95": [
+        0.9881115520499946,
+        1.009742486786932
+      ],
+      "full_estimate": 0.999114891943058,
+      "level": "words",
+      "metric": "wer",
+      "model": "paddleocr",
+      "samples_full": 81346,
+      "samples_subsample": 995,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.9668008048289738,
+        1.008095388436044
+      ],
+      "subsample_estimate": 0.9879396984924623,
+      "within_full_ci": false
+    },
+    {
+      "difference": -0.037935689313728815,
+      "full_ci95": [
+        2.7360570185989186,
+        2.9397743948381123
+      ],
+      "full_estimate": 2.8449708651931256,
+      "level": "words",
+      "metric": "levenshtein",
+      "model": "paddleocr",
+      "samples_full": 81346,
+      "samples_subsample": 995,
+      "stratum": "all",
+      "subsample_ci95": [
+        2.652917505030181,
+        2.959798994974874
+      ],
+      "subsample_estimate": 2.8070351758793968,
+      "within_full_ci": true
+    },
+    {
+      "difference": -0.006401636201593952,
+      "full_ci95": [
+        0.4529092553403007,
+        0.4789370462196653
+      ],
+      "full_estimate": 0.4652940695371692,
+      "level": "words",
+      "metric": "similarity",
+      "model": "paddleocr",
+      "samples_full": 81346,
+      "samples_subsample": 995,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.43492424844731364,
+        0.48465319865321754
+      ],
+      "subsample_estimate": 0.4588924333355752,
+      "within_full_ci": true
+    },
+    {
+      "difference": -0.00022253868407714605,
+      "full_ci95": [
+        0.002862832532751525,
+        0.0057735793097300064
+      ],
+      "full_estimate": 0.00422654268808115,
+      "level": "lines",
+      "metric": "em",
+      "model": "paddleocr",
+      "samples_full": 5915,
+      "samples_subsample": 999,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.000998003992015968,
+        0.008040201005025126
+      ],
+      "subsample_estimate": 0.004004004004004004,
+      "within_full_ci": true
+    },
+    {
+      "difference": -0.002910264448725986,
+      "full_ci95": [
+        0.027127495158759753,
+        0.03491319169494384
+      ],
+      "full_estimate": 0.030938292476754014,
+      "level": "lines",
+      "metric": "em80",
+      "model": "paddleocr",
+      "samples_full": 5915,
+      "samples_subsample": 999,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.01706784510156977,
+        0.03907815631262525
+      ],
+      "subsample_estimate": 0.028028028028028028,
+      "within_full_ci": true
+    },
+    {
+      "difference": -0.0011371802753910032,
+      "full_ci95": [
+        0.7935722205556377,
+        0.8107507136908674
+      ],
+      "full_estimate": 0.8020897653477471,
+      "level": "lines",
+      "metric": "cer",
+      "model": "paddleocr",
+      "samples_full": 5915,
+      "samples_subsample": 999,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.7884428591988812,
+        0.8129926130861257
+      ],
+      "subsample_estimate": 0.8009525850723561,
+      "within_full_ci": true
+    },
+    {
+      "difference": 0.0029148490642214586,
+      "full_ci95": [
+        0.9730840610804071,
+        0.9782142304767338
+      ],
+      "full_estimate": 0.9755440367978965,
+      "level": "lines",
+      "metric": "wer",
+      "model": "paddleocr",
+      "samples_full": 5915,
+      "samples_subsample": 999,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.9716696228101633,
+        0.984645776404658
+      ],
+      "subsample_estimate": 0.9784588858621179,
+      "within_full_ci": false
+    },
+    {
+      "difference": -0.5256971256971212,
+      "full_ci95": [
+        69.87410811897009,
+        74.38393511799397
+      ],
+      "full_estimate": 72.11428571428571,
+      "level": "lines",
+      "metric": "levenshtein",
+      "model": "paddleocr",
+      "samples_full": 5915,
+      "samples_subsample": 999,
+      "stratum": "all",
+      "subsample_ci95": [
+        69.0378281124498,
+        74.16491698148337
+      ],
+      "subsample_estimate": 71.58858858858859,
+      "within_full_ci": true
+    },
+    {
+      "difference": 0.002565864752367697,
+      "full_ci95": [
+        0.28341916357207697,
+        0.3055935943427968
+      ],
+      "full_estimate": 0.29449799011616684,
+      "level": "lines",
+      "metric": "similarity",
+      "model": "paddleocr",
+      "samples_full": 5915,
+      "samples_subsample": 999,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.2832845517347006,
+        0.31126557503872443
+      ],
+      "subsample_estimate": 0.29706385486853454,
+      "within_full_ci": true
+    },
+    {
+      "difference": 0.0014028776978417265,
+      "full_ci95": [
+        0.0,
+        0.008363201911589008
+      ],
+      "full_estimate": 0.0035971223021582736,
+      "level": "paragraphs",
+      "metric": "em",
+      "model": "paddleocr",
+      "samples_full": 834,
+      "samples_subsample": 400,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.0,
+        0.012531328320802004
+      ],
+      "subsample_estimate": 0.005,
+      "within_full_ci": true
+    },
+    {
+      "difference": 0.010083932853717004,
+      "full_ci95": [
+        0.8134737312036127,
+        0.894867396483218
+      ],
+      "full_estimate": 0.854916067146283,
+      "level": "paragraphs",
+      "metric": "em80",
+      "model": "paddleocr",
+      "samples_full": 834,
+      "samples_subsample": 400,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.8220551378446115,
+        0.9077364114589148
+      ],
+      "subsample_estimate": 0.865,
+      "within_full_ci": true
+    },
+    {
+      "difference": -0.003626390584679867,
+      "full_ci95": [
+        0.15447648164236907,
+        0.17711663784822815
+      ],
+      "full_estimate": 0.16569155867150864,
+      "level": "paragraphs",
+      "metric": "cer",
+      "model": "paddleocr",
+      "samples_full": 834,
+      "samples_subsample": 400,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.1515658529553203,
+        0.17247100749769712
+      ],
+      "subsample_estimate": 0.16206516808682878,
+      "within_full_ci": true
+    },
+    {
+      "difference": -0.003960470833072383,
+      "full_ci95": [
+        0.5318870822852034,
+        0.5717637051141776
+      ],
+      "full_estimate": 0.5523934660876201,
+      "level": "paragraphs",
+      "metric": "wer",
+      "model": "paddleocr",
+      "samples_full": 834,
+      "samples_subsample": 400,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.5277148827914897,
+        0.5682394441060347
+      ],
+      "subsample_estimate": 0.5484329952545477,
+      "within_full_ci": true
+    },
+    {
+      "difference": -0.715317745803361,
+      "full_ci95": [
+        96.06297429869234,
+        111.1484333151878
+      ],
+      "full_estimate": 103.72781774580336,
+      "level": "paragraphs",
+      "metric": "levenshtein",
+      "model": "paddleocr",
+      "samples_full": 834,
+      "samples_subsample": 400,
+      "stratum": "all",
+      "subsample_ci95": [
+        94.94795114772671,
+        111.06824392144638
+      ],
+      "subsample_estimate": 103.0125,
+      "within_full_ci": true
+    },
+    {
+      "difference": 0.0023711038971059306,
+      "full_ci95": [
+        0.8600505995235993,
+        0.8771071601765211
+      ],
+      "full_estimate": 0.86848623490506,
+      "level": "paragraphs",
+      "metric": "similarity",
+      "model": "paddleocr",
+      "samples_full": 834,
+      "samples_subsample": 400,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.8627193611595171,
+        0.879312979526488
+      ],
+      "subsample_estimate": 0.870857338802166,
+      "within_full_ci": true
+    },
+    {
+      "difference": -0.0030275662234166417,
+      "full_ci95": [
+        0.04290382403693063,
+        0.056431577617260587
+      ],
+      "full_estimate": 0.049258722002311114,
+      "level": "words",
+      "metric": "em",
+      "model": "trocr",
+      "samples_full": 81346,
+      "samples_subsample": 995,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.033298020553562124,
+        0.06012024048096192
+      ],
+      "subsample_estimate": 0.04623115577889447,
+      "within_full_ci": true
+    },
+    {
+      "difference": 0.006923709591153959,
+      "full_ci95": [
+        0.12823951113069634,
+        0.16057217588823808
+      ],
+      "full_estimate": 0.14383005925306713,
+      "level": "words",
+      "metric": "em80",
+      "model": "trocr",
+      "samples_full": 81346,
+      "samples_subsample": 995,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.12423946673946674,
+        0.17688442211055277
+      ],
+      "subsample_estimate": 0.1507537688442211,
+      "within_full_ci": true
+    },
+    {
+      "difference": 0.032384785255190396,
+      "full_ci95": [
+        1.0633913153431263,
+        1.1371692953899726
+      ],
+      "full_estimate": 1.1011213024594402,
+      "level": "words",
+      "metric": "cer",
+      "model": "trocr",
+      "samples_full": 81346,
+      "samples_subsample": 995,
+      "stratum": "all",
+      "subsample_ci95": [
+        1.0651677137916888,
+        1.1999941585457095
+      ],
+      "subsample_estimate": 1.1335060877146306,
+      "within_full_ci": true
+    },
+    {
+      "difference": -0.0055136647513625014,
+      "full_ci95": [
+        1.56091036374754,
+        1.5991558900809788
+      ],
+      "full_estimate": 1.581393061736287,
+      "level": "words",
+      "metric": "wer",
+      "model": "trocr",
+      "samples_full": 81346,
+      "samples_subsample": 995,
+      "stratum": "all",
+      "subsample_ci95": [
+        1.5322564418770688,
+        1.6173249645106105
+      ],
+      "subsample_estimate": 1.5758793969849245,
+      "within_full_ci": true
+    },
+    {
+      "difference": -0.0540545151939229,
+      "full_ci95": [
+        4.14418104346403,
+        4.432084749046433
+      ],
+      "full_estimate": 4.292245469967792,
+      "level": "words",
+      "metric": "levenshtein",
+      "model": "trocr",
+      "samples_full": 81346,
+      "samples_subsample": 995,
+      "stratum": "all",
+      "subsample_ci95": [
+        4.0230851605986135,
+        4.462009679037111
+      ],
+      "subsample_estimate": 4.238190954773869,
+      "within_full_ci": true
+    },
+    {
+      "difference": -0.007176521620522958,
+      "full_ci95": [
+        0.44157044657405814,
+        0.473229319905751
+      ],
+      "full_estimate": 0.4571794165861654,
+      "level": "words",
+      "metric": "similarity",
+      "model": "trocr",
+      "samples_full": 81346,
+      "samples_subsample": 995,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.4262302032519968,
+        0.47406285492104927
+      ],
+      "subsample_estimate": 0.45000289496564244,
+      "within_full_ci": true
+    },
+    {
+      "difference": -0.000169061707523246,
+      "full_ci95": [
+        0.0,
+        0.000509078567792296
+      ],
+      "full_estimate": 0.000169061707523246,
+      "level": "lines",
+      "metric": "em",
+      "model": "trocr",
+      "samples_full": 5915,
+      "samples_subsample": 999,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.0,
+        0.0
+      ],
+      "subsample_estimate": 0.0,
+      "within_full_ci": true
+    },
+    {
+      "difference": -0.002042109734417427,
+      "full_ci95": [
+        0.0016911889058007779,
+        0.004571660795553096
+      ],
+      "full_estimate": 0.003043110735418428,
+      "level": "lines",
+      "metric": "em80",
+      "model": "trocr",
+      "samples_full": 5915,
+      "samples_subsample": 999,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.0,
+        0.0030120481927710845
+      ],
+      "subsample_estimate": 0.001001001001001001,
+      "within_full_ci": false
+    },
+    {
+      "difference": -0.013430398432384694,
+      "full_ci95": [
+        0.8623785988838615,
+        0.8921927683568973
+      ],
+      "full_estimate": 0.877202879656844,
+      "level": "lines",
+      "metric": "cer",
+      "model": "trocr",
+      "samples_full": 5915,
+      "samples_subsample": 999,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.8502128838407226,
+        0.8791877418734085
+      ],
+      "subsample_estimate": 0.8637724812244593,
+      "within_full_ci": true
+    },
+    {
+      "difference": 0.005597475498716253,
+      "full_ci95": [
+        1.006508580685069,
+        1.0141335716469955
+      ],
+      "full_estimate": 1.010169610144306,
+      "level": "lines",
+      "metric": "wer",
+      "model": "trocr",
+      "samples_full": 5915,
+      "samples_subsample": 999,
+      "stratum": "all",
+      "subsample_ci95": [
+        1.0069093931769797,
+        1.0256413549098076
+      ],
+      "subsample_estimate": 1.0157670856430223,
+      "within_full_ci": false
+    },
+    {
+      "difference": -1.52695400387708,
+      "full_ci95": [
+        74.5882162864547,
+        79.05099894267416
+      ],
+      "full_estimate": 76.81724429416737,
+      "level": "lines",
+      "metric": "levenshtein",
+      "model": "trocr",
+      "samples_full": 5915,
+      "samples_subsample": 999,
+      "stratum": "all",
+      "subsample_ci95": [
+        72.90396344637327,
+        77.90210851703407
+      ],
+      "subsample_estimate": 75.29029029029029,
+      "within_full_ci": true
+    },
+    {
+      "difference": -0.00044793620336222584,
+      "full_ci95": [
+        0.2229890801705034,
+        0.24769001364204568
+      ],
+      "full_estimate": 0.2351837361404286,
+      "level": "lines",
+      "metric": "similarity",
+      "model": "trocr",
+      "samples_full": 5915,
+      "samples_subsample": 999,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.22005496971040786,
+        0.2491643200422068
+      ],
+      "subsample_estimate": 0.23473579993706636,
+      "within_full_ci": true
+    },
+    {
+      "difference": 0.0,
+      "full_ci95": [
+        0.0,
+        0.0
+      ],
+      "full_estimate": 0.0,
+      "level": "paragraphs",
+      "metric": "em",
+      "model": "trocr",
+      "samples_full": 834,
+      "samples_subsample": 400,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.0,
+        0.0
+      ],
+      "subsample_estimate": 0.0,
+      "within_full_ci": true
+    },
+    {
+      "difference": -0.0035971223021582736,
+      "full_ci95": [
+        0.0,
+        0.008373456436409476
+      ],
+      "full_estimate": 0.0035971223021582736,
+      "level": "paragraphs",
+      "metric": "em80",
+      "model": "trocr",
+      "samples_full": 834,
+      "samples_subsample": 400,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.0,
+        0.0
+      ],
+      "subsample_estimate": 0.0,
+      "within_full_ci": true
+    },
+    {
+      "difference": 0.0035729090541517516,
+      "full_ci95": [
+        0.801349146954577,
+        0.8246546058811747
+      ],
+      "full_estimate": 0.8127198516419345,
+      "level": "paragraphs",
+      "metric": "cer",
+      "model": "trocr",
+      "samples_full": 834,
+      "samples_subsample": 400,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.8032966013126694,
+        0.8310202453032063
+      ],
+      "subsample_estimate": 0.8162927606960863,
+      "within_full_ci": true
+    },
+    {
+      "difference": -0.0008916093850044327,
+      "full_ci95": [
+        0.9809030401101692,
+        0.9920683335807035
+      ],
+      "full_estimate": 0.9864115859301538,
+      "level": "paragraphs",
+      "metric": "wer",
+      "model": "trocr",
+      "samples_full": 834,
+      "samples_subsample": 400,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.9797177825996944,
+        0.9927983067963821
+      ],
+      "subsample_estimate": 0.9855199765451493,
+      "within_full_ci": true
+    },
+    {
+      "difference": 7.782535971223012,
+      "full_ci95": [
+        488.2110319867592,
+        521.564908533871
+      ],
+      "full_estimate": 504.794964028777,
+      "level": "paragraphs",
+      "metric": "levenshtein",
+      "model": "trocr",
+      "samples_full": 834,
+      "samples_subsample": 400,
+      "stratum": "all",
+      "subsample_ci95": [
+        494.1196741854637,
+        532.5362865321633
+      ],
+      "subsample_estimate": 512.5775,
+      "within_full_ci": true
+    },
+    {
+      "difference": -0.0009021729643146625,
+      "full_ci95": [
+        0.293685991537207,
+        0.31821586453384765
+      ],
+      "full_estimate": 0.3063073314334023,
+      "level": "paragraphs",
+      "metric": "similarity",
+      "model": "trocr",
+      "samples_full": 834,
+      "samples_subsample": 400,
+      "stratum": "all",
+      "subsample_ci95": [
+        0.2927020453645499,
+        0.31742411002612597
+      ],
+      "subsample_estimate": 0.3054051584690876,
+      "within_full_ci": true
+    }
+  ],
+  "subsample_discussion": "The 2,400-sample main set is compared with the full test set on stratum 'all' using the same paragraph dehyphenation rule and ADR 0016 discard policy; each entry reports the subsample estimate minus the full-set estimate and whether the subsample estimate falls inside the full-set 95% cluster-bootstrap interval. 4 of 36 cells fall outside the full-set interval, which reflects subsampling variability of a smaller page cluster sample rather than a different scoring rule."
+}

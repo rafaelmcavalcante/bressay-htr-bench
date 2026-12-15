@@ -222,6 +222,11 @@ def run_benchmark(
     """Run predictions over sampled images and write the parquet and manifest."""
     _validate_combination(level, pipeline)
     _validate_engine(engine)
+    if level == "pages" and crops_per_page is not None:
+        raise BenchmarkError(
+            "page level uses one image per page; --crops-per-page is not allowed "
+            "(a page is never the crop fallback)"
+        )
     try:
         canonical_variant(preprocess_variant)
     except BenchmarkPreprocessError as exc:
@@ -234,13 +239,18 @@ def run_benchmark(
     output = Path(output_dir)
 
     if samples_file is not None:
-        try:
-            selected = read_sample_file(samples_file, split=split, level=level)
-        except SamplesError as exc:
-            raise BenchmarkError(str(exc)) from exc
+        if level == "pages":
+            selected = _read_page_sample_file(samples_file, split=split)
+        else:
+            try:
+                selected = read_sample_file(samples_file, split=split, level=level)
+            except SamplesError as exc:
+                raise BenchmarkError(str(exc)) from exc
     else:
         entries = _read_index(index)
         selected = _select_entries(entries, split=split, level=level, samples=samples, seed=seed)
+    if level == "pages":
+        _validate_whole_page_entries(selected)
 
     try:
         config = load_cost_config(cost_config)
@@ -328,7 +338,9 @@ def run_benchmark(
                 combined_latencies.append(combined)
                 ok += 1
                 metrics = score(
-                    str(entry.get("text", "")), prediction, paragraph=(level == "paragraphs")
+                    str(entry.get("text", "")),
+                    prediction,
+                    paragraph=(level in ("paragraphs", "pages")),
                 )
                 rows.append(
                     _row(
@@ -364,6 +376,8 @@ def run_benchmark(
     per_page = paragraphs_per_page if level == "paragraphs" else crops_per_page
     if level == "paragraphs" and per_page is None:
         per_page = 1.0
+    if level == "pages":
+        per_page = 1.0
     try:
         cost_manifest = build_manifest(measurement, config, crops_per_page=per_page)
     except CostError as exc:
@@ -379,6 +393,16 @@ def run_benchmark(
     total_latency = summarize_latencies(combined_latencies)
     preprocess_timing = summarize_seconds(preprocess_seconds)
 
+    cost_per_page: dict[str, Any] | None = None
+    if level == "pages":
+        p50 = float(model_latency["p50_seconds"])
+        price = float(cost_manifest["pricing"]["price_per_gpu_hour"])
+        cost_per_page = {
+            "seconds": p50,
+            "usd": p50 * price / 3600.0,
+            "energy_joules": cost_manifest["energy"]["j_per_image"],
+        }
+
     output.mkdir(parents=True, exist_ok=True)
     parquet_path = output / "predictions.parquet"
     pq.write_table(pa.Table.from_pylist(rows, schema=_SCHEMA), parquet_path)
@@ -391,7 +415,9 @@ def run_benchmark(
         "seed": seed,
         "samples": len(selected),
         "input_shape": list(input_shape),
-        "metrics_rule": "paragraph_dehyphenation" if level == "paragraphs" else "plain",
+        "metrics_rule": (
+            "paragraph_dehyphenation" if level in ("paragraphs", "pages") else "plain"
+        ),
     }
     adapted_contract: dict[str, Any] | None = None
     if model_dir is not None:
@@ -441,6 +467,8 @@ def run_benchmark(
         "preprocess": manifest_block(preprocess_variant, level, preprocess_timing),
         "artifacts": {"predictions": "predictions.parquet"},
     }
+    if cost_per_page is not None:
+        manifest["cost_per_page"] = cost_per_page
     if adapted_contract is not None:
         manifest.update(adapted_contract)
         manifest["experiment"] = "adapted"
@@ -569,6 +597,47 @@ def _select_entries(
     if len(matching) <= samples:
         return matching
     return random.Random(seed).sample(matching, samples)
+
+
+def _read_page_sample_file(path: str | Path, *, split: str) -> list[dict[str, Any]]:
+    entries = _read_index(Path(path))
+    crop = [entry for entry in entries if _is_crop_entry(entry)]
+    if crop:
+        entry = crop[0]
+        raise BenchmarkError(
+            f"sample file '{path}' contains ready crop/recorte entry '{_sample_id(entry)}' "
+            f"(level '{entry.get('level')}'); whole-page runs require level 'pages' images, "
+            "never pre-cut crops"
+        )
+    matching = [
+        entry for entry in entries if entry.get("split") == split and entry.get("level") == "pages"
+    ]
+    if not matching:
+        raise BenchmarkError(
+            f"sample file '{path}' has no entries for split '{split}' and level 'pages'"
+        )
+    return matching
+
+
+def _is_crop_entry(entry: dict[str, Any]) -> bool:
+    return entry.get("level") != "pages" or _is_crop_image(entry.get("image"))
+
+
+def _is_crop_image(image: object) -> bool:
+    parts = Path(str(image or "").replace("\\", "/")).parts
+    return len(parts) >= 2 and parts[0] == "data" and parts[1] in ("words", "lines", "paragraphs")
+
+
+def _validate_whole_page_entries(entries: Sequence[dict[str, Any]]) -> None:
+    for entry in entries:
+        if not _is_crop_entry(entry):
+            continue
+        sample_id = _sample_id(entry)
+        raise BenchmarkError(
+            f"sample '{sample_id}' is a ready crop/recorte (level '{entry.get('level')}', "
+            f"image '{entry.get('image')}'); whole-page level requires one full page image per "
+            "sample, not pre-cut crops"
+        )
 
 
 def _sample_id(entry: dict[str, Any]) -> str:
