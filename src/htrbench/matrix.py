@@ -165,11 +165,15 @@ def aggregate_matrix(
         raise MatrixError("at least one resolution run path is required")
 
     entries, counts, ids_by_level = _load_samples(Path(samples))
+    expected_by_id = {
+        cast("str", entry["sample_id"]): (cast("str", entry["page"]), cast("str", entry["text"]))
+        for entry in entries
+    }
     preprocessing = _aggregate_preprocessing(
-        preprocess_paths, ids_by_level, seed=seed, resamples=resamples
+        preprocess_paths, ids_by_level, expected_by_id, seed=seed, resamples=resamples
     )
     resolution = _aggregate_resolution(
-        resolution_paths, ids_by_level, seed=seed, resamples=resamples
+        resolution_paths, ids_by_level, expected_by_id, seed=seed, resamples=resamples
     )
 
     points = _tradeoff_points(preprocessing, resolution)
@@ -235,6 +239,7 @@ def aggregate_matrix(
 def _aggregate_preprocessing(
     paths: Sequence[Path],
     ids_by_level: Mapping[str, set[str]],
+    expected_by_id: Mapping[str, tuple[str, str]],
     *,
     seed: int,
     resamples: int,
@@ -267,7 +272,7 @@ def _aggregate_preprocessing(
             )
         sources[key] = run_dir
         rows = _load_predictions(run_dir)
-        _validate_coverage(str(run_dir), level, rows, ids_by_level[level])
+        _validate_coverage(str(run_dir), level, rows, ids_by_level[level], expected_by_id)
         cost = _load_cost(run_dir, manifest)
         cells[checkpoint][variant][level] = _score_level(
             run_dir,
@@ -314,6 +319,7 @@ def _aggregate_preprocessing(
 def _aggregate_resolution(
     paths: Sequence[Path],
     ids_by_level: Mapping[str, set[str]],
+    expected_by_id: Mapping[str, tuple[str, str]],
     *,
     seed: int,
     resamples: int,
@@ -356,7 +362,7 @@ def _aggregate_resolution(
             )
         sources[key] = run_dir
         rows = _load_predictions(run_dir)
-        _validate_coverage(str(run_dir), level, rows, ids_by_level[level])
+        _validate_coverage(str(run_dir), level, rows, ids_by_level[level], expected_by_id)
         cost = _load_cost(run_dir, manifest)
         cells[checkpoint][resolution_level][level] = _score_level(
             run_dir,
@@ -606,6 +612,7 @@ def _validate_coverage(
     level: str,
     rows: Sequence[_Prediction],
     expected_ids: set[str],
+    expected_by_id: Mapping[str, tuple[str, str]],
 ) -> None:
     counts: dict[str, int] = {}
     for row in rows:
@@ -635,6 +642,18 @@ def _validate_coverage(
             f"run '{label}': row for sample id {bad[0].sample_id!r} has status "
             f"{bad[0].status!r}; every row must be 'ok'"
         )
+    for row in rows:
+        expected_page, expected_text = expected_by_id[row.sample_id]
+        if row.page != expected_page:
+            raise MatrixError(
+                f"run '{label}': row for sample id {row.sample_id!r} has page "
+                f"{row.page!r}; sample file records {expected_page!r}"
+            )
+        if row.reference != expected_text:
+            raise MatrixError(
+                f"run '{label}': row for sample id {row.sample_id!r} has reference "
+                f"{row.reference!r}; sample file records {expected_text!r}"
+            )
 
 
 def _load_cost(run_dir: Path, manifest: Mapping[str, Any]) -> dict[str, Any]:
