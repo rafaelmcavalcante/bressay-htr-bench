@@ -26,7 +26,12 @@ from pathlib import Path
 import pyarrow.parquet as pq
 import pytest
 
-from htrbench.metrics import normalize_paragraph_text, normalize_text, score
+from htrbench.metrics import (
+    cluster_bootstrap_ci,
+    normalize_paragraph_text,
+    normalize_text,
+    score,
+)
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 RESULTS = REPO_ROOT / "results"
@@ -400,6 +405,17 @@ def test_resolution_run_artifacts_exist(
 
 
 @pytest.mark.parametrize(("checkpoint", "resolution", "level"), RESOLUTION_CELLS)
+def test_resolution_run_exit_code_is_zero(checkpoint: str, resolution: str, level: str) -> None:
+    path = resolution_dir_for(checkpoint, resolution, level) / "run.exit"
+    assert path.is_file(), (
+        f"missing run.exit for checkpoint '{checkpoint}' resolution '{resolution}' level '{level}'"
+    )
+    assert path.read_text(encoding="utf-8").strip() == "0", (
+        f"checkpoint '{checkpoint}' resolution '{resolution}' level '{level}': run.exit must be 0"
+    )
+
+
+@pytest.mark.parametrize(("checkpoint", "resolution", "level"), RESOLUTION_CELLS)
 def test_resolution_run_manifest_records_the_cell_contract(
     checkpoint: str, resolution: str, level: str
 ) -> None:
@@ -671,6 +687,50 @@ def test_aggregate_results_match_recomputed_metrics_from_the_parquets(aggregate)
                         f"{label}: aggregate CER does not match the recomputation from "
                         f"{resolved.parent.name}/predictions.parquet"
                     )
+
+
+def test_aggregate_ci_bounds_match_cluster_bootstrap_recomputation(aggregate) -> None:
+    """CI bounds come from the cluster-page bootstrap, not from a hand-filled interval."""
+    manifest = aggregate["manifest"]
+    block = manifest["preprocessing"]["cells"]["paddleocr"]["none"]["levels"]["words"]
+    resolved = resolve_committed_path(block["manifest"])
+    assert resolved is not None, (
+        f"cannot resolve the source run manifest for paddleocr/none/words: "
+        f"{block.get('manifest')!r}"
+    )
+
+    rows = pq.read_table(resolved.parent / "predictions.parquet").to_pylist()
+    evaluable = [row for row in rows if normalize_text(row["reference"] or "")]
+    assert evaluable, "paddleocr/none/words must have evaluable rows to bootstrap"
+    pages = [row["page"] for row in evaluable]
+    seed = block.get("seed", manifest["seed"])
+
+    for metric in METRIC_KEYS:
+        values = [
+            float(getattr(score(row["reference"], row["prediction"]), metric)) for row in evaluable
+        ]
+        estimate = sum(values) / len(values)
+        low, high = cluster_bootstrap_ci(
+            values,
+            pages,
+            seed=seed,
+            resamples=manifest["resamples"],
+            confidence=manifest["confidence"],
+        )
+        recorded = block["metrics"][metric]
+        assert recorded["estimate"] == pytest.approx(estimate, abs=1e-9), (
+            f"paddleocr/none/words {metric}: estimate must match the recomputation"
+        )
+        assert recorded["ci95"][0] == pytest.approx(low, abs=1e-9), (
+            f"paddleocr/none/words {metric}: ci95 low must match the cluster-page "
+            f"bootstrap (seed={seed}, resamples={manifest['resamples']}, "
+            f"confidence={manifest['confidence']})"
+        )
+        assert recorded["ci95"][1] == pytest.approx(high, abs=1e-9), (
+            f"paddleocr/none/words {metric}: ci95 high must match the cluster-page "
+            f"bootstrap (seed={seed}, resamples={manifest['resamples']}, "
+            f"confidence={manifest['confidence']})"
+        )
 
 
 def test_aggregate_tradeoff_curve_has_39_points(aggregate) -> None:

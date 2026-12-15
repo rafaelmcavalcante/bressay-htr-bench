@@ -1046,6 +1046,56 @@ class TestAggregateErrors:
         assert victim in message, f"the error must name the first missing id, got: {message!r}"
         assert "1" in message
 
+    def test_prediction_page_mismatch_with_the_sample_file_is_rejected(
+        self, tmp_path: Path
+    ) -> None:
+        from htrbench.matrix import MatrixError
+
+        fx = build_fixture(tmp_path)
+        run_dir = fx["preprocessing_root"] / "qwen-4b" / "none" / "words"
+        table = pq.read_table(run_dir / "predictions.parquet")
+        rows = table.to_pylist()
+        victim = rows[0]["sample_id"]
+        rows[0]["page"] = "page-99"
+        pq.write_table(
+            pa.Table.from_pylist(rows, schema=PREDICTION_SCHEMA),
+            run_dir / "predictions.parquet",
+        )
+
+        with pytest.raises(MatrixError) as excinfo:
+            aggregate_into(fx, tmp_path / "out")
+
+        message = str(excinfo.value)
+        assert victim in message, f"the error must name the offending sample_id, got: {message!r}"
+        assert str(run_dir) in message or run_dir.name in message, (
+            f"the error must name the run, got: {message!r}"
+        )
+
+    def test_prediction_reference_mismatch_with_the_sample_file_is_rejected(
+        self, tmp_path: Path
+    ) -> None:
+        from htrbench.matrix import MatrixError
+
+        fx = build_fixture(tmp_path)
+        run_dir = fx["preprocessing_root"] / "qwen-4b" / "none" / "words"
+        table = pq.read_table(run_dir / "predictions.parquet")
+        rows = table.to_pylist()
+        victim = rows[0]["sample_id"]
+        rows[0]["reference"] = "texto diferente do gabarito da subamostra"
+        pq.write_table(
+            pa.Table.from_pylist(rows, schema=PREDICTION_SCHEMA),
+            run_dir / "predictions.parquet",
+        )
+
+        with pytest.raises(MatrixError) as excinfo:
+            aggregate_into(fx, tmp_path / "out")
+
+        message = str(excinfo.value)
+        assert victim in message, f"the error must name the offending sample_id, got: {message!r}"
+        assert str(run_dir) in message or run_dir.name in message, (
+            f"the error must name the run, got: {message!r}"
+        )
+
     def test_non_ok_status_is_rejected_naming_the_id(self, tmp_path: Path) -> None:
         from htrbench.matrix import MatrixError
 
