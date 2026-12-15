@@ -1,0 +1,9 @@
+$ /tmp/bressay-htr-bench/.venv-paddle/bin/python -m htrbench benchmark --model paddleocr --level paragraphs --preprocess basic --index data/bressay-index.jsonl --root data/bressay --sample-file results/zero-shot/ablation.jsonl --split test --seed 42 --device gpu --cost-config configs/custo.yaml --output /tmp/bressay-htr-bench/results/ablation-runs/preprocessing/paddleocr/basic/paragraphs --checkpoint PP-OCRv6_medium_rec --model-dir results/ft-paddle-rec/export --engine paddle --input-shape 3 48 320 --pipeline --paragraphs-per-page 4.19
+[32mCreating model: ('PP-OCRv6_medium_det', None, 'paddle')[0m
+[32mModel files already exist. Using cached files. To redownload, please delete the directory manually: `/home/marimo/.paddlex/official_models/PP-OCRv6_medium_det`.[0m
+/tmp/bressay-htr-bench/.venv-paddle/lib/python3.11/site-packages/paddle/utils/cpp_extension/extension_utils.py:718: UserWarning: No ccache found. Please be aware that recompiling all source files may be required. You can download and install ccache from: https://github.com/ccache/ccache/blob/master/doc/INSTALL.md
+  warnings.warn(warning_message)
+WARNING: OMP_NUM_THREADS set to 20, not 1. The computation speed will not be optimized if you use data parallel. It will fail if this PaddlePaddle binary is compiled with OpenBlas since OpenBlas does not support multi-threads.
+PLEASE USE OMP_NUM_THREADS WISELY.
+[32mCreating model: ('PP-OCRv6_medium_rec', 'results/ft-paddle-rec/export', 'paddle')[0m
+htrbench benchmark: 134 images (134 ok, 0 errors), predictions.parquet and manifest.json at /tmp/bressay-htr-bench/results/ablation-runs/preprocessing/paddleocr/basic/paragraphs
