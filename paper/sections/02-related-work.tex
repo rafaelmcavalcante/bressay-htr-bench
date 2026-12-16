@@ -1,0 +1,92 @@
+\section{Trabalhos Relacionados}
+\label{sec:relacionados}
+
+\subsection{Evolução das abordagens de HTR}
+
+A literatura sobre reconhecimento de textos manuscritos passou por diferentes
+abordagens ao longo do tempo \cite{garrido2025survey,garrido2026survey}. Os
+primeiros métodos utilizavam regras e características definidas manualmente, o
+que dificultava o tratamento da variabilidade da escrita. Em seguida, métodos
+estatísticos, como os Modelos Ocultos de Markov (HMM), passaram a utilizar dados
+rotulados para reconhecer palavras e linhas. Com o aprendizado profundo, redes
+convolucionais (CNN) e recorrentes (RNN) passaram a extrair características e
+modelar sequências. Nesse período, arquiteturas baseadas em Bi-LSTM e
+\textit{Connectionist Temporal Classification} (CTC) foram amplamente
+utilizadas. Posteriormente, modelos encoder--decoder com atenção e arquiteturas
+Transformer passaram a ser aplicados ao reconhecimento de manuscritos.
+
+Os trabalhos também se diferenciam pelo tamanho do texto reconhecido
+\cite{garrido2026survey}. Em tarefas até o nível de linha, são comuns modelos
+baseados em CTC, \textit{sequence-to-sequence} e arquiteturas híbridas. Para
+textos maiores, como parágrafos e documentos completos, são utilizadas
+abordagens que buscam transcrever sem depender da segmentação prévia de cada
+linha. Arquiteturas Transformer têm sido usadas nesses cenários por sua
+capacidade de lidar com sequências maiores e diferentes estruturas de documentos.
+
+\subsection{Pipelines clássicos e modelos de linha}
+
+O PaddleOCR e a família PP-OCR seguem o modelo de dois estágios: as regiões de
+texto são primeiro detectadas e depois reconhecidas, com otimizações voltadas a
+aplicações práticas \cite{paddleocr,diveintoorc}. Nessa abordagem, erros na
+detecção podem comprometer o reconhecimento: um recorte mal delimitado, uma
+linha não detectada ou uma ordem de leitura incorreta produzem erros que o
+recognizer não consegue recuperar. Por outro lado, o pipeline é barato por
+recorte e permite usar um recognizer especializado em linhas curtas, o que é
+vantajoso em documentos com muitas palavras.
+
+O TrOCR \cite{li2023trocr} utiliza uma arquitetura encoder--decoder baseada em
+Transformer, com um \textit{Vision Transformer} no encoder e um decoder
+autorregressivo. O modelo realiza o reconhecimento diretamente a partir da
+imagem, sem uma etapa explícita de detecção, e foi pré-treinado em um grande
+conjunto de manuscritos, principalmente em inglês. Essa especialização em linhas
+é ao mesmo tempo sua força e seu limite: o modelo é eficiente para recortes de
+linha e palavra, mas não foi projetado para receber parágrafos ou páginas
+inteiras. Em textos longos, é necessário um pipeline de detecção, ordenação de
+leitura e segmentação antes da transcrição.
+
+\subsection{Modelos de visão e linguagem para OCR}
+
+O uso de VLMs tem sido apontado como uma direção de pesquisa para o HTR
+\cite{garrido2026survey}. Diferentemente dos modelos especializados, um VLM de
+propósito geral recebe uma imagem e uma instrução em linguagem natural e pode
+transcrever desde uma palavra até uma página, sem uma arquitetura específica
+para cada granularidade. O Qwen3-VL \cite{qwen3vl} é um representante recente
+dessa família, com versões de 4 e 8 bilhões de parâmetros e suporte a múltiplas
+resoluções de entrada.
+
+Essa flexibilidade tem um preço. A resolução de entrada afeta simultaneamente
+acurácia e custo, e o modelo pode alucinar texto plausível quando a imagem é
+ambígua ou quando a instrução não restringe a resposta. Além disso, a avaliação
+de VLMs em HTR ainda é heterogênea: diferentes trabalhos usam prompts,
+resoluções, limites de geração e normalizações distintas, o que dificulta a
+comparação entre números publicados. Em português brasileiro, a lacuna é ainda
+maior, porque poucos conjuntos de dados permitem avaliar as três famílias sob o
+mesmo protocolo.
+
+\subsection{Avaliação e eficiência}
+
+As revisões de HTR destacam problemas recorrentes de avaliação
+\cite{alhamad2024handwritten,garrido2026survey}. Muitos trabalhos utilizam bases
+consolidadas, como IAM e Rimes, enquanto outras línguas possuem menos recursos
+disponíveis. Os autores também apontam a falta de protocolos padronizados,
+diferenças na tokenização e nas métricas e problemas de reprodutibilidade.
+Além disso, a maioria dos trabalhos reporta apenas acurácia: latência, energia,
+memória e custo de treino raramente aparecem na mesma tabela, embora sejam
+decisivos para implantação.
+
+O BRESSAY \cite{neto2024bressay} é uma base relevante para o português
+brasileiro. O conjunto contém redações manuscritas em diferentes níveis de
+complexidade, incluindo palavras, linhas, parágrafos e páginas, além de
+anotações de rasuras, sobrescritas e trechos ilegíveis. A base permite comparar
+as três famílias em português com o mesmo gabarito e as mesmas imagens.
+
+\subsection{Posicionamento deste trabalho}
+
+Este trabalho compara PaddleOCR \cite{paddleocr}, TrOCR \cite{li2023trocr} e
+Qwen3-VL \cite{qwen3vl} sob um protocolo único no BRESSAY. A comparação cobre
+\textit{zero-shot} e adaptação ao domínio, com intervalos de confiança por
+página e testes pareados. Além da acurácia (EM, EM@80\%, CER e WER), o trabalho
+mede latência, energia, memória e custo por 1.000 páginas, incluindo o custo de
+treino amortizado. O objetivo não é produzir mais um \textit{leaderboard}, mas
+responder em que condições cada família entrega mais acurácia por unidade de
+custo, antes e depois da adaptação.
