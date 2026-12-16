@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from htrbench.figures import build_artifacts, load_catalog
@@ -111,3 +112,145 @@ def test_regenerating_from_versioned_results_matches_committed_files(
         assert (GENERATED / relative).read_bytes() == (output / relative).read_bytes(), (
             f"committed artifact '{relative}' is stale; run `htrbench figures build`"
         )
+
+
+def _decode_pdf_text(raw: str) -> str:
+    out = bytearray()
+    index = 0
+    while index < len(raw):
+        char = raw[index]
+        if char != "\\":
+            out.extend(char.encode("latin-1"))
+            index += 1
+            continue
+        index += 1
+        if index >= len(raw):
+            break
+        nxt = raw[index]
+        if nxt in "01234567":
+            end = index + 1
+            while end < len(raw) and end < index + 3 and raw[end] in "01234567":
+                end += 1
+            out.append(int(raw[index:end], 8))
+            index = end
+        else:
+            out.extend(nxt.encode("latin-1"))
+            index += 1
+    return out.decode("cp1252")
+
+
+def _visible_pdf_text(pdf: bytes) -> tuple[float, float, str, list[float]]:
+    decoded = pdf.decode("latin-1")
+    media = re.search(r"/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]", decoded)
+    assert media is not None
+    stream_match = re.search(r"stream\n(.*?)\nendstream", decoded, re.S)
+    assert stream_match is not None
+    stream = stream_match.group(1)
+    pattern = re.compile(
+        r"BT /(F\d) ([\d.]+) Tf ([\d.-]+) ([\d.-]+) Td \(((?:\\.|[^\\)])*)\) Tj ET"
+    )
+    texts: list[str] = []
+    sizes: list[float] = []
+    for match in pattern.finditer(stream):
+        _font, size, _x, _y, raw = match.groups()
+        texts.append(_decode_pdf_text(raw))
+        sizes.append(float(size))
+    return float(media.group(1)), float(media.group(2)), " ".join(texts), sizes
+
+
+def _strip_tex_comments(text: str) -> str:
+    lines: list[str] = []
+    for line in text.splitlines():
+        match = re.search(r"(?<!\\)%", line)
+        if match is not None:
+            line = line[: match.start()]
+        if line.strip():
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def _printable_table(visible: str) -> str:
+    stripped = re.sub(r"\\setlength\{[^}]*\}\{[^}]*\}", "", visible)
+    stripped = re.sub(r"\\(?:label|begin|end)\{[^}]*\}", "", stripped)
+    return stripped.replace("\\%", "%")
+
+
+def test_committed_figures_and_tables_follow_print_contract() -> None:
+    catalog = load_catalog(CATALOG_PATH)
+    manifest = json.loads((GENERATED / "manifest.json").read_text(encoding="utf-8"))
+    entries = {(item["type"], item["id"]): item for item in manifest["artifacts"]}
+
+    for spec in catalog.figures:
+        pdf = (GENERATED / "figures" / f"{spec.id}.pdf").read_bytes()
+        wrapper = (GENERATED / "figures" / f"{spec.id}.tex").read_text(encoding="utf-8")
+        caption_match = re.search(r"\\caption\{([^\n]*)\}", wrapper)
+        assert caption_match is not None
+        caption = caption_match.group(1).replace("\\%", "%")
+        assert not re.search(r"\\?#\d+", caption), f"{spec.id}: issue number in caption"
+        assert "IC 95%" in caption
+        assert re.search(r"\bn = ", caption), f"{spec.id}: caption lacks n"
+        wide = spec.kind != "training_curve"
+        assert ("\\begin{figure*}" in wrapper) == wide
+        width, height, visible, sizes = _visible_pdf_text(pdf)
+        assert width == (516.0 if wide else 252.0)
+        assert min(sizes) >= 7.0, f"{spec.id}: font below 7 pt"
+        assert "Fontes:" not in visible
+        assert "source-runs" not in visible
+        assert spec.title not in visible
+        assert "%" in visible
+        assert not re.search(r"\d+\.\d(?!\d)", visible), f"{spec.id}: dot decimal"
+        for forbidden in (
+            r"\bw\b",
+            r"\bl\b",
+            r"\bp\b",
+            r"\bzs\b",
+            r"\bPad\b",
+            r"\bQ4B\b",
+            r"\bQ8B\w*\b",
+            r"train_loss",
+            r"val_loss",
+        ):
+            assert not re.search(forbidden, visible), f"{spec.id}: leaks {forbidden}"
+        for run in entries[("figure", spec.id)]["source_runs"]:
+            assert run not in visible, f"{spec.id}: visible run id {run}"
+            assert run in wrapper
+            assert run in pdf.decode("latin-1")
+
+    for spec in catalog.tables:
+        raw = (GENERATED / "tables" / f"{spec.id}.tex").read_text(encoding="utf-8")
+        visible = _strip_tex_comments(raw)
+        printable = _printable_table(visible)
+        caption_match = re.search(r"\\caption\{([^\n]*)\}", raw)
+        assert caption_match is not None
+        caption = caption_match.group(1).replace("\\%", "%")
+        assert not re.search(r"\\?#\d+", caption), f"{spec.id}: issue number in caption"
+        assert "IC 95%" in caption
+        assert re.search(r"\bn = ", caption), f"{spec.id}: caption lacks n"
+        assert "Execução" not in printable
+        assert "\\texttt{" not in printable
+        assert re.search(r"\d,\d", printable), f"{spec.id}: no comma decimals"
+        assert "%" in printable, f"{spec.id}: no percent formatting"
+        assert not re.search(r"\d+\.\d(?!\d)", printable), f"{spec.id}: dot decimal"
+        for run in entries[("table", spec.id)]["source_runs"]:
+            assert run not in visible, f"{spec.id}: visible run id {run}"
+            assert run in raw
+        for code in (
+            "paddleocr",
+            "qwen-4b",
+            "qwen-8b",
+            "words",
+            "lines",
+            "paragraphs",
+            "preprocessing",
+            "resolution",
+            "none",
+            "basic",
+            "complete",
+            "low",
+            "default",
+            "high",
+            "zs",
+        ):
+            assert not re.search(rf"(?<![A-Za-z0-9]){re.escape(code)}(?![A-Za-z0-9])", printable), (
+                f"{spec.id}: leaks internal code '{code}'"
+            )
