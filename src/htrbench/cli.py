@@ -39,6 +39,8 @@ from htrbench.training import (
     prepare_training_data,
 )
 from htrbench.training import run_training as run_train
+from htrbench.visuals import DEFAULT_OUTPUT as DEFAULT_VISUALS_OUTPUT
+from htrbench.visuals import VisualsError, build_visuals
 
 _Handler = Callable[[argparse.Namespace], int]
 _PADDLE_CHECKPOINT = "PP-OCRv6_medium_rec"
@@ -774,6 +776,13 @@ def _build_parser() -> argparse.ArgumentParser:
     paper_subparsers = paper_parser.add_subparsers(dest="paper_command")
     _add_figures_build_parser(paper_subparsers)
 
+    visuals_parser = subparsers.add_parser(
+        "visuals",
+        help="Generate visual figures from BRESSAY crops and versioned predictions.",
+    )
+    visuals_subparsers = visuals_parser.add_subparsers(dest="visuals_command")
+    _add_visuals_build_parser(visuals_subparsers)
+
     collect_parser = subparsers.add_parser(
         "collect", help="Bring verified run artifacts from a paired molab notebook."
     )
@@ -855,6 +864,56 @@ def _add_figures_build_parser(subparsers: Any) -> None:
         ),
     )
     build_parser.set_defaults(func=_figures_build)
+
+
+def _add_visuals_build_parser(subparsers: Any) -> None:
+    build_parser = subparsers.add_parser(
+        "build",
+        help="Generate level-sample and qualitative-example PDFs with a manifest.",
+    )
+    build_parser.add_argument(
+        "--dataset-root",
+        type=Path,
+        default=Path("data/bressay"),
+        help="BRESSAY dataset root (default: data/bressay).",
+    )
+    build_parser.add_argument(
+        "--results",
+        type=Path,
+        default=Path("results"),
+        help="Directory with versioned results (default: results).",
+    )
+    build_parser.add_argument(
+        "--samples",
+        type=Path,
+        default=None,
+        help="Sample JSONL (default: <results>/zero-shot/samples.jsonl).",
+    )
+    build_parser.add_argument(
+        "--page-samples",
+        type=Path,
+        default=None,
+        help="Page sample JSONL (default: <results>/page-samples.jsonl).",
+    )
+    build_parser.add_argument(
+        "--output",
+        type=Path,
+        default=DEFAULT_VISUALS_OUTPUT,
+        help=f"Output directory (default: {DEFAULT_VISUALS_OUTPUT}).",
+    )
+    build_parser.add_argument(
+        "--seed",
+        type=int,
+        default=42,
+        help="Selection seed (default: 42).",
+    )
+    build_parser.add_argument(
+        "--license-policy",
+        choices=("auto", "restrictive"),
+        default="auto",
+        help="Use auto (BRESSAY terms audit) or restrictive fallback without images.",
+    )
+    build_parser.set_defaults(func=_visuals_build)
 
 
 def _fetch_data(args: argparse.Namespace) -> int:
@@ -1378,6 +1437,28 @@ def _figures_build(args: argparse.Namespace) -> int:
         return 1
     print(
         f"htrbench figures build: {result.figures} figures, {result.tables} tables, "
+        f"manifest at {result.manifest}"
+    )
+    return 0
+
+
+def _visuals_build(args: argparse.Namespace) -> int:
+    try:
+        result = build_visuals(
+            args.dataset_root,
+            args.results,
+            args.output,
+            samples_path=args.samples,
+            page_samples_path=args.page_samples,
+            seed=args.seed,
+            license_policy=args.license_policy,
+        )
+    except VisualsError as exc:
+        print(f"htrbench visuals build: {exc}", file=sys.stderr)
+        return 1
+    fallback_note = " (fallback sem imagens)" if result.fallback else ""
+    print(
+        f"htrbench visuals build: {result.figures} figures{fallback_note}, "
         f"manifest at {result.manifest}"
     )
     return 0
