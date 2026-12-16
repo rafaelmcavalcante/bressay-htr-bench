@@ -201,7 +201,7 @@ def build_artifacts(
         data = _load_artifact_data(spec, results_root, label="figure")
         source_runs = data["source_runs"]
         pdf = _render_figure(spec, data, source_runs)
-        wrapper = _render_figure_wrapper(spec, source_runs).encode("utf-8")
+        wrapper = _render_figure_wrapper(spec, data, source_runs).encode("utf-8")
         built[f"figures/{spec.id}.pdf"] = pdf
         built[f"figures/{spec.id}.tex"] = wrapper
         entries.append(
@@ -395,6 +395,7 @@ def _load_artifact_data(spec: ArtifactSpec, results_root: Path, label: str) -> d
             "kind": "training_curve",
             "run": run,
             "history": history,
+            "samples": _training_sample_count(run, results_root),
             "source_runs": [run],
         }
 
@@ -431,6 +432,19 @@ def _merge_runs(declared: Sequence[str], discovered: Sequence[str]) -> list[str]
         if run and run not in ordered:
             ordered.append(run)
     return sorted(ordered)
+
+
+def _training_sample_count(run: str, results_root: Path) -> int | None:
+    manifest_path = _resolve_ref(run, results_root) / "manifest.json"
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    data = manifest.get("data") if isinstance(manifest, Mapping) else None
+    raw = data.get("count") if isinstance(data, Mapping) else None
+    if _is_number(raw):
+        return int(cast("int | float", raw))
+    return None
 
 
 def _load_training_history(run: str, results_root: Path, owner: str) -> list[dict[str, float]]:
@@ -862,7 +876,7 @@ def _load_zero_shot_vs_adapted(results_root: Path, owner: str) -> dict[str, Any]
         counts = metrics_manifest.get("counts")
         evaluated = counts.get("evaluated") if isinstance(counts, Mapping) else None
         base = baseline[(model, level)]
-        track_label = "melhor esforço" if track == "melhor_esforco" else track
+        track_label = "melhor esforço" if track in {"melhor_esforco", "melhor-esforco"} else track
         rows.append(
             {
                 "family": model,
@@ -1075,31 +1089,6 @@ def _pdf_escape(text: str) -> str:
     return "".join(out)
 
 
-def _wrap_text(text: str, max_chars: int) -> list[str]:
-    if max_chars <= 0:
-        return [text]
-    words = text.split(" ")
-    lines: list[str] = []
-    current = ""
-    for word in words:
-        candidate = word if not current else f"{current} {word}"
-        if len(candidate) <= max_chars or not current:
-            current = candidate
-        else:
-            lines.append(current)
-            current = word
-    if current:
-        lines.append(current)
-    return lines or [""]
-
-
-def _visible_source_runs(source_runs: Sequence[str], limit: int = 7) -> str:
-    shown = list(source_runs[:limit])
-    if len(source_runs) > limit:
-        shown.append(f"(+{len(source_runs) - limit} execuções)")
-    return ", ".join(shown)
-
-
 def _build_pdf(
     canvas: _Canvas,
     *,
@@ -1154,61 +1143,88 @@ def _build_pdf(
     return bytes(data)
 
 
-def _start_figure(
-    *,
-    width: float,
-    height: float,
-    title: str,
-    source_runs: Sequence[str],
-) -> tuple[_Canvas, float]:
-    canvas = _Canvas()
-    footer = "Fontes: " + _visible_source_runs(source_runs)
-    footer_lines = _wrap_text(footer, max(60, int(width / 3.05)))
-    for index, line in enumerate(footer_lines):
-        canvas.text(
-            10, 7 + (len(footer_lines) - 1 - index) * 7.2, line, size=5.6, color=_COLORS["gray"]
-        )
-    canvas.text(width / 2, height - 16, title, size=11.0, bold=True, anchor="center")
-    bottom = 26 + len(footer_lines) * 7.2
-    return canvas, bottom
+_SINGLE_COLUMN_WIDTH = 252.0
+_DOUBLE_COLUMN_WIDTH = 516.0
+_MIN_FONT_PT = 7.0
+_WIDE_FIGURE_KINDS = frozenset(
+    {
+        "general_metrics",
+        "accuracy_cost",
+        "preprocessing_effect",
+        "resolution_effect",
+        "zero_shot_vs_adapted",
+    }
+)
+_METRIC_TITLES = {
+    "em": "EM (%)",
+    "em80": "EM@80%",
+    "cer": "CER (%)",
+    "wer": "WER (%)",
+}
+_AXIS_LABELS = {
+    "preprocessing": "pré-processamento",
+    "resolution": "resolução",
+}
 
 
-def _draw_y_axis(
-    canvas: _Canvas,
-    frame: _Rect,
-    ymin: float,
-    ymax: float,
-    ylabel: str | None,
-    *,
-    tick_count: int = 5,
-) -> None:
-    for index in range(tick_count + 1):
-        fraction = index / tick_count
-        value = ymin + (ymax - ymin) * fraction
-        y = frame.bottom + frame.height * fraction
-        canvas.line(
-            frame.left,
-            y,
-            frame.right,
-            y,
-            color=_COLORS["lightgray"],
-            width=0.5,
-        )
-        canvas.text(
-            frame.left - 4, y - 2, _fmt_tick(value), size=5.8, color=_COLORS["gray"], anchor="right"
-        )
-    canvas.line(frame.left, frame.bottom, frame.left, frame.top, width=0.9)
-    canvas.line(frame.left, frame.bottom, frame.right, frame.bottom, width=0.9)
-    if ylabel:
-        canvas.text(frame.left, frame.top + 5, ylabel, size=6.4, color=_COLORS["dark"])
+def _clean_title(title: str) -> str:
+    cleaned = re.sub(r"\s*\\?#\d+", "", title)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned).strip(" -—–")
+    return cleaned or title
 
 
-def _fmt_tick(value: float) -> str:
+def _fmt_decimal(value: float, decimals: int = 1) -> str:
+    return f"{value:.{decimals}f}".replace(".", ",")
+
+
+def _fmt_int(value: int) -> str:
+    return f"{value:,}".replace(",", ".")
+
+
+def _fmt_pct(value: float) -> str:
+    return f"{_fmt_decimal(value * 100, 1)}%"
+
+
+def _fmt_metric(value: MetricValue) -> str:
+    return f"{_fmt_pct(value.estimate)} ({_fmt_decimal(value.low * 100, 1)}–{_fmt_pct(value.high)})"
+
+
+def _fmt_metric_compact(value: MetricValue) -> str:
+    return (
+        f"{_fmt_decimal(value.estimate * 100, 1)} "
+        f"({_fmt_decimal(value.low * 100, 1)}–{_fmt_decimal(value.high * 100, 1)})"
+    )
+
+
+def _format_cost(value: float | None) -> str:
+    if value is None or value <= 0:
+        return "N/A"
+    formatted = f"{value:,.2f}"
+    return formatted.replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def _fmt_tick(value: float, *, percent: bool) -> str:
+    if percent:
+        return _fmt_pct(value)
     if abs(value) >= 100:
         return f"{value:.0f}"
     if abs(value) >= 10:
-        return f"{value:.1f}"
-    return f"{value:.2f}"
+        return _fmt_decimal(value, 1)
+    return _fmt_decimal(value, 2)
+
+
+def _fmt_epoch(value: float) -> str:
+    if math.isclose(value, round(value)):
+        return str(int(round(value)))
+    return _fmt_decimal(value, 1)
+
+
+def _fmt_cost_tick(value: float) -> str:
+    if value >= 1000:
+        return f"{value:,.0f}".replace(",", ".")
+    if value >= 1:
+        return f"{value:.0f}"
+    return _fmt_decimal(value, 1)
 
 
 def _nice_upper(values: Sequence[float], *, zero: bool = True) -> float:
@@ -1222,19 +1238,93 @@ def _nice_upper(values: Sequence[float], *, zero: bool = True) -> float:
     return max(high + (high - low) * 0.15, high * 1.05, 0.01)
 
 
+def _wrap_label(text: str, max_chars: int) -> list[str]:
+    if max_chars <= 0:
+        return [text]
+    lines: list[str] = []
+    for segment in text.split("\n"):
+        words = segment.split()
+        current = ""
+        for word in words:
+            candidate = word if not current else f"{current} {word}"
+            if len(candidate) <= max_chars or not current:
+                current = candidate
+            else:
+                lines.append(current)
+                current = word
+        if current:
+            lines.append(current)
+    return lines or [""]
+
+
+def _draw_category_labels(
+    canvas: _Canvas,
+    frame: _Rect,
+    centers: Sequence[float],
+    labels: Sequence[str],
+    *,
+    max_chars: int,
+    size: float = _MIN_FONT_PT,
+) -> None:
+    for center, label in zip(centers, labels, strict=True):
+        lines = _wrap_label(label, max_chars)
+        for index, line in enumerate(lines):
+            canvas.text(
+                center,
+                frame.bottom - 10.0 - index * (size + 1.4),
+                line,
+                size=size,
+                anchor="center",
+            )
+
+
+def _draw_y_axis(
+    canvas: _Canvas,
+    frame: _Rect,
+    ymin: float,
+    ymax: float,
+    *,
+    percent: bool = False,
+    tick_count: int = 5,
+) -> None:
+    span = ymax - ymin
+    for index in range(tick_count + 1):
+        fraction = index / tick_count
+        value = ymin + span * fraction
+        y = frame.bottom + frame.height * fraction
+        canvas.line(
+            frame.left,
+            y,
+            frame.right,
+            y,
+            color=_COLORS["lightgray"],
+            width=0.5,
+        )
+        canvas.text(
+            frame.left - 4,
+            y - 2.2,
+            _fmt_tick(value, percent=percent),
+            size=_MIN_FONT_PT,
+            color=_COLORS["gray"],
+            anchor="right",
+        )
+    canvas.line(frame.left, frame.bottom, frame.left, frame.top, width=0.9)
+    canvas.line(frame.left, frame.bottom, frame.right, frame.bottom, width=0.9)
+
+
 def _draw_legend(
     canvas: _Canvas,
     y: float,
     items: Sequence[tuple[str, tuple[float, float, float], str]],
     *,
     width: float,
-    size: float = 6.0,
+    size: float = _MIN_FONT_PT,
 ) -> None:
     estimates = [size * 0.5 * len(label) + 18 for label, _, _ in items]
     total = sum(estimates) + 10 * (len(items) - 1)
-    x = max(20.0, (width - total) / 2)
+    x = max(8.0, (width - total) / 2)
     for (label, color, shape), item_width in zip(items, estimates, strict=True):
-        cy = y + 2
+        cy = y + 2.2
         if shape == "square":
             canvas.rect(x, cy - 2.5, 5, 5, fill=color)
         elif shape == "line":
@@ -1245,63 +1335,72 @@ def _draw_legend(
         x += item_width + 10
 
 
+def _panel_title(canvas: _Canvas, frame: _Rect, title: str) -> None:
+    canvas.text(frame.left, frame.top + 11.0, title, size=8.0, bold=True)
+
+
 def _draw_grouped_panel(
     canvas: _Canvas,
     frame: _Rect,
     *,
-    title: str,
     categories: Sequence[str],
     series: Sequence[tuple[str, tuple[float, float, float], Sequence[MetricValue]]],
-    ylabel: str,
-    bar_fraction: float = 0.8,
+    bar_fraction: float = 0.82,
 ) -> None:
     high = max(
-        (value.high for _, _, values in series for value in values),
+        (max(value.estimate, value.high) for _, _, values in series for value in values),
         default=0.05,
     )
     ymax = _nice_upper([high])
-    _draw_y_axis(canvas, frame, 0.0, ymax, ylabel)
-    canvas.text(frame.left, frame.top + 16, title, size=8.0, bold=True)
+    _draw_y_axis(canvas, frame, 0.0, ymax, percent=True)
     count = max(len(categories), 1)
     group_width = frame.width / count
+    max_chars = max(1, int(group_width / (_MIN_FONT_PT * 0.55)))
+    centers = [frame.left + group_width * (index + 0.5) for index in range(len(categories))]
+    _draw_category_labels(canvas, frame, centers, categories, max_chars=max_chars)
     series_count = max(len(series), 1)
     bar_width = group_width * bar_fraction / series_count
-    for category_index, category in enumerate(categories):
-        center = frame.left + group_width * (category_index + 0.5)
-        canvas.text(center, frame.bottom - 10, category, size=5.7, anchor="center")
+    for category_index, center in enumerate(centers):
         group_left = center - group_width * bar_fraction / 2
         for series_index, (_, color, values) in enumerate(series):
             value = values[category_index]
             x = group_left + series_index * bar_width
-            bar_height = (value.estimate / ymax) * frame.height
-            canvas.rect(x, frame.bottom, bar_width * 0.86, bar_height, fill=color)
+            bar_height = min(max(value.estimate / ymax, 0.0), 1.0) * frame.height
+            if bar_height > 0:
+                canvas.rect(x, frame.bottom, bar_width * 0.86, bar_height, fill=color)
+            else:
+                canvas.line(
+                    x,
+                    frame.bottom,
+                    x + bar_width * 0.86,
+                    frame.bottom,
+                    color=color,
+                    width=0.8,
+                )
             cx = x + bar_width * 0.43
-            y_low = frame.bottom + (value.low / ymax) * frame.height
-            y_high = frame.bottom + (value.high / ymax) * frame.height
+            y_low = frame.bottom + min(max(value.low / ymax, 0.0), 1.0) * frame.height
+            y_high = frame.bottom + min(max(value.high / ymax, 0.0), 1.0) * frame.height
+            canvas.line(cx, y_low, cx, y_high, color=_COLORS["dark"], width=0.55)
             canvas.line(
-                cx,
-                max(frame.bottom, y_low),
-                cx,
-                min(frame.top, y_high),
+                cx - 1.6,
+                y_high,
+                cx + 1.6,
+                y_high,
                 color=_COLORS["dark"],
                 width=0.55,
             )
             canvas.line(
                 cx - 1.6,
-                min(frame.top, y_high),
+                y_low,
                 cx + 1.6,
-                min(frame.top, y_high),
+                y_low,
                 color=_COLORS["dark"],
                 width=0.55,
             )
-            canvas.line(
-                cx - 1.6,
-                max(frame.bottom, y_low),
-                cx + 1.6,
-                max(frame.bottom, y_low),
-                color=_COLORS["dark"],
-                width=0.55,
-            )
+
+
+def _target_width(spec: ArtifactSpec) -> float:
+    return _DOUBLE_COLUMN_WIDTH if spec.kind in _WIDE_FIGURE_KINDS else _SINGLE_COLUMN_WIDTH
 
 
 def _render_figure(spec: ArtifactSpec, data: dict[str, Any], source_runs: Sequence[str]) -> bytes:
@@ -1325,32 +1424,33 @@ def _render_training_curve(
     spec: ArtifactSpec, data: dict[str, Any], source_runs: Sequence[str]
 ) -> bytes:
     history: list[dict[str, float]] = data["history"]
-    width, height = 640.0, 340.0
-    canvas, bottom = _start_figure(
-        width=width,
-        height=height,
-        title=spec.title,
-        source_runs=source_runs,
-    )
-    legend_y = height - 30
+    width, height = _SINGLE_COLUMN_WIDTH, 240.0
+    canvas = _Canvas()
     _draw_legend(
         canvas,
-        legend_y,
-        [("train_loss", _COLORS["blue"], "line"), ("val_loss", _COLORS["orange"], "line")],
+        height - 12.0,
+        [
+            ("perda de treino", _COLORS["blue"], "line"),
+            ("perda de validação", _COLORS["orange"], "line"),
+        ],
         width=width,
     )
     epochs = [row["epoch"] for row in history]
     losses = [row["train_loss"] for row in history] + [row["val_loss"] for row in history]
     loss_min = min(0.0, min(losses))
     loss_max = max(losses) * 1.1 if max(losses) > 0 else 1.0
-    top = height - 56
-    gap = 28.0
-    left_margin = 48.0
-    right_margin = 16.0
+    if loss_max <= loss_min:
+        loss_max = loss_min + 1.0
+    cer_max = _nice_upper([row["val_cer"] for row in history])
+    top = height - 42.0
+    bottom = 52.0
+    gap = 18.0
+    left_margin = 38.0
+    right_margin = 10.0
     panel_width = (width - left_margin - right_margin - gap) / 2
-    frame_loss = _Rect(left_margin, left_margin + panel_width, bottom + 16, top)
+    frame_loss = _Rect(left_margin, left_margin + panel_width, bottom, top)
     cer_left = left_margin + panel_width + gap
-    frame_cer = _Rect(cer_left, cer_left + panel_width, bottom + 16, top)
+    frame_cer = _Rect(cer_left, cer_left + panel_width, bottom, top)
     x_min = min(epochs)
     x_max = max(epochs)
 
@@ -1359,45 +1459,47 @@ def _render_training_curve(
             return frame.left + frame.width / 2
         return frame.left + (epoch - x_min) / (x_max - x_min) * frame.width
 
-    _draw_y_axis(canvas, frame_loss, loss_min, loss_max, "perda")
-    _draw_y_axis(
-        canvas, frame_cer, 0.0, _nice_upper([row["val_cer"] for row in history]), "CER de validação"
-    )
-    canvas.text(frame_loss.left, frame_loss.top + 16, "Perda", size=8.0, bold=True)
-    canvas.text(frame_cer.left, frame_cer.top + 16, "CER de validação", size=8.0, bold=True)
-    step = max(1, math.ceil((x_max - x_min) / 8)) if x_max > x_min else 1
+    _draw_y_axis(canvas, frame_loss, loss_min, loss_max)
+    _draw_y_axis(canvas, frame_cer, 0.0, cer_max, percent=True)
+    _panel_title(canvas, frame_loss, "Perda")
+    _panel_title(canvas, frame_cer, "CER de validação (%)")
+    step = max(1.0, math.ceil((x_max - x_min) / 5)) if x_max > x_min else 1.0
     tick = x_min
-    while tick <= x_max:
+    while tick <= x_max + 1e-9:
         canvas.text(
-            x_for(tick, frame_loss), frame_loss.bottom - 10, f"{tick:g}", size=5.7, anchor="center"
+            x_for(tick, frame_loss),
+            frame_loss.bottom - 10.0,
+            _fmt_epoch(tick),
+            size=_MIN_FONT_PT,
+            anchor="center",
         )
         canvas.text(
-            x_for(tick, frame_cer), frame_cer.bottom - 10, f"{tick:g}", size=5.7, anchor="center"
+            x_for(tick, frame_cer),
+            frame_cer.bottom - 10.0,
+            _fmt_epoch(tick),
+            size=_MIN_FONT_PT,
+            anchor="center",
         )
         tick += step
     canvas.text(
         frame_loss.left + frame_loss.width / 2,
-        frame_loss.bottom - 20,
+        frame_loss.bottom - 21.0,
         "época",
-        size=5.9,
+        size=_MIN_FONT_PT,
         anchor="center",
     )
     canvas.text(
         frame_cer.left + frame_cer.width / 2,
-        frame_cer.bottom - 20,
+        frame_cer.bottom - 21.0,
         "época",
-        size=5.9,
+        size=_MIN_FONT_PT,
         anchor="center",
     )
-    for field, color, frame in (
-        ("train_loss", _COLORS["blue"], frame_loss),
-        ("val_loss", _COLORS["orange"], frame_loss),
-        ("val_cer", _COLORS["green"], frame_cer),
+    for field, color, frame, ymin, ymax in (
+        ("train_loss", _COLORS["blue"], frame_loss, loss_min, loss_max),
+        ("val_loss", _COLORS["orange"], frame_loss, loss_min, loss_max),
+        ("val_cer", _COLORS["green"], frame_cer, 0.0, cer_max),
     ):
-        if field == "val_cer":
-            ymin, ymax = 0.0, _nice_upper([row["val_cer"] for row in history])
-        else:
-            ymin, ymax = loss_min, loss_max
         points = [
             (
                 x_for(row["epoch"], frame),
@@ -1408,35 +1510,38 @@ def _render_training_curve(
         canvas.polyline(points, color=color, width=1.2)
         for x, y in points:
             canvas.circle(x, y, 1.8, fill=color)
-    return _build_pdf(canvas, width=width, height=height, title=spec.title, source_runs=source_runs)
+    return _build_pdf(
+        canvas,
+        width=width,
+        height=height,
+        title=_clean_title(spec.title),
+        source_runs=source_runs,
+    )
 
 
 def _render_general_metrics(
     spec: ArtifactSpec, data: dict[str, Any], source_runs: Sequence[str]
 ) -> bytes:
     rows = data["rows"]
-    width, height = 780.0, 560.0
-    canvas, bottom = _start_figure(
-        width=width, height=height, title=spec.title, source_runs=source_runs
-    )
-    legend_y = height - 34
+    width, height = _DOUBLE_COLUMN_WIDTH, 420.0
+    canvas = _Canvas()
     colors = {"words": _COLORS["blue"], "lines": _COLORS["orange"], "paragraphs": _COLORS["green"]}
     legend = [(LEVEL_LABELS[level], colors[level], "square") for level in LEVELS]
-    _draw_legend(canvas, legend_y, legend, width=width)
+    _draw_legend(canvas, height - 12.0, legend, width=width)
     categories = [MODEL_LABELS[model] for model in ZERO_SHOT_MODELS]
-    left_margin = 52.0
-    right_margin = 16.0
-    gap_x = 30.0
-    gap_y = 30.0
-    top = height - 60
+    left_margin = 44.0
+    right_margin = 12.0
+    gap_x = 24.0
+    gap_y = 34.0
+    top = height - 44.0
+    bottom = 36.0
     panel_width = (width - left_margin - right_margin - gap_x) / 2
     panel_height = (top - bottom - gap_y) / 2
-    titles = {"em": "EM", "em80": "EM@80%", "cer": "CER", "wer": "WER"}
-    for row_index, row in enumerate((("em", "em80"), ("cer", "wer"))):
-        for col_index, metric in enumerate(row):
-            left = left_margin + col_index * (panel_width + gap_x)
+    for row_index, row_metrics in enumerate((("em", "em80"), ("cer", "wer"))):
+        for col_index, metric in enumerate(row_metrics):
+            panel_left = left_margin + col_index * (panel_width + gap_x)
             panel_top = top - row_index * (panel_height + gap_y)
-            frame = _Rect(left, left + panel_width, panel_top - panel_height, panel_top)
+            frame = _Rect(panel_left, panel_left + panel_width, panel_top - panel_height, panel_top)
             series: list[tuple[str, tuple[float, float, float], list[MetricValue]]] = []
             for level in LEVELS:
                 values = []
@@ -1449,26 +1554,28 @@ def _render_general_metrics(
             _draw_grouped_panel(
                 canvas,
                 frame,
-                title=titles[metric],
                 categories=categories,
                 series=series,
-                ylabel="",
                 bar_fraction=0.82,
             )
-    return _build_pdf(canvas, width=width, height=height, title=spec.title, source_runs=source_runs)
+            _panel_title(canvas, frame, _METRIC_TITLES[metric])
+    return _build_pdf(
+        canvas,
+        width=width,
+        height=height,
+        title=_clean_title(spec.title),
+        source_runs=source_runs,
+    )
 
 
 def _render_accuracy_cost(
     spec: ArtifactSpec, data: dict[str, Any], source_runs: Sequence[str]
 ) -> bytes:
-    width, height = 740.0, 480.0
-    canvas, bottom = _start_figure(
-        width=width, height=height, title=spec.title, source_runs=source_runs
-    )
-    legend_y = height - 34
+    width, height = _DOUBLE_COLUMN_WIDTH, 300.0
+    canvas = _Canvas()
     _draw_legend(
         canvas,
-        legend_y,
+        height - 12.0,
         [
             ("zero-shot v2", _COLORS["dark"], "square"),
             ("PaddleOCR adaptado", _COLORS["blue"], "circle"),
@@ -1477,8 +1584,15 @@ def _render_accuracy_cost(
         ],
         width=width,
     )
-    baseline = [item for item in data["baseline"] if item["usd"] is not None]
-    adapted = [item for item in data["adapted"] if item["usd"] is not None]
+    baseline_all = list(data["baseline"])
+    adapted_all = list(data["adapted"])
+    excluded_count = sum(
+        1 for item in (*baseline_all, *adapted_all) if item["usd"] is None or item["usd"] <= 0
+    )
+    baseline = [item for item in baseline_all if item["usd"] is not None and item["usd"] > 0]
+    adapted = [item for item in adapted_all if item["usd"] is not None and item["usd"] > 0]
+    if not baseline and not adapted:
+        raise FiguresError(f"figure '{spec.id}': no positive cost points for log scale")
     all_costs = [item["usd"] for item in baseline] + [item["usd"] for item in adapted]
     all_cer = [item["metrics"]["cer"].estimate for item in baseline] + [
         item["metrics"]["cer"].estimate for item in adapted
@@ -1488,27 +1602,49 @@ def _render_accuracy_cost(
     if min_log == max_log:
         max_log += 1
     ymax = _nice_upper(all_cer)
-    frame = _Rect(62.0, width - 18.0, bottom + 18.0, height - 48.0)
+    left_margin = 54.0
+    right_margin = 12.0
+    bottom = 58.0
+    top = height - 46.0
+    frame = _Rect(left_margin, width - right_margin, bottom, top)
+    _panel_title(canvas, frame, "CER (%, menor é melhor)")
 
     def x_for(usd: float) -> float:
-        value = math.log10(max(usd, 1e-12))
+        value = math.log10(usd)
         return frame.left + (value - min_log) / (max_log - min_log) * frame.width
 
     def y_for(cer: float) -> float:
-        return frame.bottom + (cer / ymax) * frame.height
+        return frame.bottom + min(max(cer / ymax, 0.0), 1.0) * frame.height
 
-    _draw_y_axis(canvas, frame, 0.0, ymax, "CER (menor é melhor)")
+    _draw_y_axis(canvas, frame, 0.0, ymax, percent=True)
     for decade in range(min_log, max_log + 1):
         x = frame.left + (decade - min_log) / (max_log - min_log) * frame.width
         canvas.line(x, frame.bottom, x, frame.top, color=_COLORS["lightgray"], width=0.5)
-        canvas.text(x, frame.bottom - 11, f"1e{decade}", size=5.8, anchor="center")
+        canvas.text(
+            x,
+            frame.bottom - 11.0,
+            _fmt_cost_tick(10.0**decade),
+            size=_MIN_FONT_PT,
+            anchor="center",
+        )
     canvas.text(
         frame.left + frame.width / 2,
-        frame.bottom - 23,
+        frame.bottom - 23.0,
         "US$ por 1.000 páginas (escala log)",
-        size=6.3,
+        size=_MIN_FONT_PT,
         anchor="center",
     )
+    if excluded_count:
+        noun = "ponto" if excluded_count == 1 else "pontos"
+        suffix = "omitido" if excluded_count == 1 else "omitidos"
+        canvas.text(
+            width / 2,
+            6.0,
+            f"{excluded_count} {noun} sem custo válido (N/A) {suffix}",
+            size=_MIN_FONT_PT,
+            color=_COLORS["gray"],
+            anchor="center",
+        )
     for point in baseline:
         x, y = x_for(point["usd"]), y_for(point["metrics"]["cer"].estimate)
         canvas.rect(x - 2.6, y - 2.6, 5.2, 5.2, fill=_COLORS["dark"])
@@ -1521,7 +1657,13 @@ def _render_accuracy_cost(
         color = checkpoint_colors.get(point["checkpoint"], _COLORS["purple"])
         x, y = x_for(point["usd"]), y_for(point["metrics"]["cer"].estimate)
         canvas.circle(x, y, 2.7, fill=color)
-    return _build_pdf(canvas, width=width, height=height, title=spec.title, source_runs=source_runs)
+    return _build_pdf(
+        canvas,
+        width=width,
+        height=height,
+        title=_clean_title(spec.title),
+        source_runs=source_runs,
+    )
 
 
 def _render_axis_effect(
@@ -1530,10 +1672,8 @@ def _render_axis_effect(
     rows = data["rows"]
     axis = data["axis"]
     variants = data["variants"]
-    width, height = 900.0, 460.0
-    canvas, bottom = _start_figure(
-        width=width, height=height, title=spec.title, source_runs=source_runs
-    )
+    width, height = _DOUBLE_COLUMN_WIDTH, 390.0
+    canvas = _Canvas()
     variant_colors = {
         "none": _COLORS["gray"],
         "basic": _COLORS["blue"],
@@ -1545,7 +1685,7 @@ def _render_axis_effect(
     labels = VARIANT_LABELS if axis == "preprocessing" else RESOLUTION_LABELS
     _draw_legend(
         canvas,
-        height - 34,
+        height - 12.0,
         [
             (labels.get(variant, variant), variant_colors.get(variant, _COLORS["dark"]), "square")
             for variant in variants
@@ -1558,27 +1698,28 @@ def _render_axis_effect(
         if key not in cell_keys:
             cell_keys.append(key)
     categories = [
-        {"paddleocr": "Pad", "qwen-4b": "Q4B", "qwen-8b": "Q8B"}.get(checkpoint, checkpoint)
-        + "-"
-        + {"words": "w", "lines": "l", "paragraphs": "p"}.get(level, level)
+        f"{MODEL_LABELS.get(checkpoint, checkpoint)}\n{LEVEL_LABELS.get(level, level)}"
         for checkpoint, level in cell_keys
     ]
-    top = height - 60
-    gap = 34.0
-    left_margin = 50.0
-    right_margin = 16.0
-    panel_width = (width - left_margin - right_margin - gap) / 2
-    frame_cer = _Rect(left_margin, left_margin + panel_width, bottom + 18, top)
-    frame_em = _Rect(
-        left_margin + panel_width + gap,
-        left_margin + panel_width + gap + panel_width,
-        bottom + 18,
+    left_margin = 44.0
+    right_margin = 12.0
+    top = height - 44.0
+    panel_height = 120.0
+    gap = 54.0
+    frame_top = _Rect(
+        left_margin,
+        width - right_margin,
+        top - panel_height,
         top,
     )
-    for frame, metric, title in (
-        (frame_cer, "cer", "CER"),
-        (frame_em, "em80", "EM@80%"),
-    ):
+    lower_top = top - panel_height - gap
+    frame_bottom = _Rect(
+        left_margin,
+        width - right_margin,
+        lower_top - panel_height,
+        lower_top,
+    )
+    for frame, metric in ((frame_top, "cer"), (frame_bottom, "em80")):
         series = []
         for variant in variants:
             values: list[MetricValue] = []
@@ -1595,69 +1736,98 @@ def _render_axis_effect(
         _draw_grouped_panel(
             canvas,
             frame,
-            title=title,
             categories=categories,
             series=series,
-            ylabel="",
             bar_fraction=0.82,
         )
-    return _build_pdf(canvas, width=width, height=height, title=spec.title, source_runs=source_runs)
+        _panel_title(canvas, frame, _METRIC_TITLES[metric])
+    return _build_pdf(
+        canvas,
+        width=width,
+        height=height,
+        title=_clean_title(spec.title),
+        source_runs=source_runs,
+    )
 
 
 def _render_zero_shot_vs_adapted(
     spec: ArtifactSpec, data: dict[str, Any], source_runs: Sequence[str]
 ) -> bytes:
     rows = data["rows"]
-    width, height = 920.0, 470.0
-    canvas, bottom = _start_figure(
-        width=width, height=height, title=spec.title, source_runs=source_runs
-    )
+    width, height = _DOUBLE_COLUMN_WIDTH, 400.0
+    canvas = _Canvas()
     _draw_legend(
         canvas,
-        height - 32,
+        height - 12.0,
         [
             ("zero-shot v2", _COLORS["gray"], "square"),
             ("adaptado", _COLORS["blue"], "square"),
         ],
         width=width,
     )
-    categories = [_paired_short_label(row) for row in rows]
-    top = height - 60
-    gap = 34.0
-    left_margin = 50.0
-    right_margin = 16.0
-    panel_width = (width - left_margin - right_margin - gap) / 2
-    frame_cer = _Rect(left_margin, left_margin + panel_width, bottom + 18, top)
-    frame_em = _Rect(
-        left_margin + panel_width + gap,
-        left_margin + panel_width + gap + panel_width,
-        bottom + 18,
+    categories = [_paired_category_label(row) for row in rows]
+    left_margin = 44.0
+    right_margin = 12.0
+    top = height - 42.0
+    panel_height = 125.0
+    gap = 56.0
+    frame_cer = _Rect(
+        left_margin,
+        width - right_margin,
+        top - panel_height,
         top,
     )
+    lower_top = top - panel_height - gap
+    frame_em = _Rect(
+        left_margin,
+        width - right_margin,
+        lower_top - panel_height,
+        lower_top,
+    )
     max_cer = max(
-        row["baseline_metrics"]["cer"].high
-        if row["adapted_metrics"] is None
-        else max(row["baseline_metrics"]["cer"].high, row["adapted_metrics"]["cer"].high)
+        max(
+            row["baseline_metrics"]["cer"].estimate,
+            row["baseline_metrics"]["cer"].high,
+            *(
+                [0.0]
+                if row["adapted_metrics"] is None
+                else [
+                    row["adapted_metrics"]["cer"].estimate,
+                    row["adapted_metrics"]["cer"].high,
+                ]
+            ),
+        )
         for row in rows
     )
     max_em = max(
-        row["baseline_metrics"]["em80"].high
-        if row["adapted_metrics"] is None
-        else max(row["baseline_metrics"]["em80"].high, row["adapted_metrics"]["em80"].high)
+        max(
+            row["baseline_metrics"]["em80"].estimate,
+            row["baseline_metrics"]["em80"].high,
+            *(
+                [0.0]
+                if row["adapted_metrics"] is None
+                else [
+                    row["adapted_metrics"]["em80"].estimate,
+                    row["adapted_metrics"]["em80"].high,
+                ]
+            ),
+        )
         for row in rows
     )
-    for frame, metric, title, ymax in (
-        (frame_cer, "cer", "CER", _nice_upper([max_cer])),
-        (frame_em, "em80", "EM@80%", _nice_upper([max_em])),
+    for frame, metric, ymax in (
+        (frame_cer, "cer", _nice_upper([max_cer])),
+        (frame_em, "em80", _nice_upper([max_em])),
     ):
-        _draw_y_axis(canvas, frame, 0.0, ymax, "")
-        canvas.text(frame.left, frame.top + 16, title, size=8.0, bold=True)
+        _draw_y_axis(canvas, frame, 0.0, ymax, percent=True)
+        _panel_title(canvas, frame, _METRIC_TITLES[metric])
         count = max(len(rows), 1)
         group_width = frame.width / count
         bar_width = group_width * 0.34
+        max_chars = max(1, int(group_width / (_MIN_FONT_PT * 0.55)))
+        centers = [frame.left + group_width * (index + 0.5) for index in range(len(rows))]
+        _draw_category_labels(canvas, frame, centers, categories, max_chars=max_chars)
         for index, row in enumerate(rows):
-            center = frame.left + group_width * (index + 0.5)
-            canvas.text(center, frame.bottom - 11, categories[index], size=5.0, anchor="center")
+            center = centers[index]
             baseline = row["baseline_metrics"][metric]
             adapted = None if row["adapted_metrics"] is None else row["adapted_metrics"][metric]
             for offset, value, color in (
@@ -1667,43 +1837,61 @@ def _render_zero_shot_vs_adapted(
                 if value is None:
                     canvas.text(
                         center + offset,
-                        frame.bottom + 3,
+                        frame.bottom + 5.0,
                         "N/A",
-                        size=5.2,
+                        size=_MIN_FONT_PT,
                         color=_COLORS["gray"],
                         anchor="center",
                     )
                     continue
                 x = center + offset - bar_width / 2
-                height_bar = (value.estimate / ymax) * frame.height
-                canvas.rect(x, frame.bottom, bar_width, height_bar, fill=color)
-                y_low = frame.bottom + (value.low / ymax) * frame.height
-                y_high = frame.bottom + min(frame.height, (value.high / ymax) * frame.height)
+                bar_height = min(max(value.estimate / ymax, 0.0), 1.0) * frame.height
+                if bar_height > 0:
+                    canvas.rect(x, frame.bottom, bar_width, bar_height, fill=color)
+                else:
+                    canvas.line(
+                        x,
+                        frame.bottom,
+                        x + bar_width,
+                        frame.bottom,
+                        color=color,
+                        width=0.8,
+                    )
+                y_low = frame.bottom + min(max(value.low / ymax, 0.0), 1.0) * frame.height
+                y_high = frame.bottom + min(max(value.high / ymax, 0.0), 1.0) * frame.height
                 cx = x + bar_width / 2
+                canvas.line(cx, y_low, cx, y_high, color=_COLORS["dark"], width=0.5)
                 canvas.line(
-                    cx,
-                    max(frame.bottom, y_low),
-                    cx,
-                    max(frame.bottom, y_high),
+                    cx - 1.4,
+                    y_high,
+                    cx + 1.4,
+                    y_high,
                     color=_COLORS["dark"],
                     width=0.5,
                 )
-    return _build_pdf(canvas, width=width, height=height, title=spec.title, source_runs=source_runs)
+                canvas.line(
+                    cx - 1.4,
+                    y_low,
+                    cx + 1.4,
+                    y_low,
+                    color=_COLORS["dark"],
+                    width=0.5,
+                )
+    return _build_pdf(
+        canvas,
+        width=width,
+        height=height,
+        title=_clean_title(spec.title),
+        source_runs=source_runs,
+    )
 
 
-def _paired_short_label(row: Mapping[str, Any]) -> str:
-    family = row["family"]
-    track = row["track"]
-    level = row["level"]
-    level_code = {"words": "w", "lines": "l", "paragraphs": "p"}.get(level, level)
-    if family == "trocr":
-        return f"TrOCR-{level_code}"
-    if family == "paddleocr":
-        return f"Pad-{level_code}"
-    if family == "qwen-4b":
-        return f"Q4B-{level_code}"
-    suffix = "m" if track == "melhor esforço" else "c"
-    return f"Q8B{suffix}-{level_code}"
+def _paired_category_label(row: Mapping[str, Any]) -> str:
+    family = str(row["model"])
+    label = MODEL_LABELS.get(family, str(row["label"]))
+    track = str(row["track"])
+    level = LEVEL_LABELS.get(str(row["level"]), str(row["level"]))
+    return f"{label}\n{track}\n{level}"
 
 
 # ---------------------------------------------------------------------------
@@ -1728,14 +1916,128 @@ def _tex(value: object) -> str:
     return "".join(replacements.get(char, char) for char in text)
 
 
-def _fmt_metric(value: MetricValue) -> str:
-    return f"{value.estimate:.3f} ({value.low:.3f}--{value.high:.3f})"
+def _sample_values(data: Mapping[str, Any]) -> list[int]:
+    values: list[int] = []
+    rows = data.get("rows")
+    if isinstance(rows, list):
+        for row in rows:
+            if not isinstance(row, Mapping):
+                continue
+            for key in ("samples", "baseline_samples"):
+                value = row.get(key)
+                if _is_number(value):
+                    values.append(int(round(float(cast("int | float", value)))))
+    for key in ("baseline", "adapted"):
+        items = data.get(key)
+        if isinstance(items, list):
+            for item in items:
+                if not isinstance(item, Mapping):
+                    continue
+                value = item.get("samples")
+                if _is_number(value):
+                    values.append(int(round(float(cast("int | float", value)))))
+    return values
 
 
-def _format_cost(value: float | None) -> str:
-    if value is None:
-        return "N/A"
-    return f"{value:.4f}"
+def _n_phrase(data: Mapping[str, Any]) -> str:
+    values = _sample_values(data)
+    if not values:
+        return "n = 1"
+    low, high = min(values), max(values)
+    if low == high:
+        return f"n = {_fmt_int(low)}"
+    return f"n = {_fmt_int(low)} a {_fmt_int(high)}"
+
+
+def _training_n_phrase(data: Mapping[str, Any]) -> str:
+    samples = data.get("samples")
+    if _is_number(samples) and int(cast("int | float", samples)) > 0:
+        count = int(cast("int | float", samples))
+        return f"n = {_fmt_int(count)} recortes de linha"
+    epochs = len(data["history"])
+    noun = "época" if epochs == 1 else "épocas"
+    return f"n = {epochs} {noun}"
+
+
+def _caption(spec: ArtifactSpec, data: Mapping[str, Any], label: str) -> str:
+    title = _clean_title(spec.title).rstrip(".")
+    kind = spec.kind
+    is_table = label == "table"
+    if kind == "training_curve":
+        shown = (
+            "Perda de treino e de validação e CER de validação por época; "
+            "IC 95% não se aplica a curvas de treino"
+        )
+        n_phrase = _training_n_phrase(data)
+    elif kind == "general_metrics":
+        if is_table:
+            shown = (
+                "Valores em percentual de EM, EM@80%, CER e WER por modelo e nível, "
+                "com IC 95% por cluster bootstrap na página"
+            )
+        else:
+            shown = (
+                "Barras agrupadas por modelo e nível para EM, EM@80%, CER e WER; "
+                "barras = estimativa pontual e hastes = IC 95% por cluster bootstrap na página"
+            )
+        n_phrase = _n_phrase(data)
+    elif kind == "accuracy_cost":
+        if is_table:
+            shown = (
+                "CER e EM@80% em percentual com IC 95% por cluster bootstrap e custo em "
+                "US$ por 1.000 páginas"
+            )
+        else:
+            shown = (
+                "CER (menor é melhor) em função do custo em US$ por 1.000 páginas, em escala "
+                "logarítmica; IC 95% por cluster bootstrap na página e pontos sem custo válido "
+                "omitidos e indicados"
+            )
+        n_phrase = _n_phrase(data)
+    elif kind == "preprocessing_effect":
+        axis_label = _AXIS_LABELS["preprocessing"]
+        if is_table:
+            shown = (
+                f"Variantes de {axis_label} por modelo e nível, com CER e EM@80% em percentual "
+                "e IC 95% por cluster bootstrap na página"
+            )
+        else:
+            shown = (
+                f"Efeito das variantes de {axis_label} sobre CER e EM@80% por modelo e nível; "
+                "barras = estimativa e hastes = IC 95% por cluster bootstrap na página"
+            )
+        n_phrase = _n_phrase(data)
+    elif kind == "resolution_effect":
+        axis_label = _AXIS_LABELS["resolution"]
+        if is_table:
+            shown = (
+                f"Níveis de {axis_label} por modelo e nível, com CER e EM@80% em percentual "
+                "e IC 95% por cluster bootstrap na página"
+            )
+        else:
+            shown = (
+                f"Efeito dos níveis de {axis_label} sobre CER e EM@80% por modelo e nível; "
+                "barras = estimativa e hastes = IC 95% por cluster bootstrap na página"
+            )
+        n_phrase = _n_phrase(data)
+    elif kind == "zero_shot_vs_adapted":
+        if is_table:
+            shown = (
+                "Comparação entre zero-shot v2 e adaptado por modelo e nível, com valores em "
+                "percentual e IC 95% por cluster bootstrap na página; células não aplicáveis "
+                "aparecem como --"
+            )
+        else:
+            shown = (
+                "Comparação entre zero-shot v2 e adaptado por modelo e nível para CER e EM@80%; "
+                "barras = estimativa e hastes = IC 95% por cluster bootstrap na página; "
+                "células não aplicáveis aparecem como N/A"
+            )
+        n_phrase = _n_phrase(data)
+    else:
+        shown = "Valores com IC 95% por cluster bootstrap na página"
+        n_phrase = _n_phrase(data)
+    return f"{title}. {shown}; {n_phrase}."
 
 
 def _source_comment(source_runs: Sequence[str]) -> list[str]:
@@ -1745,16 +2047,22 @@ def _source_comment(source_runs: Sequence[str]) -> list[str]:
     ]
 
 
-def _render_figure_wrapper(spec: ArtifactSpec, source_runs: Sequence[str]) -> str:
+def _render_figure_wrapper(
+    spec: ArtifactSpec, data: Mapping[str, Any], source_runs: Sequence[str]
+) -> str:
+    wide = spec.kind in _WIDE_FIGURE_KINDS
+    environment = "figure*" if wide else "figure"
+    width_option = r"\textwidth" if wide else r"\linewidth"
+    caption = _caption(spec, data, "figure")
     lines = [
         *_source_comment(source_runs),
         f"% figure-id: {spec.id}",
-        "\\begin{figure}[t]",
+        f"\\begin{{{environment}}}[t]",
         "\\centering",
-        f"\\includegraphics[width=\\linewidth]{{figures/{spec.id}.pdf}}",
-        f"\\caption{{{_tex(spec.title)}}}",
+        f"\\includegraphics[width={width_option}]{{figures/{spec.id}.pdf}}",
+        f"\\caption{{{_tex(caption)}}}",
         f"\\label{{fig:{spec.id}}}",
-        "\\end{figure}",
+        f"\\end{{{environment}}}",
         "",
     ]
     return "\n".join(lines)
@@ -1780,65 +2088,78 @@ def _render_table(spec: ArtifactSpec, data: dict[str, Any], source_runs: Sequenc
 def _render_general_metrics_table(
     spec: ArtifactSpec, data: dict[str, Any], source_runs: Sequence[str]
 ) -> str:
+    caption = _caption(spec, data, "table")
     lines = [
         *_source_comment(source_runs),
-        "\\begin{table}[t]",
+        "\\begin{table*}[t]",
         "\\centering",
-        f"\\caption{{{_tex(spec.title)}}}",
+        f"\\caption{{{_tex(caption)}}}",
         f"\\label{{tab:{spec.id}}}",
-        "\\small",
-        "\\begin{tabular}{llrlllll}",
+        "\\scriptsize",
+        "\\setlength{\\tabcolsep}{3pt}",
+        "\\begin{tabular}{llrllll}",
         "\\hline",
         "Modelo & Nível & $n$ & EM (IC 95\\%) & EM@80\\% (IC 95\\%) & CER (IC 95\\%) & "
-        "WER (IC 95\\%) & Execução \\\\",
+        "WER (IC 95\\%) \\\\",
         "\\hline",
     ]
     for row in data["rows"]:
         metrics = row["metrics"]
         lines.append(
             f"{_tex(MODEL_LABELS[row['model']])} & {_tex(LEVEL_LABELS[row['level']])} & "
-            f"{int(row['samples'])} & {_fmt_metric(metrics['em'])} & "
-            f"{_fmt_metric(metrics['em80'])} & {_fmt_metric(metrics['cer'])} & "
-            f"{_fmt_metric(metrics['wer'])} & \\texttt{{{_tex(row['run'])}}} \\\\"
-            f" % source-runs: {row['run']}"
+            f"{int(row['samples'])} & {_tex(_fmt_metric(metrics['em']))} & "
+            f"{_tex(_fmt_metric(metrics['em80']))} & {_tex(_fmt_metric(metrics['cer']))} & "
+            f"{_tex(_fmt_metric(metrics['wer']))} \\\\ % source-runs: {row['run']}"
         )
-    lines.extend(["\\hline", "\\end{tabular}", "\\end{table}", ""])
+    lines.extend(["\\hline", "\\end{tabular}", "\\end{table*}", ""])
     return "\n".join(lines)
 
 
 def _render_accuracy_cost_table(
     spec: ArtifactSpec, data: dict[str, Any], source_runs: Sequence[str]
 ) -> str:
+    caption = _caption(spec, data, "table")
     lines = [
         *_source_comment(source_runs),
-        "\\begin{longtable}{lllllrrll}",
-        f"\\caption{{{_tex(spec.title)}}}\\label{{tab:{spec.id}}} \\\\",
+        "\\begin{table*}[t]",
+        "\\centering",
+        f"\\caption{{{_tex(caption)}}}",
+        f"\\label{{tab:{spec.id}}}",
+        "\\scriptsize",
+        "\\setlength{\\tabcolsep}{1.5pt}",
+        "\\begin{tabular}{lllrlll}",
         "\\hline",
-        "Origem & Checkpoint & Variante & Resolução & Nível & $n$ & CER (IC 95\\%) & "
-        "EM@80\\% (IC 95\\%) & US\\$/1.000 pág. \\\\",
+        "Modelo / condição & Nível & $n$ & CER & EM@80\\% & US\\$ \\\\",
         "\\hline",
-        "\\endhead",
     ]
     for point in data["baseline"]:
         metrics = point["metrics"]
+        condition = f"{MODEL_LABELS[point['model']]} (zero-shot v2)"
         lines.append(
-            f"zero-shot v2 & {_tex(MODEL_LABELS[point['model']])} & -- & -- & "
-            f"{_tex(LEVEL_LABELS[point['level']])} & {int(point['samples'])} & "
-            f"{_fmt_metric(metrics['cer'])} & {_fmt_metric(metrics['em80'])} & "
-            f"{_format_cost(point['usd'])} \\\\ % source-runs: {point['run']}"
+            f"{_tex(condition)} & {_tex(LEVEL_LABELS[point['level']])} & "
+            f"{int(point['samples'])} & {_tex(_fmt_metric(metrics['cer']))} & "
+            f"{_tex(_fmt_metric(metrics['em80']))} & {_format_cost(point['usd'])} \\\\"
+            f" % source-runs: {point['run']}"
         )
     for point in data["adapted"]:
         metrics = point["metrics"]
-        variant = "" if point["variant"] is None else str(point["variant"])
-        resolution = "" if point["resolution"] is None else str(point["resolution"])
+        axis_label = _AXIS_LABELS.get(str(point["axis"]), str(point["axis"]))
+        if point["axis"] == "preprocessing":
+            adjustment = VARIANT_LABELS.get(str(point["variant"]), str(point["variant"]))
+        else:
+            adjustment = RESOLUTION_LABELS.get(str(point["resolution"]), str(point["resolution"]))
+        condition = (
+            f"{MODEL_LABELS.get(point['checkpoint'], point['checkpoint'])} — "
+            f"{axis_label}: {adjustment}"
+        )
         lines.append(
-            f"{_tex(point['axis'])} & {_tex(point['checkpoint'])} & {_tex(variant)} & "
-            f"{_tex(resolution)} & {_tex(LEVEL_LABELS.get(point['level'], point['level']))} & "
-            f"{int(point['samples'])} & {_fmt_metric(metrics['cer'])} & "
-            f"{_fmt_metric(metrics['em80'])} & {_format_cost(point['usd'])} \\\\"
+            f"{_tex(condition)} & "
+            f"{_tex(LEVEL_LABELS.get(point['level'], point['level']))} & "
+            f"{int(point['samples'])} & {_tex(_fmt_metric(metrics['cer']))} & "
+            f"{_tex(_fmt_metric(metrics['em80']))} & {_format_cost(point['usd'])} \\\\"
             f" % source-runs: {point['run']}"
         )
-    lines.extend(["\\hline", "\\end{longtable}", ""])
+    lines.extend(["\\hline", "\\end{tabular}", "\\end{table*}", ""])
     return "\n".join(lines)
 
 
@@ -1847,66 +2168,88 @@ def _render_axis_effect_table(
 ) -> str:
     axis = data["axis"]
     header_variant = "Variante" if axis == "preprocessing" else "Resolução"
+    labels = VARIANT_LABELS if axis == "preprocessing" else RESOLUTION_LABELS
+    caption = _caption(spec, data, "table")
     lines = [
         *_source_comment(source_runs),
-        "\\begin{table}[t]",
+        "\\begin{table*}[t]",
         "\\centering",
-        f"\\caption{{{_tex(spec.title)}}}",
+        f"\\caption{{{_tex(caption)}}}",
         f"\\label{{tab:{spec.id}}}",
-        "\\small",
-        "\\begin{tabular}{lllrlll}",
+        "\\scriptsize",
+        "\\setlength{\\tabcolsep}{1.5pt}",
+        "\\begin{tabular}{lllrll}",
         "\\hline",
-        f"Checkpoint & Nível & {header_variant} & $n$ & CER (IC 95\\%) & "
-        "EM@80\\% (IC 95\\%) & Execução \\\\",
+        f"Modelo & Nível & {header_variant} & $n$ & CER & EM@80\\% \\\\",
         "\\hline",
     ]
     for row in data["rows"]:
         metrics = row["metrics"]
         lines.append(
-            f"{_tex(row['checkpoint'])} & {_tex(row['level'])} & {_tex(row['variant'])} & "
-            f"{int(row['samples'])} & {_fmt_metric(metrics['cer'])} & "
-            f"{_fmt_metric(metrics['em80'])} & \\texttt{{{_tex(row['run'])}}} \\\\"
+            f"{_tex(MODEL_LABELS.get(row['checkpoint'], row['checkpoint']))} & "
+            f"{_tex(LEVEL_LABELS.get(row['level'], row['level']))} & "
+            f"{_tex(labels.get(row['variant'], row['variant']))} & "
+            f"{int(row['samples'])} & {_tex(_fmt_metric(metrics['cer']))} & "
+            f"{_tex(_fmt_metric(metrics['em80']))} \\\\"
             f" % source-runs: {row['run']}"
         )
-    lines.extend(["\\hline", "\\end{tabular}", "\\end{table}", ""])
+    lines.extend(["\\hline", "\\end{tabular}", "\\end{table*}", ""])
     return "\n".join(lines)
+
+
+def _table_metric_header(name: str, track: str) -> str:
+    return f"\\begin{{tabular}}[b]{{@{{}}c@{{}}}}{name}\\\\{track}\\\\(IC 95\\%)\\end{{tabular}}"
 
 
 def _render_zero_shot_vs_adapted_table(
     spec: ArtifactSpec, data: dict[str, Any], source_runs: Sequence[str]
 ) -> str:
+    caption = _caption(spec, data, "table")
     lines = [
         *_source_comment(source_runs),
         "\\begin{table*}[t]",
         "\\centering",
-        f"\\caption{{{_tex(spec.title)}}}",
+        f"\\caption{{{_tex(caption)}}}",
         f"\\label{{tab:{spec.id}}}",
         "\\scriptsize",
-        "\\setlength{\\tabcolsep}{2.5pt}",
-        "\\begin{tabular}{lllrrlllllll}",
+        "\\setlength{\\tabcolsep}{1.5pt}",
+        "\\begin{tabular}{llrllllll}",
         "\\hline",
-        "Modelo & Trilha & Nível & $n$ & CER zs (IC 95\\%) & CER adaptado (IC 95\\%) & "
-        "EM@80\\% zs & EM@80\\% adaptado & EM zs & EM adaptado & "
-        "Execução zero-shot & Execução adaptada \\\\",
+        "Modelo & Nível & $n$ & "
+        + _table_metric_header("CER (\\%)", "zero-shot")
+        + " & "
+        + _table_metric_header("CER (\\%)", "adaptado")
+        + " & "
+        + _table_metric_header("EM@80\\% (\\%)", "zero-shot")
+        + " & "
+        + _table_metric_header("EM@80\\% (\\%)", "adaptado")
+        + " & "
+        + _table_metric_header("EM (\\%)", "zero-shot")
+        + " & "
+        + _table_metric_header("EM (\\%)", "adaptado")
+        + " \\\\",
         "\\hline",
     ]
     for row in data["rows"]:
         base = row["baseline_metrics"]
         adapted = row["adapted_metrics"]
         adapted_text = {
-            name: "--" if adapted is None else _fmt_metric(adapted[name])
+            name: "--" if adapted is None else _tex(_fmt_metric_compact(adapted[name]))
             for name in ("cer", "em80", "em")
         }
-        adapted_run = "--" if row["adapted_run"] is None else _tex(row["adapted_run"])
+        model_block = (
+            "\\begin{tabular}[c]{@{}l@{}}"
+            f"{_tex(MODEL_LABELS.get(row['model'], row['label']))}\\\\"
+            f"{_tex(row['track'])}"
+            "\\end{tabular}"
+        )
         lines.append(
-            f"{_tex(row['label'])} & {_tex(row['track'])} & "
+            f"{model_block} & "
             f"{_tex(LEVEL_LABELS.get(row['level'], row['level']))} & {int(row['samples'])} & "
-            f"{_fmt_metric(base['cer'])} & {adapted_text['cer']} & "
-            f"{_fmt_metric(base['em80'])} & {adapted_text['em80']} & "
-            f"{_fmt_metric(base['em'])} & {adapted_text['em']} & "
-            f"\\texttt{{{_tex(row['baseline_run'])}}} & "
-            f"\\texttt{{{adapted_run}}} \\\\ % source-runs: {row['baseline_run']}, "
-            f"{row['adapted_run'] or 'none'}"
+            f"{_tex(_fmt_metric_compact(base['cer']))} & {adapted_text['cer']} & "
+            f"{_tex(_fmt_metric_compact(base['em80']))} & {adapted_text['em80']} & "
+            f"{_tex(_fmt_metric_compact(base['em']))} & {adapted_text['em']} \\\\"
+            f" % source-runs: {row['baseline_run']}, {row['adapted_run'] or 'none'}"
         )
     lines.extend(["\\hline", "\\end{tabular}", "\\end{table*}", ""])
     return "\n".join(lines)
@@ -1915,22 +2258,24 @@ def _render_zero_shot_vs_adapted_table(
 def _render_training_curve_table(
     spec: ArtifactSpec, data: dict[str, Any], source_runs: Sequence[str]
 ) -> str:
+    caption = _caption(spec, data, "table")
     lines = [
         *_source_comment(source_runs),
         "\\begin{table}[t]",
         "\\centering",
-        f"\\caption{{{_tex(spec.title)}}}",
+        f"\\caption{{{_tex(caption)}}}",
         f"\\label{{tab:{spec.id}}}",
         "\\small",
         "\\begin{tabular}{rrrr}",
         "\\hline",
-        "Época & train\\_loss & val\\_loss & val\\_CER \\\\",
+        "Época & Perda de treino & Perda de validação & CER de validação (\\%) \\\\",
         "\\hline",
     ]
     for row in data["history"]:
         lines.append(
-            f"{int(row['epoch'])} & {row['train_loss']:.4f} & {row['val_loss']:.4f} & "
-            f"{row['val_cer']:.4f} \\\\ % source-runs: {data['run']}"
+            f"{_fmt_epoch(row['epoch'])} & {_fmt_decimal(row['train_loss'], 4)} & "
+            f"{_fmt_decimal(row['val_loss'], 4)} & {_fmt_pct(row['val_cer'])} \\\\"
+            f" % source-runs: {data['run']}"
         )
     lines.extend(["\\hline", "\\end{tabular}", "\\end{table}", ""])
     return "\n".join(lines)
