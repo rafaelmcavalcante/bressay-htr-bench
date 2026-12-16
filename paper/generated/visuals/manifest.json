@@ -1,0 +1,223 @@
+{
+  "artifacts": [
+    {
+      "criterion": "um recorte limpo por nível (words, lines, paragraphs, pages), split test, ordem determinística seed=42, desempate estável por sample_id/page/image, evitando página e escritor repetidos quando há alternativa",
+      "id": "level-samples",
+      "kind": "level_samples",
+      "path": "level-samples.pdf",
+      "selections": [
+        {
+          "criterion": "um recorte limpo por nível (words, lines, paragraphs, pages), split test, ordem determinística seed=42, desempate estável por sample_id/page/image, evitando página e escritor repetidos quando há alternativa",
+          "image": "data/words/1678-067/1678-067-02-04-04.png",
+          "level": "words",
+          "page": "1678-067",
+          "reference": "exemplo",
+          "repeat_reason": null,
+          "sample_id": "1678-067-02-04-04",
+          "selection": "seeded-rank(sha256 seed=42 + critério + sample_id); desempate por sample_id/page/image; evita página/escritor repetido",
+          "source": "results/zero-shot/samples.jsonl",
+          "writer": "1678"
+        },
+        {
+          "criterion": "um recorte limpo por nível (words, lines, paragraphs, pages), split test, ordem determinística seed=42, desempate estável por sample_id/page/image, evitando página e escritor repetidos quando há alternativa",
+          "image": "data/lines/0773-034/0773-034-05-03.png",
+          "level": "lines",
+          "page": "0773-034",
+          "reference": "recurso em diagnóstico, não podendo ser responsável por ele. O médico, porém, consegue verificar sinais",
+          "repeat_reason": null,
+          "sample_id": "0773-034-05-03",
+          "selection": "seeded-rank(sha256 seed=42 + critério + sample_id); desempate por sample_id/page/image; evita página/escritor repetido",
+          "source": "results/zero-shot/samples.jsonl",
+          "writer": "0773"
+        },
+        {
+          "criterion": "um recorte limpo por nível (words, lines, paragraphs, pages), split test, ordem determinística seed=42, desempate estável por sample_id/page/image, evitando página e escritor repetidos quando há alternativa",
+          "image": "data/paragraphs/0697-088/0697-088-02.png",
+          "level": "paragraphs",
+          "page": "0697-088",
+          "reference": "As doenças que acometem a saúde mental, são observadas de forma preconceituosa\npela população brasileira, a qual, por meios culturais, relaciona-as com termos pejorativos,\nque são incrustados no cotidiano, como é o caso da palavra manicômio, o qual vincula-\nse a um local ruim, onde eram destinadas pessoas sem sanidade mental, chamadas de lou-\ncos, pelo pouco esclarecimento da época. Dessa forma, é essencial que se promova uma\nimagem mais humanizada e próxima, das enfermidades mentais e suas atribuições.",
+          "repeat_reason": null,
+          "sample_id": "0697-088-02",
+          "selection": "seeded-rank(sha256 seed=42 + critério + sample_id); desempate por sample_id/page/image; evita página/escritor repetido",
+          "source": "results/zero-shot/samples.jsonl",
+          "writer": "0697"
+        },
+        {
+          "criterion": "um recorte limpo por nível (words, lines, paragraphs, pages), split test, ordem determinística seed=42, desempate estável por sample_id/page/image, evitando página e escritor repetidos quando há alternativa",
+          "image": "data/pages/0961-046/0961-046.png",
+          "level": "pages",
+          "page": "0961-046",
+          "reference": "Preocupante. Essa é a palavra que melhor define o estigma associado às doenças mentais na sociedade brasileira. Isso pode ser\nafirmado, pois, motivado por diferentes fatores, esse preconceito gera prejuízos tanto para o indivíduo quanto para a socie-\ndade. Portanto, medidas responsáveis por alterar esse estigma devem ser apresentadas.\n\nInicialmente, é fundamental destacar causas do preconceito relacionado a doenças mentais. Um fator a se considerar é\na falta de informação de grande parte da população brasileira sobre saúde mental. Isso ocorre, pois, por ser um tema tabú,\nhá pouca - ou inexistente - discussão sobre a temática tanto em ambientes escolares quanto em ambientes familiares. Esse tabú\nrelaciona-se diretamente à falta de conhecimento acerca de saúde mental desde o início da humanidade - na Idade Média, por\nexemplo, ligava-se transtorno bipolar e depressão à ausência de religiosidade. Outro fator importante é o pouco investi-\nmento governamental na área. Embora o acesso à saúde seja um direito garantido pela Constituição Brasileira, o acesso\ngratuito a tratamento com psicólogos e psiquiatras não é efetivo e foi dificultado, ainda mais, em 2020, quando ocor-\nreram cortes de verba destinados a esse setor da saúde. Isso acontece, porque, apesar de existente na legislação, não\nhá fiscalização para a efetivação desse diretto, permitindo a não garantía da Constituição. Essa ideia relaciona-se à\nteoria da filósofa Hannah Arendt que, em sua obra \"A Condição Humana\", diz que uma lei sem fiscalização é ineficiente, assim\ncomo fronteiras territoriais não defendem inteiramente um país contra invasões externas, isto é, a existência da Constituição\nnão garante acesso aos direitos estabelecidos sem a efetivação legal.\n\nConsequentemente, diferentes prejuízos são gerados tanto ao indivíduo quanto à sociedade. Em primeiro lugar, a ausên-\ncia de diagnóstico e de tratamento de doenças mentais pode gerar malefícios individuais que vão desde defasagem educacional\naté a morte. Um exemplo disso é o Transtorno de Deficit de Atenção e hiperatividade (tdah) que dificulta a concentração\ndo indivíduo em períodos médios e longos de tempo, podendo afetar a aprendizagem na ausência de tratamento, e a Depressão, a\nqual, em estágios avançados e sem acompanhamento psicológico, pode levar o indivíduo a cometer suicídio. Em segundo lugar, o\nnão diagnóstico e tratamento desse tipo de doença gera prejuízos econômicos ao país tanto por perda de produtividade -\ncomo em casos de tdah - quanto por afastamentos por doenças associadas, como gastrite em indivíduos com transtorno de\nansiedade. Segundo dados divulgados pela Organização Mundial da Saúde (oms), cerca de 1 trilhão de dólares são perdi-\ndos mundialmente todos os anos como resultado de transtornos mentais, dinheiro que poderia ser investido em saúde, por exemplo\n\nDiante disso, o Governo deve educar a população sobre a importância da saúde mental por meio de programas sobre a\ntemática. Esses programas devem ser realizados em escolas, em empresas públicas e na mídia por psiquiatras e psicólogos,\nem que esses profissionais informem sobre as doenças mentais e a importância do tratamento e auxiliem na procura de\natendimento. Isso deve ser feito a fim de reduzir o estigma sobre a temática. Além disso, o Governo deve ampliar o acesso\nao tratamento de doenças mentais por meio de investimento na área, aumentando o número de psicólogos da rede pública e\ncontratando profissionais da área em escolas e empresas.",
+          "repeat_reason": null,
+          "sample_id": "0961-046",
+          "selection": "seeded-rank(sha256 seed=42 + critério + sample_id); desempate por sample_id/page/image; evita página/escritor repetido",
+          "source": "results/page-samples.jsonl",
+          "writer": "0961"
+        }
+      ],
+      "sha256": "b5e05f66c6f9f8f13540593eb931a90565def0e33feba7aa3ac9e2c52b15a475",
+      "source_runs": [],
+      "sources": {
+        "page_samples": "results/page-samples.jsonl",
+        "samples": "results/zero-shot/samples.jsonl"
+      },
+      "title": "Amostras do BRESSAY nos quatro níveis com gabarito",
+      "type": "figure"
+    },
+    {
+      "criteria": {
+        "em_vs_em80": "run Qwen 8B linhas: EM=0 e EM@80%=1 (similaridade >=0.80), predição não vazia e sem trecho ilegível",
+        "illegible": "run Qwen 8B linhas: referência contém anotação ilegível @@?*@@",
+        "long_line_collapse": "run PaddleOCR linhas: referência >=120 caracteres, EM=0 e predição normalizada <=20% da referência, sem trecho ilegível",
+        "success": "run Qwen 8B linhas: EM=1 e EM@80%=1; referência e predição não vazias após normalização; sem trecho ilegível",
+        "vlm_hallucination": "run Qwen 8B linhas: EM=0, EM@80%=0, similaridade <=0.35, predição não vazia, referência curta (<120) e sem trecho ilegível"
+      },
+      "criterion": "cinco casos rotulados (acerto, colapso de linha longa do PaddleOCR, alucinação/erro do VLM, trecho ilegível e diferença EM vs EM@80%), cada um com critério explícito, run/fonte registrados, seed=42 e desempate determinístico; evita página/escritor repetido quando há alternativa",
+      "id": "qualitative-examples",
+      "kind": "qualitative_examples",
+      "path": "qualitative-examples.pdf",
+      "selections": [
+        {
+          "criterion": "run Qwen 8B linhas: EM=1 e EM@80%=1; referência e predição não vazias após normalização; sem trecho ilegível",
+          "em": 1.0,
+          "em80": 1.0,
+          "has_illegible": false,
+          "image": "data/lines/8135-037/8135-037-03-07.png",
+          "image_omitted": null,
+          "kind": "success",
+          "label": "Acerto — Qwen 8B (linhas)",
+          "level": "lines",
+          "page": "8135-037",
+          "prediction": "gramas que utilizem do cinema para a construção de um eficiente sistema educacional.",
+          "reference": "gramas que utilizem do cinema para a construção de um eficiente sistema educacional.",
+          "repeat_reason": null,
+          "run": "zs-v2-qwen-8b-lines-gpu",
+          "sample_id": "8135-037-03-07",
+          "selection": "seeded-rank(sha256 seed=42 + critério + sample_id); desempate por sample_id/page/image; evita página/escritor repetido",
+          "similarity": 1.0,
+          "source": "results/zs-v2-qwen-8b-lines-gpu/predictions.parquet",
+          "writer": "8135"
+        },
+        {
+          "criterion": "run PaddleOCR linhas: referência >=120 caracteres, EM=0 e predição normalizada <=20% da referência, sem trecho ilegível",
+          "em": 0.0,
+          "em80": 0.0,
+          "has_illegible": false,
+          "image": "data/lines/1494-039/1494-039-03-08.png",
+          "image_omitted": null,
+          "kind": "long_line_collapse",
+          "label": "Colapso de linha longa — PaddleOCR",
+          "level": "lines",
+          "page": "1494-039",
+          "prediction": "",
+          "reference": "valorizando apenas o conteúdo teórico. Dessa maneira, são necessárias medidas no setor educacional para mudar esse cenário.",
+          "repeat_reason": null,
+          "run": "zs-v2-paddleocr-lines-gpu",
+          "sample_id": "1494-039-03-08",
+          "selection": "seeded-rank(sha256 seed=42 + critério + sample_id); desempate por sample_id/page/image; evita página/escritor repetido",
+          "similarity": 0.0,
+          "source": "results/zs-v2-paddleocr-lines-gpu/predictions.parquet",
+          "writer": "1494"
+        },
+        {
+          "criterion": "run Qwen 8B linhas: EM=0, EM@80%=0, similaridade <=0.35, predição não vazia, referência curta (<120) e sem trecho ilegível",
+          "em": 0.0,
+          "em80": 0.0,
+          "has_illegible": false,
+          "image": "data/lines/2671-028/2671-028-04-07.png",
+          "image_omitted": null,
+          "kind": "vlm_hallucination",
+          "label": "Alucinação/erro do VLM — Qwen 8B",
+          "level": "lines",
+          "page": "2671-028",
+          "prediction": "tudo bem?",
+          "reference": "sobre o meio ambiente resulta em uma nova Era glacial.",
+          "repeat_reason": null,
+          "run": "zs-v2-qwen-8b-lines-gpu",
+          "sample_id": "2671-028-04-07",
+          "selection": "seeded-rank(sha256 seed=42 + critério + sample_id); desempate por sample_id/page/image; evita página/escritor repetido",
+          "similarity": 0.15873015873015872,
+          "source": "results/zs-v2-qwen-8b-lines-gpu/predictions.parquet",
+          "writer": "2671"
+        },
+        {
+          "criterion": "run Qwen 8B linhas: referência contém anotação ilegível @@?*@@",
+          "em": 0.0,
+          "em80": 0.0,
+          "has_illegible": true,
+          "image": "data/lines/7605-061/7605-061-04-09.png",
+          "image_omitted": null,
+          "kind": "illegible",
+          "label": "Trecho ilegível — não é acerto",
+          "level": "lines",
+          "page": "7605-061",
+          "prediction": "não se cansam de apontar os erros e as faltas do outro. Ainda assim, não conseguem ver seus próprios erros.",
+          "reference": "poderá ser @@???@@ todos @@???@@ forma @@???@@",
+          "repeat_reason": null,
+          "run": "zs-v2-qwen-8b-lines-gpu",
+          "sample_id": "7605-061-04-09",
+          "selection": "seeded-rank(sha256 seed=42 + critério + sample_id); desempate por sample_id/page/image; evita página/escritor repetido",
+          "similarity": 0.26356589147286824,
+          "source": "results/zs-v2-qwen-8b-lines-gpu/predictions.parquet",
+          "writer": "7605"
+        },
+        {
+          "criterion": "run Qwen 8B linhas: EM=0 e EM@80%=1 (similaridade >=0.80), predição não vazia e sem trecho ilegível",
+          "em": 0.0,
+          "em80": 1.0,
+          "has_illegible": false,
+          "image": "data/lines/2978-021/2978-021-04-05.png",
+          "image_omitted": null,
+          "kind": "em_vs_em80",
+          "label": "Diferença EM × EM@80% (EM=0, EM@80%=1)",
+          "level": "lines",
+          "page": "2978-021",
+          "prediction": "Além disso, ainda na amnistia do Paol, 53% dos excluídos de seu direito básico",
+          "reference": "Além disso, ainda na amostra do Pnad, 53% dos excluídos do seu direito básico",
+          "repeat_reason": null,
+          "run": "zs-v2-qwen-8b-lines-gpu",
+          "sample_id": "2978-021-04-05",
+          "selection": "seeded-rank(sha256 seed=42 + critério + sample_id); desempate por sample_id/page/image; evita página/escritor repetido",
+          "similarity": 0.9290322580645162,
+          "source": "results/zs-v2-qwen-8b-lines-gpu/predictions.parquet",
+          "writer": "2978"
+        }
+      ],
+      "sha256": "a6e1de68fba7f34bca301c14c54604f59a84c262b2ff723753d9662d46e8d09b",
+      "source_runs": [
+        "zs-v2-paddleocr-lines-gpu",
+        "zs-v2-qwen-8b-lines-gpu"
+      ],
+      "sources": {
+        "predictions": {
+          "zs-v2-paddleocr-lines-gpu": "results/zs-v2-paddleocr-lines-gpu/predictions.parquet",
+          "zs-v2-qwen-8b-lines-gpu": "results/zs-v2-qwen-8b-lines-gpu/predictions.parquet"
+        },
+        "samples": "results/zero-shot/samples.jsonl"
+      },
+      "title": "Exemplos qualitativos de predição — BRESSAY",
+      "type": "figure"
+    }
+  ],
+  "fallback": false,
+  "generator": "htrbench visuals build",
+  "license": {
+    "checked_on": "2026-12-16",
+    "citations": [
+      "Neto, A.F.S., Bezerra, B.L.D., Araujo, S.S., Souza, W.M.A.S., Alves, K.F., Oliveira, M.F., Lins, S.V.S., Hazin, H.J.F., Rocha, P.H.V., Toselli, A.H.: BRESSAY: A Brazilian Portuguese Dataset for Offline Handwritten Text Recognition. ICDAR, Springer (2024).",
+      "Neto, A.F.S., Bezerra, B.L.D., Araujo, S.S., Souza, W.M.A.S., Alves, K.F., Oliveira, M.F., Lins, S.V.S., Hazin, H.J.F., Rocha, P.H.V., Toselli, A.H.: ICDAR 2024 Competition on Handwritten Text Recognition in Brazilian Essays - BRESSAY. ICDAR, Springer (2024)."
+    ],
+    "dataset": "BRESSAY",
+    "dataset_images_used": true,
+    "doc": "docs/termos-imagens-bressay.md",
+    "fallback_mode": null,
+    "image_reproduction": "recortes mínimos embutidos nos PDFs gerados; sem redistribuir o dataset",
+    "policy": "auto",
+    "source": "BRESSAY README.md - Terms of Usage",
+    "source_sha256": "1301f45054cb4c1f311456f767b021cbe02652aba9342664b108706d03c287af",
+    "terms": "The BRESSAY dataset may be used for non-commercial research and teaching purposes only. If you are publishing scientific work based on the BRESSAY dataset, we request you to include a reference to our paper:",
+    "verdict": "allowed_noncommercial_with_citation"
+  },
+  "seed": 42,
+  "version": 1
+}

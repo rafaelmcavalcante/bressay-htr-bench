@@ -103,7 +103,9 @@ def test_regenerating_from_versioned_results_matches_committed_files(
     output = tmp_path / "generated"
     build_artifacts(CATALOG_PATH, RESULTS, output)
     committed = sorted(
-        path.relative_to(GENERATED) for path in GENERATED.rglob("*") if path.is_file()
+        path.relative_to(GENERATED)
+        for path in GENERATED.rglob("*")
+        if path.is_file() and path.relative_to(GENERATED).parts[0] != "visuals"
     )
     regenerated = sorted(path.relative_to(output) for path in output.rglob("*") if path.is_file())
     assert regenerated == committed, "regenerated artifact set differs from committed set"
@@ -111,3 +113,7 @@ def test_regenerating_from_versioned_results_matches_committed_files(
         assert (GENERATED / relative).read_bytes() == (output / relative).read_bytes(), (
             f"committed artifact '{relative}' is stale; run `htrbench figures build`"
         )
+    visuals = GENERATED / "visuals"
+    assert (visuals / "manifest.json").is_file()
+    assert (visuals / "level-samples.pdf").is_file()
+    assert (visuals / "qualitative-examples.pdf").is_file()
