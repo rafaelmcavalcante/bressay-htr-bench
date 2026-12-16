@@ -2,31 +2,31 @@ version: 1
 
 figures:
   - id: training-paddleocr-rec
-    title: "Curva de treino — PaddleOCR recognizer (#13)"
+    title: "Curva de treino do recognizer PaddleOCR"
     kind: training_curve
     runs:
       - ft-paddle-rec
 
   - id: training-qwen-4b-freeze-vit
-    title: "Curva de treino — Qwen 4B freeze_vit (#15)"
+    title: "Curva de treino do Qwen 4B com ViT congelado"
     kind: training_curve
     runs:
       - ft-qwen-4b-controlada-freeze_vit
 
   - id: training-qwen-4b-lora-llm
-    title: "Curva de treino — Qwen 4B lora_llm (#15)"
+    title: "Curva de treino do Qwen 4B com LoRA no LLM"
     kind: training_curve
     runs:
       - ft-qwen-4b-controlada-lora_llm
 
   - id: training-qwen-8b-controlada
-    title: "Curva de treino — Qwen 8B controlada (#16)"
+    title: "Curva de treino do Qwen 8B na trilha controlada"
     kind: training_curve
     runs:
       - ft-qwen-8b-controlada-freeze_vit
 
   - id: training-qwen-8b-melhor-esforco
-    title: "Curva de treino — Qwen 8B melhor-esforço (#17)"
+    title: "Curva de treino do Qwen 8B na trilha melhor esforço"
     kind: training_curve
     runs:
       - ft-qwen-8b-melhor-esforco-freeze_vit
@@ -45,13 +45,13 @@ figures:
       - ablation-matrix
 
   - id: preprocessing-effect
-    title: "Efeito das três variantes de pré-processamento (#18)"
+    title: "Efeito das três variantes de pré-processamento"
     kind: preprocessing_effect
     runs:
       - ablation-matrix
 
   - id: resolution-effect
-    title: "Efeito dos três níveis de resolução (#18)"
+    title: "Efeito dos três níveis de resolução"
     kind: resolution_effect
     runs:
       - ablation-matrix

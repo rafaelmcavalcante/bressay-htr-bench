@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 from collections.abc import Callable
@@ -724,3 +725,323 @@ def test_cli_help_lists_figures_and_paper_build() -> None:
     assert build_help.returncode == 0
     for flag in ("--catalog", "--results", "--output"):
         assert flag in build_help.stdout
+
+
+# ---------------------------------------------------------------------------
+# Print legibility contract (issue #78)
+# ---------------------------------------------------------------------------
+
+
+def _decode_pdf_text(raw: str) -> str:
+    out = bytearray()
+    index = 0
+    while index < len(raw):
+        char = raw[index]
+        if char != "\\":
+            out.extend(char.encode("latin-1"))
+            index += 1
+            continue
+        index += 1
+        if index >= len(raw):
+            break
+        nxt = raw[index]
+        if nxt in "01234567":
+            end = index + 1
+            while end < len(raw) and end < index + 3 and raw[end] in "01234567":
+                end += 1
+            out.append(int(raw[index:end], 8))
+            index = end
+        elif nxt in "()\\":
+            out.extend(nxt.encode("latin-1"))
+            index += 1
+        else:
+            out.extend(nxt.encode("latin-1"))
+            index += 1
+    return out.decode("cp1252")
+
+
+def _visible_text(pdf: bytes) -> str:
+    return " ".join(text for text, *_ in _pdf_content_with_stream(pdf)[2])
+
+
+def _strip_tex_comments(text: str) -> str:
+    lines: list[str] = []
+    for line in text.splitlines():
+        match = re.search(r"(?<!\\)%", line)
+        if match is not None:
+            line = line[: match.start()]
+        if line.strip():
+            lines.append(line)
+    return "\n".join(lines)
+
+
+def _printable_table(visible: str) -> str:
+    stripped = re.sub(r"\\setlength\{[^}]*\}\{[^}]*\}", "", visible)
+    stripped = re.sub(r"\\(?:label|begin|end)\{[^}]*\}", "", stripped)
+    return stripped.replace("\\%", "%")
+
+
+def _caption_from_tex(text: str) -> str:
+    match = re.search(r"\\caption\{([^\n]*)\}", text)
+    assert match is not None, "generated artifact has no caption"
+    return match.group(1)
+
+
+def test_figures_have_print_legible_fonts_and_wide_panels_use_figure_star(
+    fixture: tuple[Path, Path, Path],
+) -> None:
+    tmp_path, results, catalog = fixture
+    output = tmp_path / "out"
+    build_artifacts(catalog, results, output)
+    manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+    entries = {item["id"]: item for item in manifest["artifacts"]}
+
+    for spec in catalog_data()["figures"]:
+        pdf_bytes = (output / "figures" / f"{spec['id']}.pdf").read_bytes()
+        wrapper = (output / "figures" / f"{spec['id']}.tex").read_text(encoding="utf-8")
+        wide = spec["kind"] != "training_curve"
+        if wide:
+            assert "\\begin{figure*}" in wrapper
+            assert "\\textwidth" in wrapper
+            expected_width = 516.0
+        else:
+            assert "\\begin{figure}" in wrapper
+            assert "\\begin{figure*}" not in wrapper
+            expected_width = 252.0
+
+        width, height, items, _ = _pdf_content_with_stream(pdf_bytes)
+        assert width == expected_width
+        assert items, f"figure '{spec['id']}' has no visible text"
+        for _text, x, y, size, _bold in items:
+            assert size >= 7.0, f"figure '{spec['id']}' has a {size} pt font"
+            assert x >= 0 and y >= 0
+        visible = _visible_text(pdf_bytes)
+        assert "Fontes:" not in visible
+        assert "source-runs" not in visible
+        assert spec["title"] not in visible
+        assert "%" in visible
+        assert re.search(r"\d,\d", visible) or spec["kind"] == "training_curve"
+        assert not re.search(r"\d+\.\d(?!\d)", visible), (
+            f"figure '{spec['id']}' has a dot decimal in visible text: {visible}"
+        )
+        for forbidden in (
+            r"\bw\b",
+            r"\bl\b",
+            r"\bp\b",
+            r"\bzs\b",
+            r"\bPad\b",
+            r"\bQ4B\b",
+            r"\bQ8B\w*\b",
+            r"train_loss",
+            r"val_loss",
+        ):
+            assert not re.search(forbidden, visible), (
+                f"figure '{spec['id']}' leaks internal code {forbidden}: {visible}"
+            )
+        for run in entries[spec["id"]]["source_runs"]:
+            assert run not in visible, f"figure '{spec['id']}' shows run '{run}'"
+
+        boxes: list[tuple[str, float, float, float, float]] = []
+        for text, x, y, size, bold in items:
+            text_width = len(text) * size * (0.53 if bold else 0.5)
+            assert x + text_width <= width + 0.01, (
+                f"figure '{spec['id']}' text '{text}' overflows the page"
+            )
+            assert y + size <= height + 0.01, (
+                f"figure '{spec['id']}' text '{text}' overflows the top"
+            )
+            boxes.append((text, x, y, x + text_width, y + size))
+        for index, (text_a, left_a, bottom_a, right_a, top_a) in enumerate(boxes):
+            for text_b, left_b, bottom_b, right_b, top_b in boxes[index + 1 :]:
+                overlap_x = min(right_a, right_b) - max(left_a, left_b)
+                overlap_y = min(top_a, top_b) - max(bottom_a, bottom_b)
+                assert not (overlap_x > 0.5 and overlap_y > 0.5), (
+                    f"figure '{spec['id']}' overlaps '{text_a}' and '{text_b}'"
+                )
+
+
+def _pdf_content_with_stream(
+    pdf: bytes,
+) -> tuple[float, float, list[tuple[str, float, float, float, bool]], str]:
+    decoded = pdf.decode("latin-1")
+    media = re.search(r"/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]", decoded)
+    assert media is not None
+    stream_match = re.search(r"stream\n(.*?)\nendstream", decoded, re.S)
+    assert stream_match is not None
+    stream = stream_match.group(1)
+    pattern = re.compile(
+        r"BT /(F\d) ([\d.]+) Tf ([\d.-]+) ([\d.-]+) Td \(((?:\\.|[^\\)])*)\) Tj ET"
+    )
+    items: list[tuple[str, float, float, float, bool]] = []
+    for match in pattern.finditer(stream):
+        font, size, x, y, raw = match.groups()
+        items.append((_decode_pdf_text(raw), float(x), float(y), float(size), font == "F2"))
+    return float(media.group(1)), float(media.group(2)), items, stream
+
+
+def test_generated_captions_are_self_contained_and_avoid_issue_numbers(
+    fixture: tuple[Path, Path, Path],
+) -> None:
+    tmp_path, results, catalog = fixture
+    data = catalog_data()
+    data["figures"][0]["title"] = "Curva de treino — PaddleOCR recognizer (#13)"
+    data["tables"][0]["title"] = "Métricas gerais zero-shot v2 (#20)"
+    bad_catalog = write_catalog(tmp_path / "captions.yaml", data)
+    output = tmp_path / "out"
+    build_artifacts(bad_catalog, results, output)
+    manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+    entries = {item["id"]: item for item in manifest["artifacts"]}
+
+    for spec in data["figures"]:
+        text = (output / "figures" / f"{spec['id']}.tex").read_text(encoding="utf-8")
+        caption = _caption_from_tex(text).replace("\\%", "%")
+        assert not re.search(r"\\?#\d+", caption), caption
+        assert "IC 95%" in caption
+        assert re.search(r"\bn = ", caption), caption
+        for run in entries[spec["id"]]["source_runs"]:
+            assert run not in caption
+
+    for spec in data["tables"]:
+        text = (output / "tables" / f"{spec['id']}.tex").read_text(encoding="utf-8")
+        caption = _caption_from_tex(text).replace("\\%", "%")
+        assert not re.search(r"\\?#\d+", caption), caption
+        assert "IC 95%" in caption
+        assert re.search(r"\bn = ", caption), caption
+        for run in entries[spec["id"]]["source_runs"]:
+            assert run not in caption
+
+
+def test_tables_drop_execution_column_and_use_brazilian_formatting(
+    fixture: tuple[Path, Path, Path],
+) -> None:
+    tmp_path, results, catalog = fixture
+    output = tmp_path / "out"
+    build_artifacts(catalog, results, output)
+    manifest = json.loads((output / "manifest.json").read_text(encoding="utf-8"))
+    entries = {item["id"]: item for item in manifest["artifacts"]}
+
+    for spec in catalog_data()["tables"]:
+        raw = (output / "tables" / f"{spec['id']}.tex").read_text(encoding="utf-8")
+        visible = _strip_tex_comments(raw)
+        printable = _printable_table(visible)
+        assert "Execução" not in printable
+        assert "\\texttt{" not in printable
+        assert not re.search(r"\d+\.\d(?!\d)", printable), printable
+        assert re.search(r"\d,\d", printable), printable
+        assert "%" in printable, printable
+        for run in entries[spec["id"]]["source_runs"]:
+            assert run not in visible
+        for code in (
+            "paddleocr",
+            "qwen-4b",
+            "qwen-8b",
+            "words",
+            "lines",
+            "paragraphs",
+            "preprocessing",
+            "resolution",
+            "none",
+            "basic",
+            "complete",
+            "low",
+            "default",
+            "high",
+            "zs",
+        ):
+            assert not re.search(rf"(?<![A-Za-z0-9]){re.escape(code)}(?![A-Za-z0-9])", printable), (
+                f"table '{spec['id']}' leaks internal code '{code}'"
+            )
+
+
+def test_na_zero_and_wer_above_100_are_rendered_without_clamping(
+    fixture: tuple[Path, Path, Path],
+) -> None:
+    tmp_path, results, catalog = fixture
+    zero_shot_path = results / "zero-shot-v2" / "manifest.json"
+    zero_shot = json.loads(zero_shot_path.read_text(encoding="utf-8"))
+    paddle_metrics = zero_shot["models"]["paddleocr"]["levels"]["words"]["devices"]["gpu"][
+        "strata"
+    ]["all"]["metrics"]
+    paddle_metrics["wer"] = {"estimate": 1.576, "ci95": [1.534, 1.616]}
+    trocr_metrics = zero_shot["models"]["trocr"]["levels"]["words"]["devices"]["gpu"]["strata"][
+        "all"
+    ]["metrics"]
+    trocr_metrics["em"] = {"estimate": 0.0, "ci95": [0.0, 0.0]}
+    write_json(zero_shot_path, zero_shot)
+
+    na_cost = results / "zs-v2-paddleocr-words-gpu" / "manifest.json"
+    na_data = json.loads(na_cost.read_text(encoding="utf-8"))
+    na_data["per_1000_pages"]["usd"] = "N/A"
+    write_json(na_cost, na_data)
+    zero_cost = results / "zs-v2-trocr-words-gpu" / "manifest.json"
+    zero_data = json.loads(zero_cost.read_text(encoding="utf-8"))
+    zero_data["per_1000_pages"]["usd"] = 0.0
+    write_json(zero_cost, zero_data)
+
+    output = tmp_path / "out"
+    build_artifacts(catalog, results, output)
+
+    general = _strip_tex_comments(
+        (output / "tables" / "general-metrics-table.tex").read_text(encoding="utf-8")
+    ).replace("\\%", "%")
+    paddle_row = next(
+        line for line in general.splitlines() if line.startswith("PaddleOCR & palavras")
+    )
+    assert "157,6%" in paddle_row
+    assert "153,4–161,6%" in paddle_row
+    trocr_row = next(line for line in general.splitlines() if line.startswith("TrOCR & palavras"))
+    assert "0,0% (0,0–0,0%)" in trocr_row
+    general_figure = _visible_text((output / "figures" / "general-metrics.pdf").read_bytes())
+    assert "TrOCR" in general_figure
+    assert "WER" in general_figure
+
+    zero_shot_table = _strip_tex_comments(
+        (output / "tables" / "zero-shot-vs-adapted-table.tex").read_text(encoding="utf-8")
+    )
+    trocr_adapted = next(
+        line for line in zero_shot_table.splitlines() if "TrOCR" in line and "palavras" in line
+    )
+    assert "--" in trocr_adapted
+    zero_shot_figure = _visible_text((output / "figures" / "zero-shot-vs-adapted.pdf").read_bytes())
+    assert "N/A" in zero_shot_figure
+    assert "TrOCR" in zero_shot_figure
+
+    cost_table = _strip_tex_comments(
+        (output / "tables" / "accuracy-cost-table.tex").read_text(encoding="utf-8")
+    )
+    assert "N/A" in cost_table
+    cost_figure = _visible_text((output / "figures" / "accuracy-cost.pdf").read_bytes())
+    assert "N/A" in cost_figure
+    assert "2 pontos" in cost_figure
+    assert "omitid" in cost_figure
+
+
+def test_duplicate_catalog_id_and_missing_history_fail_explicitly(
+    fixture: tuple[Path, Path, Path],
+) -> None:
+    tmp_path, results, catalog = fixture
+    data = catalog_data()
+    data["tables"][0]["id"] = data["figures"][0]["id"]
+    duplicate = write_catalog(tmp_path / "duplicate.yaml", data)
+    with pytest.raises(FiguresError, match="duplicate id"):
+        load_catalog(duplicate)
+
+    data = catalog_data()
+    data["figures"] = [
+        {
+            "id": "training-paddle",
+            "title": "Treino Paddle",
+            "kind": "training_curve",
+            "runs": ["ft-paddle-rec"],
+        }
+    ]
+    data["tables"] = []
+    training_only = write_catalog(tmp_path / "training-only.yaml", data)
+    (results / "ft-paddle-rec" / "history.jsonl").unlink()
+    output = tmp_path / "missing-output"
+    with pytest.raises(FiguresError) as error:
+        build_artifacts(training_only, results, output)
+    message = str(error.value)
+    assert "training-paddle" in message
+    assert "ft-paddle-rec" in message
+    assert not output.exists()

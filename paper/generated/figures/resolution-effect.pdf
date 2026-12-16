@@ -7,180 +7,187 @@ endobj
 << /Type /Pages /Kids [3 0 R] /Count 1 >>
 endobj
 3 0 obj
-<< /Type /Page /Parent 2 0 R /MediaBox [0 0 900.00 460.00] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 516.00 390.00] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>
 endobj
 4 0 obj
-<< /Length 11319 >>
+<< /Length 11424 >>
 stream
-0.450 0.450 0.450 rg BT /F1 5.60 Tf 10.00 14.20 Td (Fontes: ablation-matrix, ablation-runs/preprocessing/paddleocr/basic/lines, ablation-runs/preprocessing/paddleocr/basic/paragraphs, ablation-runs/preprocessing/paddleocr/basic/words, ablation-runs/preprocessing/paddleocr/complete/lines, ablation-runs/preprocessing/paddleocr/complete/paragraphs,) Tj ET
-0.450 0.450 0.450 rg BT /F1 5.60 Tf 10.00 7.00 Td (ablation-runs/preprocessing/paddleocr/complete/words, \(+33 execu\347\365es\)) Tj ET
-0.120 0.120 0.120 rg BT /F2 11.00 Tf 330.49 444.00 Td (Efeito dos tr\352s n\355veis de resolu\347\343o \(#18\)) Tj ET
-0.450 0.450 0.450 rg 390.50 425.50 5.00 5.00 re f
-0.120 0.120 0.120 rg BT /F1 6.00 Tf 400.50 426.00 Td (baixa) Tj ET
-0.120 0.350 0.680 rg 433.50 425.50 5.00 5.00 re f
-0.120 0.120 0.120 rg BT /F1 6.00 Tf 443.50 426.00 Td (padr\343o) Tj ET
-0.870 0.450 0.080 rg 479.50 425.50 5.00 5.00 re f
-0.120 0.120 0.120 rg BT /F1 6.00 Tf 489.50 426.00 Td (alta) Tj ET
-0.780 0.780 0.780 RG 0.50 w [] 0 d 50.00 58.40 m 450.00 58.40 l S
-0.450 0.450 0.450 rg BT /F1 5.80 Tf 34.40 56.40 Td (0.00) Tj ET
-0.780 0.780 0.780 RG 0.50 w [] 0 d 50.00 126.72 m 450.00 126.72 l S
-0.450 0.450 0.450 rg BT /F1 5.80 Tf 34.40 124.72 Td (0.45) Tj ET
-0.780 0.780 0.780 RG 0.50 w [] 0 d 50.00 195.04 m 450.00 195.04 l S
-0.450 0.450 0.450 rg BT /F1 5.80 Tf 34.40 193.04 Td (0.90) Tj ET
-0.780 0.780 0.780 RG 0.50 w [] 0 d 50.00 263.36 m 450.00 263.36 l S
-0.450 0.450 0.450 rg BT /F1 5.80 Tf 34.40 261.36 Td (1.36) Tj ET
-0.780 0.780 0.780 RG 0.50 w [] 0 d 50.00 331.68 m 450.00 331.68 l S
-0.450 0.450 0.450 rg BT /F1 5.80 Tf 34.40 329.68 Td (1.81) Tj ET
-0.780 0.780 0.780 RG 0.50 w [] 0 d 50.00 400.00 m 450.00 400.00 l S
-0.450 0.450 0.450 rg BT /F1 5.80 Tf 34.40 398.00 Td (2.26) Tj ET
-0.120 0.120 0.120 RG 0.90 w [] 0 d 50.00 58.40 m 50.00 400.00 l S
-0.120 0.120 0.120 RG 0.90 w [] 0 d 50.00 58.40 m 450.00 58.40 l S
-0.120 0.120 0.120 rg BT /F2 8.00 Tf 50.00 416.00 Td (CER) Tj ET
-0.120 0.120 0.120 rg BT /F1 5.70 Tf 82.88 48.40 Td (Q4B-w) Tj ET
-0.450 0.450 0.450 rg 57.20 58.40 18.81 188.61 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 66.60 221.85 m 66.60 276.77 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 65.00 276.77 m 68.20 276.77 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 65.00 221.85 m 68.20 221.85 l S
-0.120 0.350 0.680 rg 79.07 58.40 18.81 228.91 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 88.47 231.32 m 88.47 363.40 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 86.87 363.40 m 90.07 363.40 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 86.87 231.32 m 90.07 231.32 l S
-0.870 0.450 0.080 rg 100.93 58.40 18.81 149.63 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 110.34 177.42 m 110.34 255.36 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 108.74 255.36 m 111.94 255.36 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 108.74 177.42 m 111.94 177.42 l S
-0.120 0.120 0.120 rg BT /F1 5.70 Tf 162.88 48.40 Td (Q4B-l) Tj ET
-0.450 0.450 0.450 rg 137.20 58.40 18.81 89.69 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 146.60 142.31 m 146.60 154.23 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 145.00 154.23 m 148.20 154.23 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 145.00 142.31 m 148.20 142.31 l S
-0.120 0.350 0.680 rg 159.07 58.40 18.81 35.45 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 168.47 89.61 m 168.47 98.44 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 166.87 98.44 m 170.07 98.44 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 166.87 89.61 m 170.07 89.61 l S
-0.870 0.450 0.080 rg 180.93 58.40 18.81 18.54 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 190.34 74.46 m 190.34 79.79 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 188.74 79.79 m 191.94 79.79 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 188.74 74.46 m 191.94 74.46 l S
-0.120 0.120 0.120 rg BT /F1 5.70 Tf 242.88 48.40 Td (Q8B-w) Tj ET
-0.450 0.450 0.450 rg 217.20 58.40 18.81 67.02 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 226.60 118.20 m 226.60 132.86 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 225.00 132.86 m 228.20 132.86 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 225.00 118.20 m 228.20 118.20 l S
-0.120 0.350 0.680 rg 239.07 58.40 18.81 59.91 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 248.47 110.89 m 248.47 125.90 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 246.87 125.90 m 250.07 125.90 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 246.87 110.89 m 250.07 110.89 l S
-0.870 0.450 0.080 rg 260.93 58.40 18.81 38.94 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 270.34 91.12 m 270.34 103.92 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 268.74 103.92 m 271.94 103.92 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 268.74 91.12 m 271.94 91.12 l S
-0.120 0.120 0.120 rg BT /F1 5.70 Tf 322.88 48.40 Td (Q8B-l) Tj ET
-0.450 0.450 0.450 rg 297.20 58.40 18.81 94.99 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 306.60 146.35 m 306.60 160.18 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 305.00 160.18 m 308.20 160.18 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 305.00 146.35 m 308.20 146.35 l S
-0.120 0.350 0.680 rg 319.07 58.40 18.81 30.97 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 328.47 84.58 m 328.47 94.74 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 326.87 94.74 m 330.07 94.74 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 326.87 84.58 m 330.07 84.58 l S
-0.870 0.450 0.080 rg 340.93 58.40 18.81 12.36 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 350.34 68.67 m 350.34 73.10 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 348.74 73.10 m 351.94 73.10 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 348.74 68.67 m 351.94 68.67 l S
-0.120 0.120 0.120 rg BT /F1 5.70 Tf 402.88 48.40 Td (Q8B-p) Tj ET
-0.450 0.450 0.450 rg 377.20 58.40 18.81 87.22 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 386.60 137.45 m 386.60 154.26 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 385.00 154.26 m 388.20 154.26 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 385.00 137.45 m 388.20 137.45 l S
-0.120 0.350 0.680 rg 399.07 58.40 18.81 26.79 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 408.47 80.45 m 408.47 90.34 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 406.87 90.34 m 410.07 90.34 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 406.87 80.45 m 410.07 80.45 l S
-0.870 0.450 0.080 rg 420.93 58.40 18.81 7.09 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 430.34 63.84 m 430.34 67.64 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 428.74 67.64 m 431.94 67.64 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 428.74 63.84 m 431.94 63.84 l S
-0.780 0.780 0.780 RG 0.50 w [] 0 d 484.00 58.40 m 884.00 58.40 l S
-0.450 0.450 0.450 rg BT /F1 5.80 Tf 468.40 56.40 Td (0.00) Tj ET
-0.780 0.780 0.780 RG 0.50 w [] 0 d 484.00 126.72 m 884.00 126.72 l S
-0.450 0.450 0.450 rg BT /F1 5.80 Tf 468.40 124.72 Td (0.22) Tj ET
-0.780 0.780 0.780 RG 0.50 w [] 0 d 484.00 195.04 m 884.00 195.04 l S
-0.450 0.450 0.450 rg BT /F1 5.80 Tf 468.40 193.04 Td (0.45) Tj ET
-0.780 0.780 0.780 RG 0.50 w [] 0 d 484.00 263.36 m 884.00 263.36 l S
-0.450 0.450 0.450 rg BT /F1 5.80 Tf 468.40 261.36 Td (0.67) Tj ET
-0.780 0.780 0.780 RG 0.50 w [] 0 d 484.00 331.68 m 884.00 331.68 l S
-0.450 0.450 0.450 rg BT /F1 5.80 Tf 468.40 329.68 Td (0.90) Tj ET
-0.780 0.780 0.780 RG 0.50 w [] 0 d 484.00 400.00 m 884.00 400.00 l S
-0.450 0.450 0.450 rg BT /F1 5.80 Tf 468.40 398.00 Td (1.12) Tj ET
-0.120 0.120 0.120 RG 0.90 w [] 0 d 484.00 58.40 m 484.00 400.00 l S
-0.120 0.120 0.120 RG 0.90 w [] 0 d 484.00 58.40 m 884.00 58.40 l S
-0.120 0.120 0.120 rg BT /F2 8.00 Tf 484.00 416.00 Td (EM@80%) Tj ET
-0.120 0.120 0.120 rg BT /F1 5.70 Tf 516.88 48.40 Td (Q4B-w) Tj ET
-0.450 0.450 0.450 rg 491.20 58.40 18.81 51.60 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 500.60 97.45 m 500.60 122.37 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 499.00 122.37 m 502.20 122.37 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 499.00 97.45 m 502.20 97.45 l S
-0.120 0.350 0.680 rg 513.07 58.40 18.81 62.66 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 522.47 108.34 m 522.47 133.73 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 520.87 133.73 m 524.07 133.73 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 520.87 108.34 m 524.07 108.34 l S
-0.870 0.450 0.080 rg 534.93 58.40 18.81 105.97 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 544.34 148.64 m 544.34 181.16 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 542.74 181.16 m 545.94 181.16 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 542.74 148.64 m 545.94 148.64 l S
-0.120 0.120 0.120 rg BT /F1 5.70 Tf 596.88 48.40 Td (Q4B-l) Tj ET
-0.450 0.450 0.450 rg 571.20 58.40 18.81 57.70 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 580.60 101.57 m 580.60 131.60 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 579.00 131.60 m 582.20 131.60 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 579.00 101.57 m 582.20 101.57 l S
-0.120 0.350 0.680 rg 593.07 58.40 18.81 197.84 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 602.47 237.32 m 602.47 273.59 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 600.87 273.59 m 604.07 273.59 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 600.87 237.32 m 604.07 237.32 l S
-0.870 0.450 0.080 rg 614.93 58.40 18.81 260.12 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 624.34 305.75 m 624.34 330.41 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 622.74 330.41 m 625.94 330.41 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 622.74 305.75 m 625.94 305.75 l S
-0.120 0.120 0.120 rg BT /F1 5.70 Tf 676.88 48.40 Td (Q8B-w) Tj ET
-0.450 0.450 0.450 rg 651.20 58.40 18.81 140.06 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 660.60 181.91 m 660.60 214.55 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 659.00 214.55 m 662.20 214.55 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 659.00 181.91 m 662.20 181.91 l S
-0.120 0.350 0.680 rg 673.07 58.40 18.81 162.18 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 682.47 203.81 m 682.47 237.07 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 680.87 237.07 m 684.07 237.07 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 680.87 203.81 m 684.07 203.81 l S
-0.870 0.450 0.080 rg 694.93 58.40 18.81 205.48 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 704.34 248.91 m 704.34 278.68 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 702.74 278.68 m 705.94 278.68 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 702.74 248.91 m 705.94 248.91 l S
-0.120 0.120 0.120 rg BT /F1 5.70 Tf 756.88 48.40 Td (Q8B-l) Tj ET
-0.450 0.450 0.450 rg 731.20 58.40 18.81 71.44 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 740.60 114.27 m 740.60 146.19 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 739.00 146.19 m 742.20 146.19 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 739.00 114.27 m 742.20 114.27 l S
-0.120 0.350 0.680 rg 753.07 58.40 18.81 217.99 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 762.47 257.86 m 762.47 293.23 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 760.87 293.23 m 764.07 293.23 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 760.87 257.86 m 764.07 257.86 l S
-0.870 0.450 0.080 rg 774.93 58.40 18.81 282.10 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 784.34 331.10 m 784.34 349.01 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 782.74 349.01 m 785.94 349.01 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 782.74 331.10 m 785.94 331.10 l S
-0.120 0.120 0.120 rg BT /F1 5.70 Tf 836.88 48.40 Td (Q8B-p) Tj ET
-0.450 0.450 0.450 rg 811.20 58.40 18.81 77.39 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 820.60 113.03 m 820.60 158.55 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 819.00 158.55 m 822.20 158.55 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 819.00 113.03 m 822.20 113.03 l S
-0.120 0.350 0.680 rg 833.07 58.40 18.81 225.34 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 842.47 260.92 m 842.47 304.22 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 840.87 304.22 m 844.07 304.22 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 840.87 260.92 m 844.07 260.92 l S
-0.870 0.450 0.080 rg 854.93 58.40 18.81 300.45 re f
-0.120 0.120 0.120 RG 0.55 w [] 0 d 864.34 352.02 m 864.34 363.40 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 862.74 363.40 m 865.94 363.40 l S
-0.120 0.120 0.120 RG 0.55 w [] 0 d 862.74 352.02 m 865.94 352.02 l S
+0.450 0.450 0.450 rg 194.75 377.70 5.00 5.00 re f
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 204.75 378.00 Td (baixa) Tj ET
+0.120 0.350 0.680 rg 240.25 377.70 5.00 5.00 re f
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 250.25 378.00 Td (padr\343o) Tj ET
+0.870 0.450 0.080 rg 289.25 377.70 5.00 5.00 re f
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 299.25 378.00 Td (alta) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 44.00 226.00 m 504.00 226.00 l S
+0.450 0.450 0.450 rg BT /F1 7.00 Tf 26.00 223.80 Td (0,0%) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 44.00 250.00 m 504.00 250.00 l S
+0.450 0.450 0.450 rg BT /F1 7.00 Tf 22.50 247.80 Td (45,2%) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 44.00 274.00 m 504.00 274.00 l S
+0.450 0.450 0.450 rg BT /F1 7.00 Tf 22.50 271.80 Td (90,4%) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 44.00 298.00 m 504.00 298.00 l S
+0.450 0.450 0.450 rg BT /F1 7.00 Tf 19.00 295.80 Td (135,6%) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 44.00 322.00 m 504.00 322.00 l S
+0.450 0.450 0.450 rg BT /F1 7.00 Tf 19.00 319.80 Td (180,8%) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 44.00 346.00 m 504.00 346.00 l S
+0.450 0.450 0.450 rg BT /F1 7.00 Tf 19.00 343.80 Td (226,1%) Tj ET
+0.120 0.120 0.120 RG 0.90 w [] 0 d 44.00 226.00 m 44.00 346.00 l S
+0.120 0.120 0.120 RG 0.90 w [] 0 d 44.00 226.00 m 504.00 226.00 l S
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 77.75 216.00 Td (Qwen 4B) Tj ET
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 76.00 207.60 Td (palavras) Tj ET
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 169.75 216.00 Td (Qwen 4B) Tj ET
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 171.50 207.60 Td (linhas) Tj ET
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 261.75 216.00 Td (Qwen 8B) Tj ET
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 260.00 207.60 Td (palavras) Tj ET
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 353.75 216.00 Td (Qwen 8B) Tj ET
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 355.50 207.60 Td (linhas) Tj ET
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 445.75 216.00 Td (Qwen 8B) Tj ET
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 440.50 207.60 Td (par\341grafos) Tj ET
+0.450 0.450 0.450 rg 52.28 226.00 21.63 66.26 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 63.09 283.42 m 63.09 302.71 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 61.49 302.71 m 64.69 302.71 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 61.49 283.42 m 64.69 283.42 l S
+0.120 0.350 0.680 rg 77.43 226.00 21.63 80.41 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 88.24 286.74 m 88.24 333.14 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 86.64 333.14 m 89.84 333.14 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 86.64 286.74 m 89.84 286.74 l S
+0.870 0.450 0.080 rg 102.57 226.00 21.63 52.56 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 113.39 267.81 m 113.39 295.19 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 111.79 295.19 m 114.99 295.19 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 111.79 267.81 m 114.99 267.81 l S
+0.450 0.450 0.450 rg 144.28 226.00 21.63 31.51 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 155.09 255.47 m 155.09 259.67 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 153.49 259.67 m 156.69 259.67 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 153.49 255.47 m 156.69 255.47 l S
+0.120 0.350 0.680 rg 169.43 226.00 21.63 12.45 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 180.24 236.96 m 180.24 240.07 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 178.64 240.07 m 181.84 240.07 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 178.64 236.96 m 181.84 236.96 l S
+0.870 0.450 0.080 rg 194.57 226.00 21.63 6.51 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 205.39 231.64 m 205.39 233.51 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 203.79 233.51 m 206.99 233.51 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 203.79 231.64 m 206.99 231.64 l S
+0.450 0.450 0.450 rg 236.28 226.00 21.63 23.54 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 247.09 247.01 m 247.09 252.16 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 245.49 252.16 m 248.69 252.16 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 245.49 247.01 m 248.69 247.01 l S
+0.120 0.350 0.680 rg 261.43 226.00 21.63 21.05 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 272.24 244.44 m 272.24 249.71 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 270.64 249.71 m 273.84 249.71 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 270.64 244.44 m 273.84 244.44 l S
+0.870 0.450 0.080 rg 286.57 226.00 21.63 13.68 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 297.39 237.50 m 297.39 241.99 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 295.79 241.99 m 298.99 241.99 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 295.79 237.50 m 298.99 237.50 l S
+0.450 0.450 0.450 rg 328.28 226.00 21.63 33.37 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 339.09 256.90 m 339.09 261.75 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 337.49 261.75 m 340.69 261.75 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 337.49 256.90 m 340.69 256.90 l S
+0.120 0.350 0.680 rg 353.43 226.00 21.63 10.88 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 364.24 235.20 m 364.24 238.77 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 362.64 238.77 m 365.84 238.77 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 362.64 235.20 m 365.84 235.20 l S
+0.870 0.450 0.080 rg 378.57 226.00 21.63 4.34 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 389.39 229.61 m 389.39 231.16 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 387.79 231.16 m 390.99 231.16 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 387.79 229.61 m 390.99 229.61 l S
+0.450 0.450 0.450 rg 420.28 226.00 21.63 30.64 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 431.09 253.77 m 431.09 259.67 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 429.49 259.67 m 432.69 259.67 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 429.49 253.77 m 432.69 253.77 l S
+0.120 0.350 0.680 rg 445.43 226.00 21.63 9.41 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 456.24 233.75 m 456.24 237.22 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 454.64 237.22 m 457.84 237.22 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 454.64 233.75 m 457.84 233.75 l S
+0.870 0.450 0.080 rg 470.57 226.00 21.63 2.49 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 481.39 227.91 m 481.39 229.25 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 479.79 229.25 m 482.99 229.25 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 479.79 227.91 m 482.99 227.91 l S
+0.120 0.120 0.120 rg BT /F2 8.00 Tf 44.00 357.00 Td (CER \(%\)) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 44.00 52.00 m 504.00 52.00 l S
+0.450 0.450 0.450 rg BT /F1 7.00 Tf 26.00 49.80 Td (0,0%) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 44.00 76.00 m 504.00 76.00 l S
+0.450 0.450 0.450 rg BT /F1 7.00 Tf 22.50 73.80 Td (22,4%) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 44.00 100.00 m 504.00 100.00 l S
+0.450 0.450 0.450 rg BT /F1 7.00 Tf 22.50 97.80 Td (44,8%) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 44.00 124.00 m 504.00 124.00 l S
+0.450 0.450 0.450 rg BT /F1 7.00 Tf 22.50 121.80 Td (67,2%) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 44.00 148.00 m 504.00 148.00 l S
+0.450 0.450 0.450 rg BT /F1 7.00 Tf 22.50 145.80 Td (89,6%) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 44.00 172.00 m 504.00 172.00 l S
+0.450 0.450 0.450 rg BT /F1 7.00 Tf 19.00 169.80 Td (112,0%) Tj ET
+0.120 0.120 0.120 RG 0.90 w [] 0 d 44.00 52.00 m 44.00 172.00 l S
+0.120 0.120 0.120 RG 0.90 w [] 0 d 44.00 52.00 m 504.00 52.00 l S
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 77.75 42.00 Td (Qwen 4B) Tj ET
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 76.00 33.60 Td (palavras) Tj ET
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 169.75 42.00 Td (Qwen 4B) Tj ET
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 171.50 33.60 Td (linhas) Tj ET
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 261.75 42.00 Td (Qwen 8B) Tj ET
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 260.00 33.60 Td (palavras) Tj ET
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 353.75 42.00 Td (Qwen 8B) Tj ET
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 355.50 33.60 Td (linhas) Tj ET
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 445.75 42.00 Td (Qwen 8B) Tj ET
+0.120 0.120 0.120 rg BT /F1 7.00 Tf 440.50 33.60 Td (par\341grafos) Tj ET
+0.450 0.450 0.450 rg 52.28 52.00 21.63 18.13 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 63.09 65.72 m 63.09 74.47 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 61.49 74.47 m 64.69 74.47 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 61.49 65.72 m 64.69 65.72 l S
+0.120 0.350 0.680 rg 77.43 52.00 21.63 22.01 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 88.24 69.54 m 88.24 78.46 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 86.64 78.46 m 89.84 78.46 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 86.64 69.54 m 89.84 69.54 l S
+0.870 0.450 0.080 rg 102.57 52.00 21.63 37.22 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 113.39 83.70 m 113.39 95.12 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 111.79 95.12 m 114.99 95.12 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 111.79 83.70 m 114.99 83.70 l S
+0.450 0.450 0.450 rg 144.28 52.00 21.63 20.27 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 155.09 67.17 m 155.09 77.71 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 153.49 77.71 m 156.69 77.71 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 153.49 67.17 m 156.69 67.17 l S
+0.120 0.350 0.680 rg 169.43 52.00 21.63 69.50 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 180.24 114.85 m 180.24 127.59 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 178.64 127.59 m 181.84 127.59 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 178.64 114.85 m 181.84 114.85 l S
+0.870 0.450 0.080 rg 194.57 52.00 21.63 91.38 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 205.39 138.89 m 205.39 147.55 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 203.79 147.55 m 206.99 147.55 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 203.79 138.89 m 206.99 138.89 l S
+0.450 0.450 0.450 rg 236.28 52.00 21.63 49.20 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 247.09 95.39 m 247.09 106.85 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 245.49 106.85 m 248.69 106.85 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 245.49 95.39 m 248.69 95.39 l S
+0.120 0.350 0.680 rg 261.43 52.00 21.63 56.97 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 272.24 103.08 m 272.24 114.76 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 270.64 114.76 m 273.84 114.76 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 270.64 103.08 m 273.84 103.08 l S
+0.870 0.450 0.080 rg 286.57 52.00 21.63 72.18 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 297.39 118.93 m 297.39 129.38 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 295.79 129.38 m 298.99 129.38 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 295.79 118.93 m 298.99 118.93 l S
+0.450 0.450 0.450 rg 328.28 52.00 21.63 25.10 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 339.09 71.63 m 339.09 82.84 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 337.49 82.84 m 340.69 82.84 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 337.49 71.63 m 340.69 71.63 l S
+0.120 0.350 0.680 rg 353.43 52.00 21.63 76.58 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 364.24 122.07 m 364.24 134.49 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 362.64 134.49 m 365.84 134.49 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 362.64 122.07 m 365.84 122.07 l S
+0.870 0.450 0.080 rg 378.57 52.00 21.63 99.10 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 389.39 147.80 m 389.39 154.09 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 387.79 154.09 m 390.99 154.09 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 387.79 147.80 m 390.99 147.80 l S
+0.450 0.450 0.450 rg 420.28 52.00 21.63 27.19 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 431.09 71.19 m 431.09 87.18 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 429.49 87.18 m 432.69 87.18 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 429.49 71.19 m 432.69 71.19 l S
+0.120 0.350 0.680 rg 445.43 52.00 21.63 79.16 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 456.24 123.14 m 456.24 138.35 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 454.64 138.35 m 457.84 138.35 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 454.64 123.14 m 457.84 123.14 l S
+0.870 0.450 0.080 rg 470.57 52.00 21.63 105.54 re f
+0.120 0.120 0.120 RG 0.55 w [] 0 d 481.39 155.14 m 481.39 159.14 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 479.79 159.14 m 482.99 159.14 l S
+0.120 0.120 0.120 RG 0.55 w [] 0 d 479.79 155.14 m 482.99 155.14 l S
+0.120 0.120 0.120 rg BT /F2 8.00 Tf 44.00 183.00 Td (EM@80%) Tj ET
 endstream
 
 endobj
@@ -191,7 +198,7 @@ endobj
 << /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
 endobj
 7 0 obj
-<< /Title (Efeito dos tr\352s n\355veis de resolu\347\343o \(#18\)) /Subject (source-runs: ablation-matrix, ablation-runs/preprocessing/paddleocr/basic/lines, ablation-runs/preprocessing/paddleocr/basic/paragraphs, ablation-runs/preprocessing/paddleocr/basic/words, ablation-runs/preprocessing/paddleocr/complete/lines, ablation-runs/preprocessing/paddleocr/complete/paragraphs, ablation-runs/preprocessing/paddleocr/complete/words, ablation-runs/preprocessing/paddleocr/none/lines, ablation-runs/preprocessing/paddleocr/none/paragraphs, ablation-runs/preprocessing/paddleocr/none/words, ablation-runs/preprocessing/qwen-4b/basic/lines, ablation-runs/preprocessing/qwen-4b/basic/words, ablation-runs/preprocessing/qwen-4b/complete/lines, ablation-runs/preprocessing/qwen-4b/complete/words, ablation-runs/preprocessing/qwen-4b/none/lines, ablation-runs/preprocessing/qwen-4b/none/words, ablation-runs/preprocessing/qwen-8b/basic/lines, ablation-runs/preprocessing/qwen-8b/basic/paragraphs, ablation-runs/preprocessing/qwen-8b/basic/words, ablation-runs/preprocessing/qwen-8b/complete/lines, ablation-runs/preprocessing/qwen-8b/complete/paragraphs, ablation-runs/preprocessing/qwen-8b/complete/words, ablation-runs/preprocessing/qwen-8b/none/lines, ablation-runs/preprocessing/qwen-8b/none/paragraphs, ablation-runs/preprocessing/qwen-8b/none/words, ablation-runs/resolution/qwen-4b/default/lines, ablation-runs/resolution/qwen-4b/default/words, ablation-runs/resolution/qwen-4b/high/lines, ablation-runs/resolution/qwen-4b/high/words, ablation-runs/resolution/qwen-4b/low/lines, ablation-runs/resolution/qwen-4b/low/words, ablation-runs/resolution/qwen-8b/default/lines, ablation-runs/resolution/qwen-8b/default/paragraphs, ablation-runs/resolution/qwen-8b/default/words, ablation-runs/resolution/qwen-8b/high/lines, ablation-runs/resolution/qwen-8b/high/paragraphs, ablation-runs/resolution/qwen-8b/high/words, ablation-runs/resolution/qwen-8b/low/lines, ablation-runs/resolution/qwen-8b/low/paragraphs, ablation-runs/resolution/qwen-8b/low/words) /Keywords (htrbench; provenance; run:ablation-matrix run:ablation-runs/preprocessing/paddleocr/basic/lines run:ablation-runs/preprocessing/paddleocr/basic/paragraphs run:ablation-runs/preprocessing/paddleocr/basic/words run:ablation-runs/preprocessing/paddleocr/complete/lines run:ablation-runs/preprocessing/paddleocr/complete/paragraphs run:ablation-runs/preprocessing/paddleocr/complete/words run:ablation-runs/preprocessing/paddleocr/none/lines run:ablation-runs/preprocessing/paddleocr/none/paragraphs run:ablation-runs/preprocessing/paddleocr/none/words run:ablation-runs/preprocessing/qwen-4b/basic/lines run:ablation-runs/preprocessing/qwen-4b/basic/words run:ablation-runs/preprocessing/qwen-4b/complete/lines run:ablation-runs/preprocessing/qwen-4b/complete/words run:ablation-runs/preprocessing/qwen-4b/none/lines run:ablation-runs/preprocessing/qwen-4b/none/words run:ablation-runs/preprocessing/qwen-8b/basic/lines run:ablation-runs/preprocessing/qwen-8b/basic/paragraphs run:ablation-runs/preprocessing/qwen-8b/basic/words run:ablation-runs/preprocessing/qwen-8b/complete/lines run:ablation-runs/preprocessing/qwen-8b/complete/paragraphs run:ablation-runs/preprocessing/qwen-8b/complete/words run:ablation-runs/preprocessing/qwen-8b/none/lines run:ablation-runs/preprocessing/qwen-8b/none/paragraphs run:ablation-runs/preprocessing/qwen-8b/none/words run:ablation-runs/resolution/qwen-4b/default/lines run:ablation-runs/resolution/qwen-4b/default/words run:ablation-runs/resolution/qwen-4b/high/lines run:ablation-runs/resolution/qwen-4b/high/words run:ablation-runs/resolution/qwen-4b/low/lines run:ablation-runs/resolution/qwen-4b/low/words run:ablation-runs/resolution/qwen-8b/default/lines run:ablation-runs/resolution/qwen-8b/default/paragraphs run:ablation-runs/resolution/qwen-8b/default/words run:ablation-runs/resolution/qwen-8b/high/lines run:ablation-runs/resolution/qwen-8b/high/paragraphs run:ablation-runs/resolution/qwen-8b/high/words run:ablation-runs/resolution/qwen-8b/low/lines run:ablation-runs/resolution/qwen-8b/low/paragraphs run:ablation-runs/resolution/qwen-8b/low/words) /Creator (htrbench) /Producer (htrbench figures build) >>
+<< /Title (Efeito dos tr\352s n\355veis de resolu\347\343o) /Subject (source-runs: ablation-matrix, ablation-runs/preprocessing/paddleocr/basic/lines, ablation-runs/preprocessing/paddleocr/basic/paragraphs, ablation-runs/preprocessing/paddleocr/basic/words, ablation-runs/preprocessing/paddleocr/complete/lines, ablation-runs/preprocessing/paddleocr/complete/paragraphs, ablation-runs/preprocessing/paddleocr/complete/words, ablation-runs/preprocessing/paddleocr/none/lines, ablation-runs/preprocessing/paddleocr/none/paragraphs, ablation-runs/preprocessing/paddleocr/none/words, ablation-runs/preprocessing/qwen-4b/basic/lines, ablation-runs/preprocessing/qwen-4b/basic/words, ablation-runs/preprocessing/qwen-4b/complete/lines, ablation-runs/preprocessing/qwen-4b/complete/words, ablation-runs/preprocessing/qwen-4b/none/lines, ablation-runs/preprocessing/qwen-4b/none/words, ablation-runs/preprocessing/qwen-8b/basic/lines, ablation-runs/preprocessing/qwen-8b/basic/paragraphs, ablation-runs/preprocessing/qwen-8b/basic/words, ablation-runs/preprocessing/qwen-8b/complete/lines, ablation-runs/preprocessing/qwen-8b/complete/paragraphs, ablation-runs/preprocessing/qwen-8b/complete/words, ablation-runs/preprocessing/qwen-8b/none/lines, ablation-runs/preprocessing/qwen-8b/none/paragraphs, ablation-runs/preprocessing/qwen-8b/none/words, ablation-runs/resolution/qwen-4b/default/lines, ablation-runs/resolution/qwen-4b/default/words, ablation-runs/resolution/qwen-4b/high/lines, ablation-runs/resolution/qwen-4b/high/words, ablation-runs/resolution/qwen-4b/low/lines, ablation-runs/resolution/qwen-4b/low/words, ablation-runs/resolution/qwen-8b/default/lines, ablation-runs/resolution/qwen-8b/default/paragraphs, ablation-runs/resolution/qwen-8b/default/words, ablation-runs/resolution/qwen-8b/high/lines, ablation-runs/resolution/qwen-8b/high/paragraphs, ablation-runs/resolution/qwen-8b/high/words, ablation-runs/resolution/qwen-8b/low/lines, ablation-runs/resolution/qwen-8b/low/paragraphs, ablation-runs/resolution/qwen-8b/low/words) /Keywords (htrbench; provenance; run:ablation-matrix run:ablation-runs/preprocessing/paddleocr/basic/lines run:ablation-runs/preprocessing/paddleocr/basic/paragraphs run:ablation-runs/preprocessing/paddleocr/basic/words run:ablation-runs/preprocessing/paddleocr/complete/lines run:ablation-runs/preprocessing/paddleocr/complete/paragraphs run:ablation-runs/preprocessing/paddleocr/complete/words run:ablation-runs/preprocessing/paddleocr/none/lines run:ablation-runs/preprocessing/paddleocr/none/paragraphs run:ablation-runs/preprocessing/paddleocr/none/words run:ablation-runs/preprocessing/qwen-4b/basic/lines run:ablation-runs/preprocessing/qwen-4b/basic/words run:ablation-runs/preprocessing/qwen-4b/complete/lines run:ablation-runs/preprocessing/qwen-4b/complete/words run:ablation-runs/preprocessing/qwen-4b/none/lines run:ablation-runs/preprocessing/qwen-4b/none/words run:ablation-runs/preprocessing/qwen-8b/basic/lines run:ablation-runs/preprocessing/qwen-8b/basic/paragraphs run:ablation-runs/preprocessing/qwen-8b/basic/words run:ablation-runs/preprocessing/qwen-8b/complete/lines run:ablation-runs/preprocessing/qwen-8b/complete/paragraphs run:ablation-runs/preprocessing/qwen-8b/complete/words run:ablation-runs/preprocessing/qwen-8b/none/lines run:ablation-runs/preprocessing/qwen-8b/none/paragraphs run:ablation-runs/preprocessing/qwen-8b/none/words run:ablation-runs/resolution/qwen-4b/default/lines run:ablation-runs/resolution/qwen-4b/default/words run:ablation-runs/resolution/qwen-4b/high/lines run:ablation-runs/resolution/qwen-4b/high/words run:ablation-runs/resolution/qwen-4b/low/lines run:ablation-runs/resolution/qwen-4b/low/words run:ablation-runs/resolution/qwen-8b/default/lines run:ablation-runs/resolution/qwen-8b/default/paragraphs run:ablation-runs/resolution/qwen-8b/default/words run:ablation-runs/resolution/qwen-8b/high/lines run:ablation-runs/resolution/qwen-8b/high/paragraphs run:ablation-runs/resolution/qwen-8b/high/words run:ablation-runs/resolution/qwen-8b/low/lines run:ablation-runs/resolution/qwen-8b/low/paragraphs run:ablation-runs/resolution/qwen-8b/low/words) /Creator (htrbench) /Producer (htrbench figures build) >>
 endobj
 xref
 0 8
@@ -200,11 +207,11 @@ xref
 0000000064 00000 n 
 0000000121 00000 n 
 0000000263 00000 n 
-0000011635 00000 n 
-0000011732 00000 n 
-0000011834 00000 n 
+0000011740 00000 n 
+0000011837 00000 n 
+0000011939 00000 n 
 trailer
 << /Size 8 /Root 1 0 R /Info 7 0 R >>
 startxref
-16066
+16163
 %%EOF
