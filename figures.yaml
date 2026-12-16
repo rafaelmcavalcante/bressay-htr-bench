@@ -1,0 +1,123 @@
+version: 1
+
+figures:
+  - id: training-paddleocr-rec
+    title: "Curva de treino — PaddleOCR recognizer (#13)"
+    kind: training_curve
+    runs:
+      - ft-paddle-rec
+
+  - id: training-qwen-4b-freeze-vit
+    title: "Curva de treino — Qwen 4B freeze_vit (#15)"
+    kind: training_curve
+    runs:
+      - ft-qwen-4b-controlada-freeze_vit
+
+  - id: training-qwen-4b-lora-llm
+    title: "Curva de treino — Qwen 4B lora_llm (#15)"
+    kind: training_curve
+    runs:
+      - ft-qwen-4b-controlada-lora_llm
+
+  - id: training-qwen-8b-controlada
+    title: "Curva de treino — Qwen 8B controlada (#16)"
+    kind: training_curve
+    runs:
+      - ft-qwen-8b-controlada-freeze_vit
+
+  - id: training-qwen-8b-melhor-esforco
+    title: "Curva de treino — Qwen 8B melhor-esforço (#17)"
+    kind: training_curve
+    runs:
+      - ft-qwen-8b-melhor-esforco-freeze_vit
+
+  - id: general-metrics
+    title: "Métricas gerais zero-shot v2 por modelo e nível (IC 95%)"
+    kind: general_metrics
+    runs:
+      - zero-shot-v2
+
+  - id: accuracy-cost
+    title: "Acurácia (CER) × custo por 1.000 páginas"
+    kind: accuracy_cost
+    runs:
+      - zero-shot-v2
+      - ablation-matrix
+
+  - id: preprocessing-effect
+    title: "Efeito das três variantes de pré-processamento (#18)"
+    kind: preprocessing_effect
+    runs:
+      - ablation-matrix
+
+  - id: resolution-effect
+    title: "Efeito dos três níveis de resolução (#18)"
+    kind: resolution_effect
+    runs:
+      - ablation-matrix
+
+  - id: zero-shot-vs-adapted
+    title: "Zero-shot v2 × adaptado por família e nível (IC 95%)"
+    kind: zero_shot_vs_adapted
+    runs:
+      - zero-shot-v2
+      - ft-paddle-compare
+      - ft-paddle-eval-lines-bench
+      - ft-paddle-compare-paragraphs
+      - ft-paddle-eval-paragraphs
+      - ft-qwen-4b-controlada-freeze_vit-eval-lines
+      - ft-qwen-4b-controlada-freeze_vit-eval-metrics
+      - ft-qwen-8b-controlada-freeze_vit-eval-lines
+      - ft-qwen-8b-controlada-freeze_vit-eval-metrics
+      - ft-qwen-8b-melhor-esforco-freeze_vit-eval-words
+      - ft-qwen-8b-melhor-esforco-freeze_vit-eval-words-metrics
+      - ft-qwen-8b-melhor-esforco-freeze_vit-eval-lines
+      - ft-qwen-8b-melhor-esforco-freeze_vit-eval-lines-metrics
+      - ft-qwen-8b-melhor-esforco-freeze_vit-eval-paragraphs
+      - ft-qwen-8b-melhor-esforco-freeze_vit-eval-paragraphs-metrics
+
+tables:
+  - id: general-metrics-table
+    title: "Métricas gerais zero-shot v2 por modelo e nível"
+    kind: general_metrics
+    runs:
+      - zero-shot-v2
+
+  - id: accuracy-cost-table
+    title: "Acurácia e custo por 1.000 páginas"
+    kind: accuracy_cost
+    runs:
+      - zero-shot-v2
+      - ablation-matrix
+
+  - id: preprocessing-effect-table
+    title: "Efeito das variantes de pré-processamento"
+    kind: preprocessing_effect
+    runs:
+      - ablation-matrix
+
+  - id: resolution-effect-table
+    title: "Efeito dos níveis de resolução"
+    kind: resolution_effect
+    runs:
+      - ablation-matrix
+
+  - id: zero-shot-vs-adapted-table
+    title: "Zero-shot v2 × adaptado por família e nível"
+    kind: zero_shot_vs_adapted
+    runs:
+      - zero-shot-v2
+      - ft-paddle-compare
+      - ft-paddle-eval-lines-bench
+      - ft-paddle-compare-paragraphs
+      - ft-paddle-eval-paragraphs
+      - ft-qwen-4b-controlada-freeze_vit-eval-lines
+      - ft-qwen-4b-controlada-freeze_vit-eval-metrics
+      - ft-qwen-8b-controlada-freeze_vit-eval-lines
+      - ft-qwen-8b-controlada-freeze_vit-eval-metrics
+      - ft-qwen-8b-melhor-esforco-freeze_vit-eval-words
+      - ft-qwen-8b-melhor-esforco-freeze_vit-eval-words-metrics
+      - ft-qwen-8b-melhor-esforco-freeze_vit-eval-lines
+      - ft-qwen-8b-melhor-esforco-freeze_vit-eval-lines-metrics
+      - ft-qwen-8b-melhor-esforco-freeze_vit-eval-paragraphs
+      - ft-qwen-8b-melhor-esforco-freeze_vit-eval-paragraphs-metrics

@@ -6,7 +6,7 @@ import sys
 from collections.abc import Callable
 from importlib.metadata import version
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 from htrbench import qwen, trocr
 from htrbench.appendix import APPENDIX_MODELS, AppendixError, aggregate_appendix
@@ -17,6 +17,7 @@ from htrbench.cost import CostError, run_cost
 from htrbench.dataset import DatasetError, compute_stats, fetch
 from htrbench.evaluate import EvaluateError
 from htrbench.evaluate import evaluate as run_evaluate
+from htrbench.figures import FiguresError, build_artifacts
 from htrbench.matrix import MatrixError, aggregate_matrix
 from htrbench.metrics import MetricsError, run_metrics
 from htrbench.paddle import (
@@ -760,6 +761,19 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     matrix_aggregate_parser.set_defaults(func=_matrix_aggregate)
 
+    figures_parser = subparsers.add_parser(
+        "figures",
+        help="Regenerate the paper tables (LaTeX) and figures (PDF) from versioned results.",
+    )
+    figures_subparsers = figures_parser.add_subparsers(dest="figures_command")
+    _add_figures_build_parser(figures_subparsers)
+
+    paper_parser = subparsers.add_parser(
+        "paper", help="Paper artifact commands (alias of `figures build`)."
+    )
+    paper_subparsers = paper_parser.add_subparsers(dest="paper_command")
+    _add_figures_build_parser(paper_subparsers)
+
     collect_parser = subparsers.add_parser(
         "collect", help="Bring verified run artifacts from a paired molab notebook."
     )
@@ -812,6 +826,35 @@ def _add_preprocess_source_args(parser: argparse.ArgumentParser) -> None:
         "--samples", type=int, default=12, help="Number of samples to process (default: 12)."
     )
     parser.add_argument("--seed", type=int, default=42, help="Sampling seed (default: 42).")
+
+
+def _add_figures_build_parser(subparsers: Any) -> None:
+    build_parser = subparsers.add_parser(
+        "build",
+        help="Regenerate every LaTeX table and PDF figure declared in figures.yaml.",
+    )
+    build_parser.add_argument(
+        "--catalog",
+        type=Path,
+        default=Path("figures.yaml"),
+        help="Figure/table catalog YAML (default: figures.yaml).",
+    )
+    build_parser.add_argument(
+        "--results",
+        type=Path,
+        default=Path("results"),
+        help="Directory with versioned results (default: results).",
+    )
+    build_parser.add_argument(
+        "--output",
+        type=Path,
+        default=Path("paper/generated"),
+        help=(
+            "Directory where tables, figures and manifest.json are written "
+            "(default: paper/generated)."
+        ),
+    )
+    build_parser.set_defaults(func=_figures_build)
 
 
 def _fetch_data(args: argparse.Namespace) -> int:
@@ -1323,6 +1366,19 @@ def _appendix_aggregate(args: argparse.Namespace) -> int:
     print(
         f"htrbench appendix aggregate: {result.models} models, {result.samples} samples, "
         f"manifest at {result.manifest}, summary at {result.summary}"
+    )
+    return 0
+
+
+def _figures_build(args: argparse.Namespace) -> int:
+    try:
+        result = build_artifacts(args.catalog, args.results, args.output)
+    except FiguresError as exc:
+        print(f"htrbench figures build: {exc}", file=sys.stderr)
+        return 1
+    print(
+        f"htrbench figures build: {result.figures} figures, {result.tables} tables, "
+        f"manifest at {result.manifest}"
     )
     return 0
 

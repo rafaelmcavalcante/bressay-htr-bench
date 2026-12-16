@@ -1,0 +1,131 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 740.00 480.00] /Resources << /Font << /F1 5 0 R /F2 6 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 12338 >>
+stream
+0.450 0.450 0.450 rg BT /F1 5.60 Tf 10.00 14.20 Td (Fontes: ablation-matrix, ablation-runs/preprocessing/paddleocr/basic/lines, ablation-runs/preprocessing/paddleocr/basic/paragraphs, ablation-runs/preprocessing/paddleocr/basic/words, ablation-runs/preprocessing/paddleocr/complete/lines,) Tj ET
+0.450 0.450 0.450 rg BT /F1 5.60 Tf 10.00 7.00 Td (ablation-runs/preprocessing/paddleocr/complete/paragraphs, ablation-runs/preprocessing/paddleocr/complete/words, \(+46 execu\347\365es\)) Tj ET
+0.120 0.120 0.120 rg BT /F2 11.00 Tf 253.40 464.00 Td (Acur\341cia \(CER\) \327 custo por 1.000 p\341ginas) Tj ET
+0.120 0.120 0.120 rg 226.00 445.50 5.00 5.00 re f
+0.120 0.120 0.120 rg BT /F1 6.00 Tf 236.00 446.00 Td (zero-shot v2) Tj ET
+0.120 0.350 0.680 rg 295.00 448.00 m 295.00 449.38 293.88 450.50 292.50 450.50 c 291.12 450.50 290.00 449.38 290.00 448.00 c 290.00 446.62 291.12 445.50 292.50 445.50 c 293.88 445.50 295.00 446.62 295.00 448.00 c h f
+0.120 0.120 0.120 rg BT /F1 6.00 Tf 300.00 446.00 Td (PaddleOCR adaptado) Tj ET
+0.870 0.450 0.080 rg 377.00 448.00 m 377.00 449.38 375.88 450.50 374.50 450.50 c 373.12 450.50 372.00 449.38 372.00 448.00 c 372.00 446.62 373.12 445.50 374.50 445.50 c 375.88 445.50 377.00 446.62 377.00 448.00 c h f
+0.120 0.120 0.120 rg BT /F1 6.00 Tf 382.00 446.00 Td (Qwen 4B adaptado) Tj ET
+0.160 0.550 0.300 rg 453.00 448.00 m 453.00 449.38 451.88 450.50 450.50 450.50 c 449.12 450.50 448.00 449.38 448.00 448.00 c 448.00 446.62 449.12 445.50 450.50 445.50 c 451.88 445.50 453.00 446.62 453.00 448.00 c h f
+0.120 0.120 0.120 rg BT /F1 6.00 Tf 458.00 446.00 Td (Qwen 8B adaptado) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 62.00 58.40 m 722.00 58.40 l S
+0.450 0.450 0.450 rg BT /F1 5.80 Tf 46.40 56.40 Td (0.00) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 62.00 133.12 m 722.00 133.12 l S
+0.450 0.450 0.450 rg BT /F1 5.80 Tf 46.40 131.12 Td (0.95) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 62.00 207.84 m 722.00 207.84 l S
+0.450 0.450 0.450 rg BT /F1 5.80 Tf 46.40 205.84 Td (1.90) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 62.00 282.56 m 722.00 282.56 l S
+0.450 0.450 0.450 rg BT /F1 5.80 Tf 46.40 280.56 Td (2.85) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 62.00 357.28 m 722.00 357.28 l S
+0.450 0.450 0.450 rg BT /F1 5.80 Tf 46.40 355.28 Td (3.79) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 62.00 432.00 m 722.00 432.00 l S
+0.450 0.450 0.450 rg BT /F1 5.80 Tf 46.40 430.00 Td (4.74) Tj ET
+0.120 0.120 0.120 RG 0.90 w [] 0 d 62.00 58.40 m 62.00 432.00 l S
+0.120 0.120 0.120 RG 0.90 w [] 0 d 62.00 58.40 m 722.00 58.40 l S
+0.120 0.120 0.120 rg BT /F1 6.40 Tf 62.00 437.00 Td (CER \(menor \351 melhor\)) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 62.00 58.40 m 62.00 432.00 l S
+0.120 0.120 0.120 rg BT /F1 5.80 Tf 56.20 47.40 Td (1e-2) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 172.00 58.40 m 172.00 432.00 l S
+0.120 0.120 0.120 rg BT /F1 5.80 Tf 166.20 47.40 Td (1e-1) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 282.00 58.40 m 282.00 432.00 l S
+0.120 0.120 0.120 rg BT /F1 5.80 Tf 277.65 47.40 Td (1e0) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 392.00 58.40 m 392.00 432.00 l S
+0.120 0.120 0.120 rg BT /F1 5.80 Tf 387.65 47.40 Td (1e1) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 502.00 58.40 m 502.00 432.00 l S
+0.120 0.120 0.120 rg BT /F1 5.80 Tf 497.65 47.40 Td (1e2) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 612.00 58.40 m 612.00 432.00 l S
+0.120 0.120 0.120 rg BT /F1 5.80 Tf 607.65 47.40 Td (1e3) Tj ET
+0.780 0.780 0.780 RG 0.50 w [] 0 d 722.00 58.40 m 722.00 432.00 l S
+0.120 0.120 0.120 rg BT /F1 5.80 Tf 717.65 47.40 Td (1e4) Tj ET
+0.120 0.120 0.120 rg BT /F1 6.30 Tf 338.45 35.40 Td (US$ por 1.000 p\341ginas \(escala log\)) Tj ET
+0.120 0.120 0.120 rg 297.30 89.25 5.20 5.20 re f
+0.120 0.120 0.120 rg 299.84 133.20 5.20 5.20 re f
+0.120 0.120 0.120 rg 384.06 145.08 5.20 5.20 re f
+0.120 0.120 0.120 rg 403.95 123.84 5.20 5.20 re f
+0.120 0.120 0.120 rg 434.00 389.37 5.20 5.20 re f
+0.120 0.120 0.120 rg 517.28 96.43 5.20 5.20 re f
+0.120 0.120 0.120 rg 609.68 102.79 5.20 5.20 re f
+0.120 0.120 0.120 rg 433.92 366.48 5.20 5.20 re f
+0.120 0.120 0.120 rg 514.11 83.64 5.20 5.20 re f
+0.120 0.120 0.120 rg 603.99 84.01 5.20 5.20 re f
+0.120 0.350 0.680 rg 294.12 116.30 m 294.12 117.79 292.91 119.00 291.42 119.00 c 289.93 119.00 288.72 117.79 288.72 116.30 c 288.72 114.81 289.93 113.60 291.42 113.60 c 292.91 113.60 294.12 114.81 294.12 116.30 c h f
+0.120 0.350 0.680 rg 170.27 121.78 m 170.27 123.27 169.06 124.48 167.57 124.48 c 166.08 124.48 164.87 123.27 164.87 121.78 c 164.87 120.29 166.08 119.08 167.57 119.08 c 169.06 119.08 170.27 120.29 170.27 121.78 c h f
+0.120 0.350 0.680 rg 245.04 71.17 m 245.04 72.66 243.83 73.87 242.34 73.87 c 240.85 73.87 239.64 72.66 239.64 71.17 c 239.64 69.68 240.85 68.47 242.34 68.47 c 243.83 68.47 245.04 69.68 245.04 71.17 c h f
+0.120 0.350 0.680 rg 298.05 121.80 m 298.05 123.29 296.84 124.50 295.35 124.50 c 293.86 124.50 292.65 123.29 292.65 121.80 c 292.65 120.31 293.86 119.10 295.35 119.10 c 296.84 119.10 298.05 120.31 298.05 121.80 c h f
+0.120 0.350 0.680 rg 178.53 121.58 m 178.53 123.07 177.32 124.28 175.83 124.28 c 174.34 124.28 173.13 123.07 173.13 121.58 c 173.13 120.09 174.34 118.88 175.83 118.88 c 177.32 118.88 178.53 120.09 178.53 121.58 c h f
+0.120 0.350 0.680 rg 246.57 71.89 m 246.57 73.38 245.36 74.59 243.87 74.59 c 242.37 74.59 241.17 73.38 241.17 71.89 c 241.17 70.40 242.37 69.19 243.87 69.19 c 245.36 69.19 246.57 70.40 246.57 71.89 c h f
+0.120 0.350 0.680 rg 300.12 137.62 m 300.12 139.11 298.91 140.32 297.42 140.32 c 295.93 140.32 294.72 139.11 294.72 137.62 c 294.72 136.13 295.93 134.92 297.42 134.92 c 298.91 134.92 300.12 136.13 300.12 137.62 c h f
+0.120 0.350 0.680 rg 182.99 127.75 m 182.99 129.24 181.78 130.45 180.29 130.45 c 178.80 130.45 177.59 129.24 177.59 127.75 c 177.59 126.25 178.80 125.05 180.29 125.05 c 181.78 125.05 182.99 126.25 182.99 127.75 c h f
+0.120 0.350 0.680 rg 237.20 111.51 m 237.20 113.00 235.99 114.21 234.50 114.21 c 233.01 114.21 231.80 113.00 231.80 111.51 c 231.80 110.02 233.01 108.81 234.50 108.81 c 235.99 108.81 237.20 110.02 237.20 111.51 c h f
+0.870 0.450 0.080 rg 436.83 183.26 m 436.83 184.75 435.62 185.96 434.13 185.96 c 432.64 185.96 431.43 184.75 431.43 183.26 c 431.43 181.77 432.64 180.56 434.13 180.56 c 435.62 180.56 436.83 181.77 436.83 183.26 c h f
+0.870 0.450 0.080 rg 392.59 77.07 m 392.59 78.56 391.38 79.77 389.89 79.77 c 388.39 79.77 387.19 78.56 387.19 77.07 c 387.19 75.57 388.39 74.37 389.89 74.37 c 391.38 74.37 392.59 75.57 392.59 77.07 c h f
+0.870 0.450 0.080 rg 436.35 269.04 m 436.35 270.54 435.15 271.74 433.65 271.74 c 432.16 271.74 430.95 270.54 430.95 269.04 c 430.95 267.55 432.16 266.34 433.65 266.34 c 435.15 266.34 436.35 267.55 436.35 269.04 c h f
+0.870 0.450 0.080 rg 392.09 78.38 m 392.09 79.87 390.88 81.08 389.39 81.08 c 387.90 81.08 386.69 79.87 386.69 78.38 c 386.69 76.89 387.90 75.68 389.39 75.68 c 390.88 75.68 392.09 76.89 392.09 78.38 c h f
+0.870 0.450 0.080 rg 438.62 253.62 m 438.62 255.11 437.41 256.32 435.92 256.32 c 434.43 256.32 433.22 255.11 433.22 253.62 c 433.22 252.13 434.43 250.92 435.92 250.92 c 437.41 250.92 438.62 252.13 438.62 253.62 c h f
+0.870 0.450 0.080 rg 392.37 94.07 m 392.37 95.56 391.16 96.77 389.67 96.77 c 388.18 96.77 386.97 95.56 386.97 94.07 c 386.97 92.58 388.18 91.37 389.67 91.37 c 391.16 91.37 392.37 92.58 392.37 94.07 c h f
+0.160 0.550 0.300 rg 424.59 92.83 m 424.59 94.33 423.38 95.53 421.89 95.53 c 420.40 95.53 419.19 94.33 419.19 92.83 c 419.19 91.34 420.40 90.13 421.89 90.13 c 423.38 90.13 424.59 91.34 424.59 92.83 c h f
+0.160 0.550 0.300 rg 393.59 74.84 m 393.59 76.33 392.38 77.54 390.89 77.54 c 389.40 77.54 388.19 76.33 388.19 74.84 c 388.19 73.35 389.40 72.14 390.89 72.14 c 392.38 72.14 393.59 73.35 393.59 74.84 c h f
+0.160 0.550 0.300 rg 389.57 72.42 m 389.57 73.91 388.37 75.12 386.87 75.12 c 385.38 75.12 384.17 73.91 384.17 72.42 c 384.17 70.92 385.38 69.72 386.87 69.72 c 388.37 69.72 389.57 70.92 389.57 72.42 c h f
+0.160 0.550 0.300 rg 425.64 103.62 m 425.64 105.11 424.43 106.32 422.94 106.32 c 421.45 106.32 420.24 105.11 420.24 103.62 c 420.24 102.12 421.45 100.92 422.94 100.92 c 424.43 100.92 425.64 102.12 425.64 103.62 c h f
+0.160 0.550 0.300 rg 391.79 75.32 m 391.79 76.81 390.58 78.02 389.09 78.02 c 387.59 78.02 386.39 76.81 386.39 75.32 c 386.39 73.83 387.59 72.62 389.09 72.62 c 390.58 72.62 391.79 73.83 391.79 75.32 c h f
+0.160 0.550 0.300 rg 389.14 72.63 m 389.14 74.12 387.93 75.33 386.44 75.33 c 384.95 75.33 383.74 74.12 383.74 72.63 c 383.74 71.14 384.95 69.93 386.44 69.93 c 387.93 69.93 389.14 71.14 389.14 72.63 c h f
+0.160 0.550 0.300 rg 426.91 122.79 m 426.91 124.28 425.70 125.49 424.21 125.49 c 422.71 125.49 421.51 124.28 421.51 122.79 c 421.51 121.30 422.71 120.09 424.21 120.09 c 425.70 120.09 426.91 121.30 426.91 122.79 c h f
+0.160 0.550 0.300 rg 393.94 90.91 m 393.94 92.40 392.73 93.61 391.24 93.61 c 389.75 93.61 388.54 92.40 388.54 90.91 c 388.54 89.42 389.75 88.21 391.24 88.21 c 392.73 88.21 393.94 89.42 393.94 90.91 c h f
+0.160 0.550 0.300 rg 390.10 87.46 m 390.10 88.95 388.89 90.16 387.40 90.16 c 385.91 90.16 384.70 88.95 384.70 87.46 c 384.70 85.97 385.91 84.76 387.40 84.76 c 388.89 84.76 390.10 85.97 390.10 87.46 c h f
+0.870 0.450 0.080 rg 435.22 156.72 m 435.22 158.21 434.01 159.42 432.52 159.42 c 431.03 159.42 429.82 158.21 429.82 156.72 c 429.82 155.22 431.03 154.02 432.52 154.02 c 434.01 154.02 435.22 155.22 435.22 156.72 c h f
+0.870 0.450 0.080 rg 390.33 105.15 m 390.33 106.64 389.12 107.85 387.63 107.85 c 386.14 107.85 384.93 106.64 384.93 105.15 c 384.93 103.66 386.14 102.45 387.63 102.45 c 389.12 102.45 390.33 103.66 390.33 105.15 c h f
+0.870 0.450 0.080 rg 437.01 177.72 m 437.01 179.21 435.80 180.42 434.31 180.42 c 432.81 180.42 431.61 179.21 431.61 177.72 c 431.61 176.23 432.81 175.02 434.31 175.02 c 435.80 175.02 437.01 176.23 437.01 177.72 c h f
+0.870 0.450 0.080 rg 391.36 76.88 m 391.36 78.37 390.16 79.58 388.66 79.58 c 387.17 79.58 385.96 78.37 385.96 76.88 c 385.96 75.39 387.17 74.18 388.66 74.18 c 390.16 74.18 391.36 75.39 391.36 76.88 c h f
+0.870 0.450 0.080 rg 436.81 136.40 m 436.81 137.89 435.61 139.10 434.11 139.10 c 432.62 139.10 431.41 137.89 431.41 136.40 c 431.41 134.90 432.62 133.70 434.11 133.70 c 435.61 133.70 436.81 134.90 436.81 136.40 c h f
+0.870 0.450 0.080 rg 393.66 68.07 m 393.66 69.56 392.45 70.77 390.96 70.77 c 389.47 70.77 388.26 69.56 388.26 68.07 c 388.26 66.58 389.47 65.37 390.96 65.37 c 392.45 65.37 393.66 66.58 393.66 68.07 c h f
+0.160 0.550 0.300 rg 424.46 93.34 m 424.46 94.83 423.25 96.04 421.76 96.04 c 420.27 96.04 419.06 94.83 419.06 93.34 c 419.06 91.84 420.27 90.64 421.76 90.64 c 423.25 90.64 424.46 91.84 424.46 93.34 c h f
+0.160 0.550 0.300 rg 391.73 107.91 m 391.73 109.40 390.52 110.61 389.03 110.61 c 387.54 110.61 386.33 109.40 386.33 107.91 c 386.33 106.42 387.54 105.21 389.03 105.21 c 390.52 105.21 391.73 106.42 391.73 107.91 c h f
+0.160 0.550 0.300 rg 388.04 103.87 m 388.04 105.36 386.83 106.57 385.34 106.57 c 383.85 106.57 382.64 105.36 382.64 103.87 c 382.64 102.38 383.85 101.17 385.34 101.17 c 386.83 101.17 388.04 102.38 388.04 103.87 c h f
+0.160 0.550 0.300 rg 424.48 89.63 m 424.48 91.12 423.27 92.33 421.78 92.33 c 420.29 92.33 419.08 91.12 419.08 89.63 c 419.08 88.14 420.29 86.93 421.78 86.93 c 423.27 86.93 424.48 88.14 424.48 89.63 c h f
+0.160 0.550 0.300 rg 393.12 74.54 m 393.12 76.03 391.91 77.24 390.42 77.24 c 388.92 77.24 387.72 76.03 387.72 74.54 c 387.72 73.05 388.92 71.84 390.42 71.84 c 391.91 71.84 393.12 73.05 393.12 74.54 c h f
+0.160 0.550 0.300 rg 387.69 72.36 m 387.69 73.85 386.48 75.06 384.99 75.06 c 383.50 75.06 382.29 73.85 382.29 72.36 c 382.29 70.87 383.50 69.66 384.99 69.66 c 386.48 69.66 387.69 70.87 387.69 72.36 c h f
+0.160 0.550 0.300 rg 425.87 78.70 m 425.87 80.19 424.66 81.40 423.17 81.40 c 421.68 81.40 420.47 80.19 420.47 78.70 c 420.47 77.20 421.68 76.00 423.17 76.00 c 424.66 76.00 425.87 77.20 425.87 78.70 c h f
+0.160 0.550 0.300 rg 394.83 64.84 m 394.83 66.33 393.62 67.54 392.13 67.54 c 390.64 67.54 389.43 66.33 389.43 64.84 c 389.43 63.35 390.64 62.14 392.13 62.14 c 393.62 62.14 394.83 63.35 394.83 64.84 c h f
+0.160 0.550 0.300 rg 388.87 62.10 m 388.87 63.59 387.66 64.80 386.17 64.80 c 384.68 64.80 383.47 63.59 383.47 62.10 c 383.47 60.61 384.68 59.40 386.17 59.40 c 387.66 59.40 388.87 60.61 388.87 62.10 c h f
+endstream
+
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>
+endobj
+7 0 obj
+<< /Title (Acur\341cia \(CER\) \327 custo por 1.000 p\341ginas) /Subject (source-runs: ablation-matrix, ablation-runs/preprocessing/paddleocr/basic/lines, ablation-runs/preprocessing/paddleocr/basic/paragraphs, ablation-runs/preprocessing/paddleocr/basic/words, ablation-runs/preprocessing/paddleocr/complete/lines, ablation-runs/preprocessing/paddleocr/complete/paragraphs, ablation-runs/preprocessing/paddleocr/complete/words, ablation-runs/preprocessing/paddleocr/none/lines, ablation-runs/preprocessing/paddleocr/none/paragraphs, ablation-runs/preprocessing/paddleocr/none/words, ablation-runs/preprocessing/qwen-4b/basic/lines, ablation-runs/preprocessing/qwen-4b/basic/words, ablation-runs/preprocessing/qwen-4b/complete/lines, ablation-runs/preprocessing/qwen-4b/complete/words, ablation-runs/preprocessing/qwen-4b/none/lines, ablation-runs/preprocessing/qwen-4b/none/words, ablation-runs/preprocessing/qwen-8b/basic/lines, ablation-runs/preprocessing/qwen-8b/basic/paragraphs, ablation-runs/preprocessing/qwen-8b/basic/words, ablation-runs/preprocessing/qwen-8b/complete/lines, ablation-runs/preprocessing/qwen-8b/complete/paragraphs, ablation-runs/preprocessing/qwen-8b/complete/words, ablation-runs/preprocessing/qwen-8b/none/lines, ablation-runs/preprocessing/qwen-8b/none/paragraphs, ablation-runs/preprocessing/qwen-8b/none/words, ablation-runs/resolution/qwen-4b/default/lines, ablation-runs/resolution/qwen-4b/default/words, ablation-runs/resolution/qwen-4b/high/lines, ablation-runs/resolution/qwen-4b/high/words, ablation-runs/resolution/qwen-4b/low/lines, ablation-runs/resolution/qwen-4b/low/words, ablation-runs/resolution/qwen-8b/default/lines, ablation-runs/resolution/qwen-8b/default/paragraphs, ablation-runs/resolution/qwen-8b/default/words, ablation-runs/resolution/qwen-8b/high/lines, ablation-runs/resolution/qwen-8b/high/paragraphs, ablation-runs/resolution/qwen-8b/high/words, ablation-runs/resolution/qwen-8b/low/lines, ablation-runs/resolution/qwen-8b/low/paragraphs, ablation-runs/resolution/qwen-8b/low/words, zero-shot-v2, zs-v2-paddleocr-lines-gpu, zs-v2-paddleocr-paragraphs-gpu, zs-v2-paddleocr-words-gpu, zs-v2-qwen-4b-lines-gpu, zs-v2-qwen-4b-paragraphs-gpu, zs-v2-qwen-4b-words-gpu, zs-v2-qwen-8b-lines-gpu, zs-v2-qwen-8b-paragraphs-gpu, zs-v2-qwen-8b-words-gpu, zs-v2-trocr-lines-gpu, zs-v2-trocr-paragraphs-gpu, zs-v2-trocr-words-gpu) /Keywords (htrbench; provenance; run:ablation-matrix run:ablation-runs/preprocessing/paddleocr/basic/lines run:ablation-runs/preprocessing/paddleocr/basic/paragraphs run:ablation-runs/preprocessing/paddleocr/basic/words run:ablation-runs/preprocessing/paddleocr/complete/lines run:ablation-runs/preprocessing/paddleocr/complete/paragraphs run:ablation-runs/preprocessing/paddleocr/complete/words run:ablation-runs/preprocessing/paddleocr/none/lines run:ablation-runs/preprocessing/paddleocr/none/paragraphs run:ablation-runs/preprocessing/paddleocr/none/words run:ablation-runs/preprocessing/qwen-4b/basic/lines run:ablation-runs/preprocessing/qwen-4b/basic/words run:ablation-runs/preprocessing/qwen-4b/complete/lines run:ablation-runs/preprocessing/qwen-4b/complete/words run:ablation-runs/preprocessing/qwen-4b/none/lines run:ablation-runs/preprocessing/qwen-4b/none/words run:ablation-runs/preprocessing/qwen-8b/basic/lines run:ablation-runs/preprocessing/qwen-8b/basic/paragraphs run:ablation-runs/preprocessing/qwen-8b/basic/words run:ablation-runs/preprocessing/qwen-8b/complete/lines run:ablation-runs/preprocessing/qwen-8b/complete/paragraphs run:ablation-runs/preprocessing/qwen-8b/complete/words run:ablation-runs/preprocessing/qwen-8b/none/lines run:ablation-runs/preprocessing/qwen-8b/none/paragraphs run:ablation-runs/preprocessing/qwen-8b/none/words run:ablation-runs/resolution/qwen-4b/default/lines run:ablation-runs/resolution/qwen-4b/default/words run:ablation-runs/resolution/qwen-4b/high/lines run:ablation-runs/resolution/qwen-4b/high/words run:ablation-runs/resolution/qwen-4b/low/lines run:ablation-runs/resolution/qwen-4b/low/words run:ablation-runs/resolution/qwen-8b/default/lines run:ablation-runs/resolution/qwen-8b/default/paragraphs run:ablation-runs/resolution/qwen-8b/default/words run:ablation-runs/resolution/qwen-8b/high/lines run:ablation-runs/resolution/qwen-8b/high/paragraphs run:ablation-runs/resolution/qwen-8b/high/words run:ablation-runs/resolution/qwen-8b/low/lines run:ablation-runs/resolution/qwen-8b/low/paragraphs run:ablation-runs/resolution/qwen-8b/low/words run:zero-shot-v2 run:zs-v2-paddleocr-lines-gpu run:zs-v2-paddleocr-paragraphs-gpu run:zs-v2-paddleocr-words-gpu run:zs-v2-qwen-4b-lines-gpu run:zs-v2-qwen-4b-paragraphs-gpu run:zs-v2-qwen-4b-words-gpu run:zs-v2-qwen-8b-lines-gpu run:zs-v2-qwen-8b-paragraphs-gpu run:zs-v2-qwen-8b-words-gpu run:zs-v2-trocr-lines-gpu run:zs-v2-trocr-paragraphs-gpu run:zs-v2-trocr-words-gpu) /Creator (htrbench) /Producer (htrbench figures build) >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000263 00000 n 
+0000012654 00000 n 
+0000012751 00000 n 
+0000012853 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R /Info 7 0 R >>
+startxref
+17788
+%%EOF
